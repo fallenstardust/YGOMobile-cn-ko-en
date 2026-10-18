@@ -288,12 +288,15 @@ class OYMainActivity : BaseActivity(), OnDuelAssistantListener {
             tlTab!!.currentTab = 0
             LogUtil.time(TAG, "1.5")
             ivCardQuery.setOnClickListener {
-                startActivity(
-                    IntentUtil.getWebIntent(
-                        this@OYMainActivity,
-                        Record.YGO_CARD_QUERY_URL
+                //已安装OURYGO(OY)时优先调用OY的对外卡查（仅卡查），否则沿用原卡查网页
+                if (!IntentUtil.startOYCardQuery(this@OYMainActivity)) {
+                    startActivity(
+                        IntentUtil.getWebIntent(
+                            this@OYMainActivity,
+                            Record.YGO_CARD_QUERY_URL
+                        )
                     )
-                )
+                }
             }
         }
         initDuelAssistant()

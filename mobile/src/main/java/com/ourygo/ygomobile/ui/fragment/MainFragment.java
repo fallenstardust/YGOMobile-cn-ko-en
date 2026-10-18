@@ -40,7 +40,6 @@ import com.ourygo.ygomobile.util.LogUtil;
 import com.ourygo.ygomobile.util.MyCardUtil;
 import com.ourygo.ygomobile.util.OYDialogUtil;
 import com.ourygo.ygomobile.util.OYUtil;
-import com.ourygo.ygomobile.util.Record;
 import com.ourygo.ygomobile.util.SharedPreferenceUtil;
 import com.ourygo.ygomobile.util.YGOUtil;
 import com.stx.xhb.androidx.XBanner;
@@ -168,11 +167,9 @@ public class MainFragment extends BaseFragemnt implements View.OnClickListener {
                     case SharedPreferenceUtil.DECK_EDIT_TYPE_DECK_MANAGEMENT:
                         startActivity(new Intent(getActivity(), DeckManagementActivity.class));
                         break;
+                    case SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO:
                     case SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO_EZ:
-                        if (OYUtil.isApp(Record.PACKAGE_NAME_EZ))
-                            startActivity(IntentUtil.getAppIntent(getActivity(), Record.PACKAGE_NAME_EZ));
-                        else
-                            startActivity(IntentUtil.getWebIntent(getActivity(), "http://ez.ourygo.top/"));
+                        IntentUtil.startOYDeckManage(getActivity());
                         break;
                 }
                 break;

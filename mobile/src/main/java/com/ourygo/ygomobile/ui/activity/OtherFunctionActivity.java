@@ -51,13 +51,6 @@ public class OtherFunctionActivity extends ListAndUpdateActivity {
         otherAppList.add(otherApp);
 
         otherApp=new OtherApp();
-        otherApp.setName("OURYGO EZ");
-        otherApp.setMessage("ygo卡组管理");
-        otherApp.setAppUrl("http://ez.ourygo.top/");
-        otherApp.setIcon(R.drawable.ic_ez);
-        otherAppList.add(otherApp);
-
-        otherApp=new OtherApp();
         otherApp.setName("OURYGO OC");
         otherApp.setMessage("ygo数据处理工具，可编辑建立数据库、残局、脚本、卡图包等");
         otherApp.setAppUrl("http://oc.ourygo.top/");

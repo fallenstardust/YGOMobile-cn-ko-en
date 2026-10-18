@@ -13,6 +13,17 @@
         tools:overrideLibrary="com.toptoche.searchablespinnerlibrary"
         tools:ignore="MultipleUsesSdk" />
 
+    <!-- Android 11+ 包可见性：OURYGO(OY)对外接口（卡查、卡组管理） -->
+    <queries>
+        <package android:name="com.ourygo.oy" />
+        <intent>
+            <action android:name="ourygo.intent.action.CARD_QUERY" />
+        </intent>
+        <intent>
+            <action android:name="ourygo.intent.action.DECK_MANAGE" />
+        </intent>
+    </queries>
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />

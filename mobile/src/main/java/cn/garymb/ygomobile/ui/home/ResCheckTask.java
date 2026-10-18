@@ -406,7 +406,11 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
 
     private void fixString(String stringfile) {
         List<String> lines = FileUtils.readLines(stringfile, Constants.DEF_ENCODING);
-        FileUtils.writeLines(stringfile, lines, Constants.DEF_ENCODING, "\n");
+        if (!lines.isEmpty()) {
+            FileUtils.writeLines(stringfile, lines, Constants.DEF_ENCODING, "\n");
+        } else {
+            Log.e(TAG, "fixString lines is null");
+        }
     }
 
     public void checkWindbot() {

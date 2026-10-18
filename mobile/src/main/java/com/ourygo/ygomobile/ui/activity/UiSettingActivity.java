@@ -143,6 +143,7 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
 
     private void initView() {
         rv_list = findViewById(R.id.rv_list);
+        SharedPreferenceUtil.checkDeckEditTypeUpdate();
 
 
         footView = LayoutInflater.from(this).inflate(R.layout.ui_setting_foot, null);
@@ -180,8 +181,8 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
             case SharedPreferenceUtil.DECK_EDIT_TYPE_DECK_MANAGEMENT:
                 type = "卡组管理";
                 break;
-            case SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO_EZ:
-                type = "OURYGO EZ";
+            case SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO:
+                type = "OURYGO";
                 break;
         }
         settingItem.setMessage(type);
@@ -297,13 +298,26 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
     }
 
     private void setDeckEditType() {
+        //选项值与顺序解耦：OURYGO的值(3)不能沿用旧EZ的值(2)
+        final int[] types = {
+                SharedPreferenceUtil.DECK_EDIT_TYPE_LOCAL,
+                SharedPreferenceUtil.DECK_EDIT_TYPE_DECK_MANAGEMENT,
+                SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO};
         List<String> data = new ArrayList<>();
         data.add("横屏YGO");
         data.add("卡组管理");
-        data.add("OURYGO EZ");
-        dialogUtils.dialogRadio("瀑布屏高度", data, SharedPreferenceUtil.getDeckEditType()).setOnRadioListener((data1, position) -> {
-            SharedPreferenceUtil.setDeckEditType(position);
-            settingAdp.getItem2Id(ID_DECK_EDIT_TYPE).setMessage(data1.get(position));
+        data.add("OURYGO");
+        int current = SharedPreferenceUtil.getDeckEditType();
+        int position = 1;
+        for (int i = 0; i < types.length; i++) {
+            if (types[i] == current) {
+                position = i;
+                break;
+            }
+        }
+        dialogUtils.dialogRadio("卡组编辑跳转", data, position).setOnRadioListener((data1, pos) -> {
+            SharedPreferenceUtil.setDeckEditType(types[pos]);
+            settingAdp.getItem2Id(ID_DECK_EDIT_TYPE).setMessage(data1.get(pos));
             settingAdp.notifyItemChanged(settingAdp.getItem2IdPosition(ID_DECK_EDIT_TYPE));
             dialogUtils.dis();
         });

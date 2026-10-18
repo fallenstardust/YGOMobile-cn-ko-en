@@ -507,14 +507,8 @@ object OYDialogUtil {
                     )
                 )
 
-                SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO_EZ -> if (OYUtil.isApp(Record.PACKAGE_NAME_EZ)) context.startActivity(
-                    IntentUtil.getAppIntent(context, Record.PACKAGE_NAME_EZ)
-                ) else context.startActivity(
-                    IntentUtil.getWebIntent(
-                        context,
-                        "http://ez.ourygo.top/"
-                    )
-                )
+                SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO,
+                SharedPreferenceUtil.DECK_EDIT_TYPE_OURYGO_EZ -> IntentUtil.startOYDeckManage(context)
             }
         }
         tv_open_new_deck.setOnClickListener {

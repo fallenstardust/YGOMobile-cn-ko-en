@@ -10,7 +10,12 @@ import cn.garymb.ygomobile.lite.R
 object SharedPreferenceUtil {
     const val DECK_EDIT_TYPE_LOCAL = 0
     const val DECK_EDIT_TYPE_DECK_MANAGEMENT = 1
+
+    /**
+     * 旧版本EZ的值，仅用于检测用户之前的设置，不再对外提供选择
+     */
     const val DECK_EDIT_TYPE_OURYGO_EZ = 2
+    const val DECK_EDIT_TYPE_OURYGO = 3
     const val SERVER_LIST_TYPE_LIST = 0
     const val SERVER_LIST_TYPE_GRID = 1
     val sharePath: SharedPreferences
@@ -164,6 +169,27 @@ object SharedPreferenceUtil {
         set(type) {
             shareType.edit().putInt("deckEditType", type).apply()
         }
+
+    /**
+     * 旧版本选择的OURYGO EZ已下线，在打开卡组管理或界面设置时检查更新：
+     * OY已安装才更新为OURYGO，否则回退为应用内卡组管理
+     *
+     * @return 是否发生了更新
+     */
+    @JvmStatic
+    fun checkDeckEditTypeUpdate(): Boolean {
+        if (deckEditType == DECK_EDIT_TYPE_OURYGO_EZ) {
+            if (OYUtil.isApp(Record.PACKAGE_NAME_OY)) {
+                deckEditType = DECK_EDIT_TYPE_OURYGO
+                OYUtil.show("卡组编辑跳转已从OURYGO EZ更新为OURYGO")
+            } else {
+                deckEditType = DECK_EDIT_TYPE_DECK_MANAGEMENT
+                OYUtil.show("OURYGO EZ已不再支持，卡组编辑跳转已更新为卡组管理")
+            }
+            return true
+        }
+        return false
+    }
     @JvmStatic
     var serverListType: Int
         get() = shareType.getInt("serverListMode", SERVER_LIST_TYPE_LIST)

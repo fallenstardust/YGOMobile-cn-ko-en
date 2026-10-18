@@ -6,7 +6,6 @@ import com.ourygo.ygomobile.OYApplication
 import java.io.File
 
 object Record {
-    const val DOWNLOAD_URL_EZ = "http://t.cn/EchWyLi"
     const val MYCARD_NEWS_URL = "https://api.moecube.com/apps.json"
     const val MYCARD_POST_URL = "https://ygobbs.com/t/"
     const val mycardInactiveEmailUrl = "https://accounts.moecube.com/signin"
@@ -52,7 +51,15 @@ object Record {
     const val ARG_ENTERTAIN = "entertain"
     const val ARG_ADDRESS = "address"
     const val ARG_PORT = "port"
-    const val PACKAGE_NAME_EZ = "com.ourygo.ez"
+    const val PACKAGE_NAME_OY = "com.ourygo.oy"
+    const val URL_OURYGO_DOWNLOAD = "http://oy.ourygo.top/"
+
+    //OURYGO(OY)对外接口，见OURYGO对外接口文档
+    const val ACTION_OY_CARD_QUERY = "ourygo.intent.action.CARD_QUERY"
+    const val ACTION_OY_DECK_MANAGE = "ourygo.intent.action.DECK_MANAGE"
+    const val ARG_OY_KEYWORD = "keyword"
+    const val ARG_OY_QUERY_ONLY = "query_only"
+    const val ARG_OY_DECK_PATH = "deck_path"
     const val ARG_UPDATE = "update"
     const val ARG_CODE = "code"
     const val ARG_MESSAGE = "message"

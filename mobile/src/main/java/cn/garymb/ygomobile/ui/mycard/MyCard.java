@@ -188,7 +188,7 @@ public class MyCard {
         @JavascriptInterface
         public void edit_deck() {
 //            activity.startActivity(new Intent(activity, DeckManagerActivity.class));
-            mContext.startActivity(IntentUtil.getEZIntent(mContext));
+            IntentUtil.startOYDeckManage(mContext);
         }
 
         @JavascriptInterface

@@ -87,6 +87,7 @@ class DeckManagementActivity : ListAndUpdateActivity() {
     private fun initView() {
         LogUtil.setLastTime()
         LogUtil.time("DeckManagement", "组件初始化")
+        SharedPreferenceUtil.checkDeckEditTypeUpdate()
         imageLoader = ImageLoader()
         LogUtil.time("DeckManagement", "图片初始化")
         deckListAdp = DeckListBQAdapter(imageLoader, ArrayList())
@@ -117,12 +118,12 @@ class DeckManagementActivity : ListAndUpdateActivity() {
     }
 
     fun initHeadView() {
-        if (SharedPreferenceUtil.isShowEz && !OYUtil.isApp(Record.PACKAGE_NAME_EZ)) {
+        if (SharedPreferenceUtil.isShowEz && !OYUtil.isApp(Record.PACKAGE_NAME_OY)) {
             tv_download = headerView.findViewById<TextView?>(R.id.tv_download)?.apply {
                 setOnClickListener {
                     startActivity(
                         IntentUtil
-                            .getWebIntent(this@DeckManagementActivity, "http://ez.ourygo.top/")
+                            .getWebIntent(this@DeckManagementActivity, Record.URL_OURYGO_DOWNLOAD)
                     )
                 }
             }

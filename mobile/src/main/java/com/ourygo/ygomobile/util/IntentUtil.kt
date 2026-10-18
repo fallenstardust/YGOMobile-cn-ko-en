@@ -1,6 +1,7 @@
 package com.ourygo.ygomobile.util
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -63,15 +64,44 @@ object IntentUtil {
         return Intent(Intent.ACTION_VIEW, Uri.parse(url))
     }
 
+    /**
+     * 跳转到OURYGO(OY)的卡组管理页，未安装OY时打开OY下载页
+     */
     @JvmStatic
-    fun getEZIntent(context: Context): Intent {
-        var  intent: Intent?
-        intent = getAppIntent(context, "")
-        if (intent == null) {
-            OYUtil.show("请下载OURYGO-EZ后食用")
-            intent = getUrlIntent(Record.DOWNLOAD_URL_EZ)
+    fun startOYDeckManage(context: Context) {
+        if (OYUtil.isApp(Record.PACKAGE_NAME_OY)) {
+            val intent = Intent(Record.ACTION_OY_DECK_MANAGE)
+            intent.setPackage(Record.PACKAGE_NAME_OY)
+            try {
+                context.startActivity(intent)
+                return
+            } catch (ignored: Exception) {
+            }
         }
-        return intent
+        context.startActivity(getWebIntent(context, Record.URL_OURYGO_DOWNLOAD))
+    }
+
+    /**
+     * 调用OURYGO(OY)的对外卡查（仅搜索模式，不回传卡密）
+     *
+     * @return 是否成功唤起OY卡查，false时调用方沿用原逻辑
+     */
+    @JvmStatic
+    fun startOYCardQuery(context: Context): Boolean {
+        if (!OYUtil.isApp(Record.PACKAGE_NAME_OY)) {
+            return false
+        }
+        val intent = Intent(Record.ACTION_OY_CARD_QUERY)
+        intent.setPackage(Record.PACKAGE_NAME_OY)
+        intent.putExtra(Record.ARG_OY_QUERY_ONLY, true)
+        return try {
+            //卡查不使用入场动画，直接呈现卡查弹窗
+            val options = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+            context.startActivity(intent, options)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     @JvmOverloads
