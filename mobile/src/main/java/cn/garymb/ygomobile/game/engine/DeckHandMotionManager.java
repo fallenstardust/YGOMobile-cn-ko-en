@@ -157,17 +157,23 @@ public class DeckHandMotionManager {
         final long flipStart = 5L * 17L;                    // C++ L2572 WaitFrameSignal(5)
         final long coverStart = flipStart + 5L * 17L + holdFrames * 17L; // 翻开 5 帧 + 停留
         final long endMs = coverStart + 5L * 17L;           // 盖回 5 帧
+        // 停留段高亮自 flipStart 起算，到 coverStart 盖回那一步收口，中间恰为 5+90 帧
+        final long highlightFrames = 5L + holdFrames;
         engine.mainHandler.postDelayed(() -> {
             for (ClientCard c : cards) {
                 engine.field.revealFieldCard(c, 5);
-                c.is_highlighting = true; // C++ L2579：停留段高亮框
+                // C++ L2579：停留段高亮框。登记进 DuelEventHandler 的可取消表（新局/转屏
+                // 可由 cancelPendingHighlights 撤下残留定时器），到期时刻与下方盖回同帧
+                engine.duelEvents.lightCard(c, highlightFrames);
             }
             if (engine.listener != null) engine.listener.onFieldChanged();
         }, flipStart);
         engine.mainHandler.postDelayed(() -> {
             for (ClientCard c : cards) {
                 engine.field.moveCardAnimated(c, 5);        // C++ L2605：转回里侧落位盖回
-                c.is_highlighting = false;                  // C++ L2606
+                // C++ L2606：取消高亮。收口仍以本步为准（与盖回同批、时序不变），
+                // cancelHighlight 同时撤掉那个同帧到期的兜底任务
+                engine.duelEvents.cancelHighlight(c);
             }
             if (engine.listener != null) engine.listener.onFieldChanged();
         }, coverStart);

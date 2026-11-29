@@ -791,6 +791,33 @@ public class CardStatusTipHelper {
                 appendLine(sb, "[" + dm.getCounterName(e.getKey()) + "]: " + e.getValue());
             }
         }
+        // 卡片级提示（C++ L1717-1731）：cHint/chValue 由 MSG_CARD_HINT 写入且仅在场时输出——
+        // 终焉倒计时/光之护封剑/波动加农炮一类 {@code Card.SetTurnCounter} 的剩余回合数就靠这一行
+        // 与居中数字动画同源可读（cHint 在 MSG_MOVE 里归零，不会跨移动残留）
+        if (card.cHint != 0 && card.chValue != 0
+                && (card.location & CardLocation.Onfield.value()) != 0) {
+            switch (card.cHint) {
+                case GameField.CHINT_TURN:
+                    appendLine(sb, sm.getSystemString(211, "回合计数：") + card.chValue);
+                    break;
+                case GameField.CHINT_CARD:
+                    appendLine(sb, sm.getSystemString(212, "已选择卡：") + dm.getName(card.chValue));
+                    break;
+                case GameField.CHINT_RACE:
+                    appendLine(sb, sm.getSystemString(213, "已选择种族：")
+                            + sm.getRaceString(card.chValue));
+                    break;
+                case GameField.CHINT_ATTRIBUTE:
+                    appendLine(sb, sm.getSystemString(214, "已选择属性：")
+                            + sm.getAttributeString(card.chValue));
+                    break;
+                case GameField.CHINT_NUMBER:
+                    appendLine(sb, sm.getSystemString(215, "已选择数字：") + card.chValue);
+                    break;
+                default:
+                    break;
+            }
+        }
     }
 
     /**

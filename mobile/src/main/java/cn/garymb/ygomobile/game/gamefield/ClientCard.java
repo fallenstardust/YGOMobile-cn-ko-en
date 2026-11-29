@@ -37,7 +37,14 @@ public class ClientCard {
     public ClientCard equipCard;
     public List<ClientCard> targetCards = new ArrayList<>();
     public Map<Integer, Integer> counters = new HashMap<>();
-    public int turnCounter;
+    /**
+     * client_card.h L61 cHint：MSG_CARD_HINT 的非 desc 类提示类型（CHINT_TURN/CARD/RACE/ATTRIBUTE/NUMBER，
+     * 0=无）。与 {@link #chValue} 成对，只能由 {@code GameFieldCards.applyCardHint} 写入：
+     * CHINT_TURN（{@code Card.SetTurnCounter}）即本卡的回合计数，居中数字动画与长按气泡同源。
+     */
+    public int cHint;
+    /** client_card.h L62 chValue：{@link #cHint} 对应的提示值（回合数 / 卡码 / 种族 / 属性 / 数字） */
+    public int chValue;
 
     public int cmdFlag;
     public int opParam;

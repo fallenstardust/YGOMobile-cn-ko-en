@@ -46,7 +46,7 @@ public class SpecEffectOverlay {
     public static final int EFFECT_NEGATED = 3;     // 无效：中央缩小无效图标
     public static final int EFFECT_FADEIN = 4;      // 淡入
     public static final int EFFECT_SPSUMMON = 5;    // 特殊召唤：放大 + 淡入
-    public static final int EFFECT_COUNTER = 6;     // 计数器：数字图标
+    public static final int EFFECT_COUNTER = 6;     // 回合计数：数字图标（CHINT_TURN）
     public static final int EFFECT_SUMMON = 7;      // 普通/反转召唤：翻面进入
     public static final int EFFECT_RPS = 100;       // 猜拳手势
     public static final int EFFECT_TEXT = 101;      // 阶段/胜负文字
@@ -179,9 +179,18 @@ public class SpecEffectOverlay {
         enqueue(new EffectRequest(EFFECT_SPSUMMON, code, 0, 20, null, null, 1));
     }
 
-    /** case 6：计数器，卡片大图 + 中央缩小的数字图标（MSG_COUNTER CHINT_TURN，number 取 0~24） */
-    public void showCounter(int code, int number) {
-        enqueue(new EffectRequest(EFFECT_COUNTER, code, number, 20, null, null, 0));
+    /**
+     * case 6：回合计数，卡片大图 + 中央缩小的数字图标（MSG_CARD_HINT 的 CHINT_TURN，
+     * 对齐 duelclient.cpp L4123-4127：showcardcode = 卡码、showcardp = 回合数-1）。
+     * <p>holdFrames=14：数字自 0 放大到定格占 16 帧（drawing.cpp L1400 每帧 +4 直到 64），
+     * 16+14 才凑成 C++ {@code WaitFrameSignal(30)} 的 30 帧。旧值 20 把定格段算在 hold 之外，
+     * 总时长变成 36 帧：比桌面版多约 100ms，且比青框的 30 帧收回晚熄，居中大图与青框收不到一起。
+     *
+     * @param code  计数卡卡码
+     * @param cell  number.png 格序（= 剩余回合数 - 1，图集 1~20）
+     */
+    public void showCounter(int code, int cell) {
+        enqueue(new EffectRequest(EFFECT_COUNTER, code, cell, 14, null, null, 0));
     }
 
     /** case 7：普通/反转召唤，卡片大图翻面进入（MSG_SUMMONING / MSG_FLIPSUMMONING） */

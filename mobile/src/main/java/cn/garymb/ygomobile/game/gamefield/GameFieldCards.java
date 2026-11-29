@@ -363,18 +363,25 @@ public class GameFieldCards {
     }
 
     /**
-     * duelclient.cpp MSG_CARD_HINT L4094-4109 的 desc_hints 部分：
+     * duelclient.cpp MSG_CARD_HINT L4094-4131 的卡片侧落地：
      * 以三参 GetCard 定位卡片（超量素材取不到 → 与 C++ 一致直接忽略本条提示）。
-     * 其余 chtype（CHINT_TURN 等）由调用方按动画需求另行处理。
+     * CHINT_DESC_ADD/REMOVE 维护 desc_hints；其余 chtype（CHINT_TURN/CARD/RACE/ATTRIBUTE/NUMBER）
+     * 同 C++ L4114-4115 写入 cHint/chValue，供居中数字动画与长按气泡读取。
+     *
+     * @return 命中的卡片（调用方据此判定是否要跑 CHINT_TURN 动画），未命中 null
      */
-    public void applyCardHint(int localControler, int location, int sequence, int hintType, int value) {
+    public ClientCard applyCardHint(int localControler, int location, int sequence, int hintType, int value) {
         ClientCard pcard = field.getCard(localControler, location, sequence);
-        if (pcard == null) return;
+        if (pcard == null) return null;
         if (hintType == GameField.CHINT_DESC_ADD) {
             pcard.addDescHint(value);
         } else if (hintType == GameField.CHINT_DESC_REMOVE) {
             pcard.removeDescHint(value);
+        } else if (hintType >= GameField.CHINT_TURN && hintType <= GameField.CHINT_NUMBER) {
+            pcard.cHint = hintType;
+            pcard.chValue = value;
         }
+        return pcard;
     }
 
     /** duelclient.cpp MSG_BECOME_TARGET L3500：current_chain.target.insert(pcard) */

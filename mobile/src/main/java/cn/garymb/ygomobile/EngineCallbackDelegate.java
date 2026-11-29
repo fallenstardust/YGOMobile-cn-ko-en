@@ -646,6 +646,23 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         activity.runOnUiThread(() -> specEffect().showNegated(code));
     }
 
+    /**
+     * case 6：回合计数（MSG_CARD_HINT CHINT_TURN，对齐 duelclient.cpp L4116-4130）。
+     * 渲染器早就存在但一直没人接得上：旧 onCardHint 只处理 CHINT_DESC_*，导致终焉倒计时、
+     * 光之护封剑、波动加农炮一类卡的计数完全没有表现。数字格序 = 回合数-1
+     *（number.png 为 1~20 的 5×4 图集，drawing.cpp L1399 直接以 showcardp 取格）；入队即由
+     * 统一动画闸门持闸，16 帧放大 + 14 帧定格 = 30 帧，与 C++ WaitFrameSignal(30) 同长。
+     * <p>code/count 的早退只是防御兼重复：无卡面（遮蔽/里侧卡）与计数非正的情形已由
+     * {@code DuelEventHandler.showTurnCounterAnimation} 改走定时屏障——C++ 不查 code，
+     * 无图也照等 30 帧（drawing.cpp showimg==NULL 即 return），本端相应地不丢这段时间。
+     */
+    @Override
+    public void onTurnCounterAnimation(int code, int count) {
+        if (activity.engine != null && activity.engine.replaySkip) return; // 回放快进：丢弃计数大图
+        if (code == 0 || count <= 0) return;
+        activity.runOnUiThread(() -> specEffect().showCounter(code, count - 1));
+    }
+
     @Override
     public boolean isSpecEffectBusy() {
         // 统一动画屏障的特效侧查询：直接读字段（不用 specEffect() 以免按需创建），覆盖层未创建即视为空闲，供 GameEngine 判断居中特效是否仍在播放
@@ -775,6 +792,9 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
 
     /** 新一局开场：丢弃上一局残留的居中特效与待播队列（不新建实例），并告知引擎特效已空闲以重开消息闸门 */
     private void clearSpecEffectsForNewDuel() {
+        // 青框高亮的到期定时器不在覆盖层队列里（hide 停不了它），随同一时机一并取消：
+        // 指示物增减 / 随机选卡 / 回合计数三处共用同一登记（DuelEventHandler.cancelPendingHighlights）
+        cancelPendingHighlights();
         if (specEffectOverlay == null) {
             return;
         }
@@ -782,6 +802,13 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         // 队列被中断不会自然排空 idle 回调：显式通知引擎解除特效侧动画屏障
         if (activity.engine != null) {
             activity.engine.notifySpecEffectIdle();
+        }
+    }
+
+    /** 青框高亮定时器收口：覆盖层动画被中止时，已排队的 postDelayed 不会跟着停（指示物增减/随机选卡/回合计数） */
+    private void cancelPendingHighlights() {
+        if (activity.engine != null && activity.engine.duelEvents != null) {
+            activity.engine.duelEvents.cancelPendingHighlights();
         }
     }
 
@@ -795,8 +822,9 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         return specEffectOverlay;
     }
 
-    /** 屏幕旋转重建前释放 drawspec 覆盖层：其 PopupWindow 锚在旧视图树上，setContentView 后必须整层释放并置空，下一次特效/弹幕经 specEffect() 懒建新实例；特效队列被中断不会排空 idle 回调，同步通知引擎解除动画闸门防卡死 */
+    /** 屏幕旋转重建前释放 drawspec 覆盖层：其 PopupWindow 锚在旧视图树上，setContentView 后必须整层释放并置空，下一次特效/弹幕经 specEffect() 懒建新实例；特效队列被中断不会排空 idle 回调，同步通知引擎解除动画闸门防卡死；青框高亮的到期定时器同理需随本层取消 */
     void releaseSpecOverlayForRebuild() {
+        cancelPendingHighlights();
         if (specEffectOverlay != null) {
             specEffectOverlay.release();
             specEffectOverlay = null;

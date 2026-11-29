@@ -108,6 +108,15 @@ public class GameEngine {
         /** 效果无效居中动画（MSG_CHAIN_NEGATED/DISABLED，showcard=3）：code 为被无效连锁卡码 */
         void onNegatedAnimation(int code);
 
+        /**
+         * 回合计数居中动画（MSG_CARD_HINT 的 CHINT_TURN，duelclient.cpp L4116-4130 的 showcard=6）：
+         * 终焉倒计时/光之护封剑/波动加农炮一类脚本 {@code Card.SetTurnCounter(n)} 的展示。
+         *
+         * @param code  计数卡的当前卡码（大图用，与 C++ {@code showcardcode = pcard->code} 一致）
+         * @param count 剩余回合数（&gt;=1，对应 number.png 第 count-1 格，即数字 count）
+         */
+        default void onTurnCounterAnimation(int code, int count) {}
+
         /** SpecEffectOverlay.isBusy()：供统一动画屏障查询 */
         boolean isSpecEffectBusy();
 

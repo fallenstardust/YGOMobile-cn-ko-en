@@ -348,17 +348,22 @@ class SpecEffectView extends View {
         bmpPaint.setAlpha(255);
     }
 
-    // --- case 6：计数器数字（number.png 5×5 图集，param 选格） ---
+    // --- case 6：计数器数字（number.png 图集，param 选格）---
     private void drawCounter(Canvas canvas) {
         Bitmap card = card();
         if (card == null) return;
         canvas.drawBitmap(card, null, cardRect(), bmpPaint);
         Bitmap num = skin("number.png");
         if (num != null) {
-            int cell = clamp(param, 0, 24);
-            int cw = num.getWidth() / 5, ch = num.getHeight() / 5;
-            int col = cell % 5, row = cell / 5;
-            Rect src = new Rect(col * cw, row * ch, (col + 1) * cw, (row + 1) * ch);
+            // 图集按 64×64 定格切分（drawing.cpp L1399 硬编码 (showcardp%5)*64,(showcardp/5)*64）：
+            // 本工程 number.png 为 320×256，即 5 列 4 行、格内依次是数字 1~20，
+            // param = 回合数-1。旧写法取 height/5（=51）作行高，四行的图集会被逐行切歪。
+            final int cell = 64;
+            int cols = Math.max(1, num.getWidth() / cell);
+            int rows = Math.max(1, num.getHeight() / cell);
+            int idx = clamp(param, 0, cols * rows - 1);
+            Rect src = new Rect((idx % cols) * cell, (idx / cols) * cell,
+                    (idx % cols + 1) * cell, (idx / cols + 1) * cell);
             canvas.drawBitmap(num, src, shrinkRect(), bmpPaint);
         }
     }

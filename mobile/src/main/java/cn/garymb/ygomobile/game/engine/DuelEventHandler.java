@@ -11,7 +11,9 @@ import android.util.Log;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.lite.R;
@@ -30,6 +32,25 @@ import ocgcore.enums.CardLocation;
  * - 卡组/手卡堆动画方法（拆入 DeckHandMotionManager）转发 engine.deckMotion。
  */
 public class DuelEventHandler extends DuelEventHandlerBase {
+
+    /** duelclient.cpp MSG_CARD_HINT L4127 的 WaitFrameSignal(30)：回合计数居中动画的持帧时长，
+     *  也是该卡 is_highlighting 青框的收回时长（17ms/帧，与 counterAction 同一换算）；
+     *  与 SpecEffectOverlay.showCounter 的 16 帧放大 + 14 帧定格同长 */
+    private static final long TURN_COUNTER_FRAMES = 30L;
+    /** duelclient.cpp MSG_ADD/REMOVE_COUNTER 的 WaitFrameSignal(40)：指示物增减青框时长，
+     *  与 showActionMessage 的 40 帧屏障同长 */
+    private static final long COUNTER_FRAMES = 40L;
+    /** duelclient.cpp MSG_RANDOM_SELECTED L3484-3486 的 WaitFrameSignal(30)：随机选卡青框时长 */
+    private static final long RANDOM_SELECTED_FRAMES = 30L;
+    /**
+     * 青框高亮的到期登记（指示物增减 / 随机选卡 / 回合计数 / 场上确认揭示 / 灵摆刻度闪动共用）：
+     * C++ 靠消息线程 {@code WaitFrameSignal(N)} 阻塞把「高亮 + 表现」一起收口，本端表现是异步的，
+     * 高亮只能挂 postDelayed。不留句柄就有两类残留：同一张卡被连续点亮时前一个定时器提前熄掉后一个；
+     * 新局开场/屏幕旋转重建覆盖层后旧定时器照样到期（对已作废的卡与视图再发一次
+     * onFieldChanged，并持有旧 ClientCard 引用）。键即卡实例（ClientCard 从不池化复用、也未
+     * 覆写 equals/hashCode，身份语义天然唯一）。仅主线程读写（消息派发链与各处排程都在主线程）。
+     */
+    private final HashMap<ClientCard, Runnable> highlightClosers = new HashMap<>();
 
     /**
      * Constructor (public entry of the split chain; the assignment lives
@@ -118,16 +139,10 @@ public class DuelEventHandler extends DuelEventHandlerBase {
         String name = DataManager.get().getName(card.code);
         engine.messageParser.showActionMessage(DataManager.get().formatSystemString(sysIndex, defText,
                 name, count, DataManager.get().getCounterName(type)));
-        card.is_highlighting = true;
-        engine.mainHandler.post(() -> {
-            if (engine.listener != null) engine.listener.onFieldChanged();
-        });
-        // 与 showActionMessage 的 40 帧屏障同时长，到点收青框（高亮不参与闸门判定，必须自带收尾）
-        final ClientCard lit = card;
-        engine.mainHandler.postDelayed(() -> {
-            lit.is_highlighting = false;
-            if (engine.listener != null) engine.listener.onFieldChanged();
-        }, 40L * 17L);
+        // 与 showActionMessage 的 40 帧屏障同时长，到点收青框（高亮不参与闸门判定，必须自带收尾）；
+        // 统一经 lightCard 登记：同一张卡连续增减指示物时，前一次定时器不会误熄后一次的青框，
+        // 且新局/转屏可由 cancelPendingHighlights 一并撤下
+        lightCard(card, COUNTER_FRAMES);
     }
 
     @Override
@@ -298,15 +313,9 @@ public class DuelEventHandler extends DuelEventHandlerBase {
         // 快进重算只取卡不响也不亮框
         if (lit.isEmpty() || engine.field.instantPlace || engine.replaySkip) return;
         engine.soundManager.playSoundEffect(SoundManager.SFX.DICE);
-        for (ClientCard c : lit) c.is_highlighting = true;
-        engine.mainHandler.post(() -> {
-            if (engine.listener != null) engine.listener.onFieldChanged();
-        });
-        // L3484-3486 WaitFrameSignal(30) 后逐张取消高亮（青框不参与闸门判定，必须自带收尾）
-        engine.mainHandler.postDelayed(() -> {
-            for (ClientCard c : lit) c.is_highlighting = false;
-            if (engine.listener != null) engine.listener.onFieldChanged();
-        }, 30L * 17L);
+        // L3484-3486 WaitFrameSignal(30) 后逐张取消高亮（青框不参与闸门判定，必须自带收尾）：
+        // 逐张经 lightCard 登记，同一张卡在 510ms 内被再次点亮（连续多次随机选卡）时旧任务先撤再挂
+        for (ClientCard c : lit) lightCard(c, RANDOM_SELECTED_FRAMES);
     }
 
     @Override
@@ -349,13 +358,100 @@ public class DuelEventHandler extends DuelEventHandlerBase {
 
     @Override
     public void onCardHint(int player, int location, int sequence, int hintType, int value) {
-        // duelclient.cpp MSG_CARD_HINT L4094-4109：CHINT_DESC_ADD/REMOVE 维护卡片 desc_hints
-        engine.field.applyCardHint(engine.localPlayer(player & 1), location, sequence, hintType, value);
+        // duelclient.cpp MSG_CARD_HINT L4094-4115：CHINT_DESC_ADD/REMOVE 维护卡片 desc_hints，
+        // CHINT_TURN/CARD/RACE/ATTRIBUTE/NUMBER 写入 cHint/chValue
+        ClientCard pcard = engine.field.applyCardHint(engine.localPlayer(player & 1),
+                location, sequence, hintType, value);
         // 持续适用中效果的引擎权威来源（用户新规格）：desc_hints 的加/删即代表某段持续效果“开始/停止
         // 在场适用”，与 MSG_CHAINING/新回合/胜负等其它权威触发点同源刷徽标与列表（refreshApplyingEffects
-        // 自带 remove+post 合批，多次连投不重复重解）；其余 chtype（CHINT_TURN 等）不影响适用集合，不刷
-        if (hintType == GameField.CHINT_DESC_ADD || hintType == GameField.CHINT_DESC_REMOVE)
+        // 自带 remove+post 合批，多次连投不重复重解）
+        if (hintType == GameField.CHINT_DESC_ADD || hintType == GameField.CHINT_DESC_REMOVE) {
             GameTopInfoManager.refreshApplyingEffects();
+            return;
+        }
+        if (hintType == GameField.CHINT_TURN) {
+            showTurnCounterAnimation(pcard, value);
+        }
+    }
+
+    /**
+     * 回合计数表现（对齐 duelclient.cpp MSG_CARD_HINT L4116-4130 的 showcard=6）：
+     * 终焉倒计时 / 光之护封剑 / 波动加农炮一类脚本调 {@code Card.SetTurnCounter(n)}，
+     * 核心 {@code card::count_turn}（card.cpp L2225-2231）发本消息；value==0 计数已尽→不播；
+     * 回放快进重算（{@code instantPlace}）与 C++ {@code isReplaySkiping} 同构只落数据；
+     * 在场卡加 {@code is_highlighting} 青框，到 WaitFrameSignal(30) 时长收回（高亮不参与闸门
+     * 判定，必须自带收尾，与 {@link #counterAction} 同一处置）；居中大图动画交给覆盖层
+     * 串行列，isBusy() 期间统一动画闸门自然暂缓后续消息（16 帧放大 + 14 帧定格 = 30 帧）。
+     */
+    private void showTurnCounterAnimation(ClientCard pcard, int value) {
+        if (pcard == null || value == 0 || engine.field.instantPlace) return;
+        final int code = pcard.code;
+        // C++ L4121：仅 LOCATION_ONFIELD 的卡加青框（手卡/墓地等只跑居中动画）；
+        // 同一张卡连续两次计数时 lightCard 会先撤旧任务再挂，不会把后一次的青框提前熄掉
+        if ((pcard.location & CardLocation.Onfield.value()) != 0) lightCard(pcard, TURN_COUNTER_FRAMES);
+        // 无可绘卡码（遮蔽/里侧表示卡）时 C++ 不查 code，照旧 showcard=6 + WaitFrameSignal(30)：
+        // 图不画但消息线程照等 30 帧（drawing.cpp L1326-1327 showimg==NULL 即 return）。
+        // 本端若因无卡面而直接放行，就等于少等 30 帧、后续询问会抢跑——改用定时屏障把这段
+        // 时间原样补上（与 MSG_ATTACK 弧光同一机制，isAnyAnimationBusy 持有期内恒视为忙）
+        if (code == 0 || value < 0) {
+            engine.animHoldUntilMs = System.currentTimeMillis() + TURN_COUNTER_FRAMES * 17L;
+            return;
+        }
+        engine.mainHandler.post(() -> {
+            if (engine.listener != null) engine.listener.onTurnCounterAnimation(code, value);
+        });
+    }
+
+    /**
+     * 点亮一张卡的青框并在 {@code frames} 帧后自动收回（各处表现共用，见
+     * {@link #highlightClosers} 的说明）。17ms/帧与 {@code showActionMessage} 同一换算；
+     * 高亮不计入统一动画闸门，因此必须自带到期收尾。同一张卡重复点亮以最后一次时长为准
+     *（先撤旧任务再挂，不会留下两个到期时刻互相干扰）。主线程调用。
+     * <p>调用方另有自己的收口排程时（如场上确认揭示的盖回、灵摆刻度的脉冲 ticker），
+     * {@code frames} 按「本处点亮到那一步收口」的帧数给定，到期与显式
+     * {@link #cancelHighlight} 重合时只会多一次无效化，结果不变；到点前局面已作废则走
+     * {@link #cancelPendingHighlights} 一并撤下。
+     */
+    public void lightCard(ClientCard card, long frames) {
+        if (card == null) return;
+        cancelHighlight(card);
+        card.is_highlighting = true;
+        engine.mainHandler.post(() -> {
+            if (engine.listener != null) engine.listener.onFieldChanged();
+        });
+        Runnable closer = () -> {
+            highlightClosers.remove(card);
+            card.is_highlighting = false;
+            if (engine.listener != null) engine.listener.onFieldChanged();
+        };
+        highlightClosers.put(card, closer);
+        engine.mainHandler.postDelayed(closer, frames * 17L);
+    }
+
+    /**
+     * 立即收回某卡的青框并撤下其到期任务（重复点亮、各处显式收口与全量收口共用同一入口）。
+     * 无论高亮由哪一处点亮，本方法都一定置 false——与 duelclient.cpp L2606/L3523 的无条件
+     * 取消同口径，同时防残留任务稍后再把框翻回来。主线程调用。
+     */
+    public void cancelHighlight(ClientCard card) {
+        if (card == null) return;
+        Runnable closer = highlightClosers.remove(card);
+        if (closer != null) engine.mainHandler.removeCallbacks(closer);
+        card.is_highlighting = false;
+    }
+
+    /**
+     * 青框到期任务的收口点：撤下全部未执行的收回定时器并灭掉在亮的青框。新局开场
+     *（{@code clearSpecEffectsForNewDuel}）与屏幕旋转重建覆盖层（{@code releaseSpecOverlayForRebuild}）
+     * 都要走这里：覆盖层的动画会被立即中止，而已排队的定时器不会跟着停，不到 510ms 就会
+     * 对新局视图再发一次 onFieldChanged（并持有旧 ClientCard 引用）。主线程调用。
+     */
+    public void cancelPendingHighlights() {
+        for (Map.Entry<ClientCard, Runnable> e : new ArrayList<>(highlightClosers.entrySet())) {
+            engine.mainHandler.removeCallbacks(e.getValue());
+            if (e.getKey() != null) e.getKey().is_highlighting = false;
+        }
+        highlightClosers.clear();
     }
 
     @Override

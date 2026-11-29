@@ -62,6 +62,18 @@ public class GameField {
     public static final int STATUS_DISABLED = 0x0001;
     /** ocgcore common.h STATUS_FORBIDDEN：表示形式/行动被禁止（技能抽取类） */
     public static final int STATUS_FORBIDDEN = 0x04000000;
+    /** ocgcore common.h L365 CHINT_TURN：卡片自身的回合计数（终焉倒计时/光之护封剑/波动加农炮一类
+     *  {@code Card.SetTurnCounter(n)}），value 即剩余回合数，duelclient.cpp L4116-4130 据此播 showcard=6
+     *  的居中数字动画并在气泡里补一行「还剩n个回合」 */
+    public static final int CHINT_TURN = 1;
+    /** ocgcore common.h L366 CHINT_CARD：提示值为一张卡码（如「以[名]为对象的…」） */
+    public static final int CHINT_CARD = 2;
+    /** ocgcore common.h L367 CHINT_RACE：提示值为种族掩码 */
+    public static final int CHINT_RACE = 3;
+    /** ocgcore common.h L368 CHINT_ATTRIBUTE：提示值为属性掩码 */
+    public static final int CHINT_ATTRIBUTE = 4;
+    /** ocgcore common.h L369 CHINT_NUMBER：提示值为一个数字（指示物上限一类） */
+    public static final int CHINT_NUMBER = 5;
     /** duelclient.cpp MSG_CARD_HINT L4104 CHINT_DESC_ADD：为卡片追加一条效果文字提示 */
     public static final int CHINT_DESC_ADD = 6;
     /** duelclient.cpp MSG_CARD_HINT L4106 CHINT_DESC_REMOVE：移除一条提示，计数归零才真正删除 */
@@ -808,8 +820,9 @@ public class GameField {
 
     // === 卡片增删改 / 超量素材 / 提示（GameFieldCards）===
 
-    public void applyCardHint(int localControler, int location, int sequence, int hintType, int value) {
-        cards.applyCardHint(localControler, location, sequence, hintType, value);
+    /** MSG_CARD_HINT 落地（实现见 {@link GameFieldCards#applyCardHint}）：返回命中的在场卡供调用方跑动画 */
+    public ClientCard applyCardHint(int localControler, int location, int sequence, int hintType, int value) {
+        return cards.applyCardHint(localControler, location, sequence, hintType, value);
     }
 
     /**

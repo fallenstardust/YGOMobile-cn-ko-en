@@ -109,7 +109,12 @@ class FieldSelectManager extends FieldSelectManagerBase {
         // selectFieldMask 开启一个旧询问语义的选格会话，玩家随后的点击会把选格应答发进新到达
         // 的其他询问里
         final long token = engine.captureQuestionToken();
-        for (ClientCard c : scales) c.is_highlighting = true;   // C++ L3502-3503：设置青色高亮框
+        // C++ L3502-3503：设置青色高亮框。登记进 DuelEventHandler 的可取消表：时长 = 3 轮 ×
+        // 淡出/淡入各 5 帧 = 30 帧，恰等于下方 ticker 播完、调 endPendulumScalePrelude 的那一拍；
+        // 收口仍以 ticker 为准（时序不变，并保留 stale 分支的透明度复位），新局/转屏与询问
+        // 撤回时靠 cancelHighlight / cancelPendingHighlights 撤掉这个兜底任务，不留残留高亮
+        final long highlightFrames = (long) rounds * 2 * pulseFrames;
+        for (ClientCard c : scales) engine.duelEvents.lightCard(c, highlightFrames);
         final int[] stage = {0};
         final Runnable[] ticker = new Runnable[1];
         ticker[0] = new Runnable() {
@@ -137,8 +142,12 @@ class FieldSelectManager extends FieldSelectManagerBase {
 
     /** 预演收尾：清两侧刻度的青色高亮框；stale 时把脉冲中途的透明度复位，防卡面残留半透明 */
     private void endPendulumScalePrelude(ClientCard[] scales, boolean stale) {
+        GameEngine engine = ctl.engine;
         for (ClientCard c : scales) {
-            c.is_highlighting = false;
+            // 走同一登记表收口：撤掉预演的兜底到期任务并置 false（引擎已释放时直接置位，
+            // 与旧写法等价，不会把高亮留在卡上）
+            if (engine != null && engine.duelEvents != null) engine.duelEvents.cancelHighlight(c);
+            else c.is_highlighting = false;
             if (stale && c.is_fading) {
                 c.is_fading = false;
                 c.curAlpha = 255f;

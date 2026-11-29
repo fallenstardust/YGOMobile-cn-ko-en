@@ -171,6 +171,10 @@ public class MoveEventApplier {
             // 旧实现无条件覆写 code 使其它隐藏信息移动误清卡码
             if (card.code != code && (code != 0 || newLoc == 0x40))
                 card.setCode(code);
+            // duelclient.cpp MSG_MOVE L2999-3000：任何移动（含同区重排）一律先作废上一次卡片提示，
+            // 回合计数 CHINT_TURN 不随卡位移残留（气泡里的「还剩n个回合」与居中数字同源于此字段）
+            card.cHint = 0;
+            card.chValue = 0;
             // duelclient.cpp MSG_MOVE 普通移动分支 L2999-3014 的逐顶清理：
             // 离开场上（旧位置为 MZONE/SZONE 且换区）时指示物随卡失效；换区时摘除效果对象
             // 链接并断开装备关系；无论哪种移动一律关掉卡上的装备/对象/连锁对象图标与悬停态——
