@@ -403,7 +403,8 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             // 卡片选中态与状态气泡的取消观察（用户规格：点弹窗自身的按钮/其它弹窗/其它按钮
             // 都要取消被选中的卡）：本层接管的手势不经 Activity.dispatchTouchEvent，故在此
             // 双挂同一登记/结算——登记为「落在决斗场之外」候选，手势落定时若决斗场并未接住
-            // 本次按下即取消选中（收起金色呼吸外框、手卡降回常规高度并收起状态气泡）
+            // 本次按下即取消选中（收起金色呼吸外框、手卡降回常规高度并收起气泡）；长按按住
+            // 浏览产生的选中同样可被取消，但手指还按在场上时让位（例外在 onOutsideGestureUp 内）
             if (action == MotionEvent.ACTION_DOWN) {
                 GameFieldController.onOutsideGestureDown();
             } else {

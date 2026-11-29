@@ -38,8 +38,9 @@ public class GameFieldViewController
      * 本次手势的长按已成立（按住浏览中）：后续的 ACTION_MOVE 交给视图做逐卡切换详情。
      * <p>抬手/取消不复位，只在下一次 ACTION_DOWN 复位：长按成立后同一手势的抬手可能被
      * GestureDetector 再补一个 onSingleTapUp（部分厂商 ROM 行为），那个回调在本标志复位前
-     * 就会到达，若在抬手处清掉它，抬手点会重新走 handleTap——选中卡片、在选卡会话里发出应答，
-     * 违反“长按只查看、不做选中对象”的用户规格（见 {@link #onSingleTapUpForHold()}）。
+     * 就会到达，若在抬手处清掉它，抬手点会重新走 handleTap——弹出命令菜单、在选卡会话里发出应答，
+     * 违反“长按只查看、不把卡片选作应答对象”的用户规格（选中链的视觉跟随不在此列，
+     * 长按命中时已由视图侧接管；见 {@link #onSingleTapUpForHold()}）。
      */
     private boolean detailHoldActive;
 
@@ -81,7 +82,8 @@ public class GameFieldViewController
 
             @Override
             public boolean onSingleTapUp(MotionEvent e) {
-                // 本次手势长按已成立：抬手不再走点按拾取（不选中、不发应答）
+                // 本次手势长按已成立：抬手不再走点按拾取（不弹命令菜单、不发应答；
+                // 选中链已由长按改随按住卡，无需再拾取一次）
                 if (onSingleTapUpForHold()) return true;
                 fieldView.dispatchTap(e.getX(), e.getY());
                 return true;
@@ -89,9 +91,11 @@ public class GameFieldViewController
 
             @Override
             public void onLongPress(MotionEvent e) {
+                // 起点命中卡片时视图已把卡片详情、状态气泡与整条选中链（外框/手卡抬升/
+                // SetShowMark/展示格 overlay）都改随该卡（见 FieldTouchPicker#handleLongPress），
+                // 此后按住移动逐卡跟随；起点落在场上空格时该格同样按点按口径接管（清卡片
+                // 选中态并铺 selfield），但不登记为浏览起点，空白起点滑到卡片仍不冒出卡详
                 fieldView.dispatchLongPress(e.getX(), e.getY());
-                // 起点命中卡片时视图已登记该卡（见 FieldTouchPicker#handleLongPress），
-                // 此后按住移动即逐卡切换详情；起点在空白处时移动入口自行忽略
                 detailHoldActive = true;
             }
         });
@@ -105,16 +109,19 @@ public class GameFieldViewController
                 detailHoldActive = false;
                 fieldView.resetLongPressHold();
             } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
-                // 第二指落下即结束按住浏览：多指手势不再逐卡切换详情
+                // 第二指落下即结束按住浏览：多指手势不再逐卡切换详情与选中跟随（已置的选中保留）
                 detailHoldActive = false;
                 fieldView.resetLongPressHold();
             } else if (action == MotionEvent.ACTION_MOVE) {
                 if (detailHoldActive) {
+                    // 按住浏览：换卡则切详情，同一张卡也只重申选中链跟随
                     fieldView.dispatchLongPressMove(event.getX(), event.getY());
                 }
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 fieldView.dispatchPhaseButtonPressEnd();
-                // 本次按住浏览结束（detailHoldActive 留到下次按下，拦住抬手补发的 onSingleTapUp）
+                // 本次按住浏览结束（detailHoldActive 留到下次按下，拦住抬手补发的 onSingleTapUp）。
+                // 只清按住登记而不清选中：长按看过的卡与点过它一样保持选中，直到点了其它位置
+                //（外部手势取消的归属判定见 GameFieldController#onOutsideGestureUp）
                 fieldView.resetLongPressHold();
             }
             return gestureDetector.onTouchEvent(event);
@@ -123,7 +130,8 @@ public class GameFieldViewController
 
     /**
      * 抬手点按拦截：长按已成立（本次手势处于按住浏览）时返回 true，调用方不再派发点按拾取。
-     * 只在长按成立的手势中拦住这一次抬手，不干扰随后的正常点击。
+     * 只在长按成立的手势中拦住这一次抬手，不干扰随后的正常点击：长按自己已把选中链改随
+     * 按住卡，再走一次点按拾取只会多弹一次命令菜单/选卡应答（正是要避开的）。
      */
     private boolean onSingleTapUpForHold() {
         return detailHoldActive;

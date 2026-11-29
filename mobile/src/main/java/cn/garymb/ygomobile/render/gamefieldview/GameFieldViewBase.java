@@ -54,7 +54,10 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
         void onFieldBlankClick(float tapX, float tapY);
 
         /** 长按命中卡片：x/y 为视图内触点坐标（状态悬浮标签锚定用）；按住不抬起移到
-         *  另一张卡时以同一回调再次下发（逐卡切换卡片详情与状态气泡，同样不做选中/不应答） */
+         *  另一张卡时以同一回调再次下发（逐卡切换卡片详情与状态气泡，同样不发应答/不弹命令菜单）。
+         *  命中时视图侧会把选中链（金色呼吸外框、手卡抬升、SetShowMark 对象图标与展示格
+         *  overlay）同步改随该格，与点击该卡所见完全一致，但不触及任何通讯选择态。
+         *  起点落在场上空格时本回调不发出，但该格仍按点按口径接管（清卡片选中态 + 铺 selfield） */
         void onFieldLongPress(int player, int location, int sequence, float x, float y);
 
         /** 长按手势结束（抬手/取消）：宿主据此隐藏状态悬浮标签 */
@@ -290,11 +293,14 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
      * 卡片以外的位置即取消选中）：除金色呼吸外框与手卡抬升所需的选中三元组外，一并解除
      * 点击时联动的装备/对象/连锁对象图标标记（{@code applyShowMarks} 留下的红色光晕），
      * 否则只清外框而图标残留，看起来仍像处于被选中态。不触及通讯选择态
-     * （field.selectedCards 与蚂蚁线），那些由各自的应答会话管理。
+     *（field.selectedCards 与蚂蚁线），那些由各自的应答会话管理。
+     * <p>同时作废按住浏览登记：长按现在也走这条选中链，而本方法是被业务侧（撤回等）主动调用的
+     * 取消入口，局面已变；留着登记会让后续 ACTION_MOVE 把已过期的三元组重申回来。
      */
     public void clearClickSelection() {
         clearSelection();
         applyShowMarks(null);
+        if (picker != null) picker.resetLongPressHold();
     }
 
     /**
@@ -327,7 +333,9 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
 
     /**
      * 当前选中的场上格子（仅 MZONE 0x04 / SZONE 0x08）：供
-     * {@link SelectionOutlineRenderer#drawSelFieldOverlay} 绘制 selfield 与连接箭头；无则 null
+     * {@link SelectionOutlineRenderer#drawSelFieldOverlay} 绘制 selfield 与连接箭头；无则 null。
+     * 选中三元组由卡片点按拾取与长按按住浏览共同写入（两者共用 {@code FieldTouchPicker
+     * #applyCardSelection}），绘出的选中链完全相同
      */
     public int[] selectedFieldZone() {
         int p = selectedPlayer;
@@ -336,6 +344,16 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
         if (p < 0 || p > 1 || seq < 0) return null;
         if (loc != 0x04 && loc != 0x08) return null;
         return new int[]{p, loc, seq};
+    }
+
+    /**
+     * 是否有手指正在决斗场上按住浏览（长按已命中卡且尚未抬手/取消）：由
+     * {@link FieldTouchPicker} 的按住登记决定。供外部点击取消选中的归属判定使用——
+     * 手指还按在场上时，该手势的选中链归决斗场所有，其它窗口（可拖动弹窗、命令菜单等）
+     * 上的并发触摸不得把这份选中抹掉
+     */
+    public boolean isHeldBrowsing() {
+        return picker != null && picker.isHoldBrowseActive();
     }
 
     /**
@@ -555,13 +573,16 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
 
     /**
      * 按住浏览入口（长按成立后同一手势内的 ACTION_MOVE）：手指移到另一张卡时刷新卡片详情，
-     * 与 {@link #dispatchLongPress} 同规格（不做选中、不发应答）；长按起点未命中卡片时不产生回调
+     * 与 {@link #dispatchLongPress} 同样不发应答/不弹命令菜单；长按起点未命中卡片时不产生回调。
+     * 两个入口都会把选中链（外框/手卡抬升/SetShowMark/展示格 overlay）改随按住格，
+     * 与点击该卡完全同口径（见 {@code FieldTouchPicker#applyCardSelection}）
      */
     public void dispatchLongPressMove(float x, float y) {
         picker.handleLongPressMove(x, y);
     }
 
-    /** 复位按住浏览登记（新按下 / 抬手、取消）：下个手势重新以长按起点卡为准 */
+    /** 复位按住浏览登记（新按下 / 抬手、取消）：下个手势重新以长按起点卡为准。
+     *  只清按住登记而不清选中态：长按查看过的卡与点击过它一样保持选中，直到点了其它位置 */
     public void resetLongPressHold() {
         if (picker != null) picker.resetLongPressHold();
     }

@@ -303,13 +303,17 @@ public final class SelectionOutlineRenderer {
         }
     }
 
-    // ==================== 点击格子 selfield / 连接怪兽箭头点亮 ====================
+    // ==================== 展示格 selfield / 连接怪兽箭头点亮 ====================
 
     /**
-     * drawing.cpp L457-470（_IRR_ANDROID_PLATFORM_）：当前选中（移动端语义=点击，对位桌面悬停
+     * drawing.cpp L457-470（_IRR_ANDROID_PLATFORM_）：当前展示（移动端语义=点击，对位桌面悬停
      * hovered_*）的场上格子非 0/手牌/摆区时：若格上为连接怪兽先顺势画其箭头指向的双方格子
      * （DrawLinkedZones），再画 selfield.png（DrawSelField）。
-     * MR<4 排除额外怪兽区 seq>4、MR>=4 排除灵摆区 seq>5，与 C++ 条件逐条对齐。
+     * MR&lt;4 排除额外怪兽区 seq&gt;4、MR&gt;=4 排除灵摆区 seq&gt;5，与 C++ 条件逐条对齐。
+     * <p>
+     * 长按按住浏览不需本处特殊处理：拾取到卡片时已走与点击同一条选中链
+     *（{@code FieldTouchPicker#applyCardSelection}）改写 selected_* 三元组，故 selfield 与连接区域
+     * 箭头与点击该卡逐像素一致。
      */
     public void drawSelFieldOverlay(GameField f) {
         int[] zone = view.selectedFieldZone();

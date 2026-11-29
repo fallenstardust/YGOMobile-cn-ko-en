@@ -24,7 +24,8 @@ final class FieldTouchPicker {
     private final GameFieldView view;
 
     // === 按住浏览（长按成立后手指不抬起，移到别的卡片上逐卡切换卡片详情）===
-    // 本次按住中已下发过详情的卡三元组；holdPlayer < 0 表示本次按住尚未进入浏览态
+    // 本次按住中已下发过详情、并已接管选中链（{@link #applyCardSelection}）的卡三元组；
+    // holdPlayer < 0 表示本次按住尚未进入浏览态
     //（长按起点没命中卡片，或手指已抬起/重新按下）。
     // 只记三元组而不记 ClientCard：堆叠区顶卡的 sequence 随张数变化，逐次重新拾取才不会锁死旧卡。
     private int holdPlayer = -1;
@@ -80,12 +81,8 @@ final class FieldTouchPicker {
 
             int[] hit = hitCard(ray, f);
             if (hit != null) {
-                view.setSelectedCard(hit[0], hit[1], hit[2]);
-                // 点击卡片 = 桌面悬停语义：联动开关装备/永续对象/连锁对象三种图标（SetShowMark）
-                try {
-                    view.applyShowMarks(f.getCard(hit[0], hit[1], hit[2]));
-                } catch (Throwable ignored2) {
-                }
+                // 点击卡片 = 桌面悬停语义：选中链整组跟随（外框/手卡抬升/展示格 overlay/对象图标）
+                applyCardSelection(f, hit[0], hit[1], hit[2]);
                 listener.onCardClick(hit[0], hit[1], hit[2], x, y);
             } else if (hitContiAct(ray, f)) {
                 // gframe event_handler.cpp POSITION_HINT（L2583-2586 悬停 / L1386-1393 点击 ShowMenu）：
@@ -95,13 +92,7 @@ final class FieldTouchPicker {
             } else {
                 // 空格子拾取：命中场上格时仍置选中区，使 selfield/连接箭头随点击显示；
                 // 未命中卡片：通知宿主收起状态悬浮标签
-                int[] zone = pickFieldZone(ray, f);
-                if (zone != null) {
-                    view.setSelectedCard(zone[0], zone[1], zone[2]);
-                } else {
-                    view.clearSelection();
-                }
-                view.applyShowMarks(null);
+                applyZoneSelection(pickFieldZone(ray, f));
                 listener.onFieldBlankClick(x, y);
             }
         } catch (Throwable ignored) {
@@ -109,8 +100,18 @@ final class FieldTouchPicker {
     }
 
     /**
-     * 长按手势统一入口：命中卡片才刷新详情与状态气泡（不做选中/不弹菜单），并把该卡登记为
-     * 按住浏览的起点，后续手指在同一手势内移动由 {@link #handleLongPressMove} 逐卡切换
+     * 长按手势统一入口：命中卡片才刷新详情与状态气泡（不弹菜单、不发应答），并把该卡登记为
+     * 按住浏览的起点，后续手指在同一手势内移动由 {@link #handleLongPressMove} 逐卡切换。
+     * <p>
+     * 命中卡片同时走与点击完全同一条选中链 {@link #applyCardSelection}：金色呼吸外框、手卡抬升、
+     * SetShowMark 对象图标与展示格 overlay（selfield + 连接区域箭头）全部改随按住格，所见与点击该卡
+     * 一致。区别仅在于长按不发 {@code onCardClick}：不进业务点击分支，因此选卡会话中不会选中卡片、
+     * 不会发出应答、不弹命令菜单，也不改任何通讯选择态（field.selectedCards / is_selected）。
+     * <p>
+     * 起点落在场上空格（没卡但确实是 MZONE/SZONE）时，同样按点按口径接管该格
+     *（{@link #applyZoneSelection}：清掉卡片选中态并把 selfield 铺在该格），但不登记为按住浏览起点
+     *（空白起点滑到卡片仍不凭空冒出卡详），也不发 {@code onFieldBlankClick}（详情与气泡保持现状）；
+     * 落在场外/阶段按钮等非场上格时不动任何选中态。
      */
     void handleLongPress(float x, float y) {
         GameFieldView.OnCardClickListener listener = view.cardClickListener;
@@ -124,21 +125,28 @@ final class FieldTouchPicker {
                 holdPlayer = hit[0];
                 holdLocation = hit[1];
                 holdSequence = hit[2];
+                applyCardSelection(f, hit[0], hit[1], hit[2]);
                 listener.onFieldLongPress(hit[0], hit[1], hit[2], x, y);
+                return;
             }
+            // 长按落在空格：与点击同口径接管该格选中；非场上格（场外/阶段按钮）则不改动选中
+            int[] zone = pickFieldZone(ray, f);
+            if (zone != null) applyZoneSelection(zone);
         } catch (Throwable ignored) {
         }
     }
 
     /**
      * 按住浏览：长按成立后手指不抬起移到另一张卡片上时，按新命中卡再次下发
-     * {@link GameFieldView.OnCardClickListener#onFieldLongPress} 刷新卡片详情。与长按起点完全同规格
-     * ——只查看卡片：不做选中（不调 {@code setSelectedCard}）、不联动 SetShowMark 图标、
+     * {@link GameFieldView.OnCardClickListener#onFieldLongPress} 刷新卡片详情，并把选中链
+     *（{@link #applyCardSelection}）改随新卡。与长按起点完全同规格——只看卡：不触发点按回调、
      * 不弹命令菜单，选卡会话中也不会发出应答；卡片详情与状态气泡由宿主同步切换
      *（见 {@code GameFieldController#onFieldLongPress}）。
-     * <p>三点去抖/护栏：①长按起点未命中卡片（{@link #holdPlayer} < 0）时整段忽略，空白处按住
-     * 拖动不会凭空冒出卡详；②同一张卡上的连续 MOVE 直接返回，避免逐事件重跑详情绑定
-     *（含关键词可查的全卡表扫描）拖慢 UI 线程；③移到空白处保持上一张卡详情不变。
+     * <p>去抖/护栏：①长按起点未命中卡片（{@link #holdPlayer} < 0）时整段忽略，空白处按住
+     * 拖动不会凭空冒出卡详（起点落在空格时只接管该格 selfield，同样不开启浏览）；②详情回调只在
+     * 换卡时下发，避免逐事件重跑详情绑定
+     *（含关键词可查的全卡表扫描）拖慢 UI 线程；③移到空白处保持上一张卡详情与选中不变。
+     * 选中链则逐次重申（幂等且代价低），使其它窗口上的并发触摸偶尔抹掉选中态后手指一动即恢复。
      */
     void handleLongPressMove(float x, float y) {
         if (holdPlayer < 0) return;
@@ -149,20 +157,63 @@ final class FieldTouchPicker {
         if (ray == null) return;
         try {
             int[] hit = hitCard(ray, f);
-            // 移到卡片以外（空格子/场外）：不改动当前展示中的卡片详情
-            if (hit == null) return;
-            if (hit[0] == holdPlayer && hit[1] == holdLocation && hit[2] == holdSequence) return;
-            holdPlayer = hit[0];
-            holdLocation = hit[1];
-            holdSequence = hit[2];
-            listener.onFieldLongPress(hit[0], hit[1], hit[2], x, y);
+            // 移到卡片以外（空格子/场外）：不改动当前展示中的卡片详情与选中格
+            boolean changed = hit != null && (hit[0] != holdPlayer || hit[1] != holdLocation
+                    || hit[2] != holdSequence);
+            if (changed) {
+                holdPlayer = hit[0];
+                holdLocation = hit[1];
+                holdSequence = hit[2];
+            }
+            applyCardSelection(f, holdPlayer, holdLocation, holdSequence);
+            if (changed) {
+                listener.onFieldLongPress(holdPlayer, holdLocation, holdSequence, x, y);
+            }
         } catch (Throwable ignored) {
         }
     }
 
     /**
+     * 卡片选中链（点按拾取与长按按住浏览共用同一实现）：置选中三元组（金色呼吸外框、手卡抬升
+     * 与展示格 selfield/连接箭头的源，见 {@code FieldCardRenderer#isSelectedCard} 与
+     * {@code SelectionOutlineRenderer#drawSelFieldOverlay}）并联动装备/永续对象/连锁对象三种图标
+     *（SetShowMark）。只改视图侧视觉，不发出任何监听回调，故不会被选卡会话当作应答。
+     */
+    private void applyCardSelection(GameField f, int player, int location, int sequence) {
+        view.setSelectedCard(player, location, sequence);
+        try {
+            view.applyShowMarks(f.getCard(player, location, sequence));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * 场上空格子的选中接管（点按与长按共用同一实现）：命中格时把选中三元组落到该格，使其按
+     * drawing.cpp 悬停块铺上 selfield（格上无卡，故不会出连接箭头），未命中（场外/堆叠区）则
+     * 按点按口径清空选中态；两种情形都解除卡片的 SetShowMark 对象图标联动，同时也就清掉了
+     * 卡片选中态（金色外框与手卡抬升）。不调任何监听回调，因此不会触发选卡应答或命令菜单。
+     */
+    private void applyZoneSelection(int[] zone) {
+        if (zone != null) {
+            view.setSelectedCard(zone[0], zone[1], zone[2]);
+        } else {
+            view.clearSelection();
+        }
+        view.applyShowMarks(null);
+    }
+
+    /**
+     * 是否有手指正在按住浏览（长按已命中卡且尚未抬手/取消）：供外部点击取消选中的归属判定
+     *（{@code GameFieldController#onOutsideGestureUp}）识别——手指还按在场上时选中链归决斗场所有
+     */
+    boolean isHoldBrowseActive() {
+        return holdPlayer >= 0;
+    }
+
+    /**
      * 复位按住浏览登记（新按下 / 抬手、事件取消）：下次长按重新以起点命中卡登记，
-     * 避免上一手势的三元组让空白处长按后的移动误触发详情切换
+     * 避免上一手势的三元组让空白处长按后的移动误触发详情切换。只清按住登记而不清选中态：
+     * 长按查看过哪张卡（或接管过哪个空格），抬手后该卡/该格就与点击过它一样保持选中，直到点了其它位置
      */
     void resetLongPressHold() {
         holdPlayer = -1;

@@ -196,6 +196,10 @@ public class GameFieldController extends GameFieldControllerBase {
      * <p>之所以不在按下瞬间就取消：点卡片时 DOWN 会把选中态抹掉、抬手拾取又重新置起，手卡
      * 抬升补间（{@code FieldCardRenderer.updateHandLift}，约 83ms 走完）会先降后升形成抖动；
      * 而决斗场内的点击无论命中卡片还是空白，拾取已自行置位/清空选中态，外部再插手反而多余。
+     * <p>按住浏览例外（长按已把选中链接到手指按住的格上）：手指还按在决斗场上时本手势就归属
+     * 决斗场，其它窗口（可拖动弹窗包装层、命令菜单、位置选择窗）上的并发触摸落定也不得抹掉
+     * 这份选中——否则会出现「手指按着卡而外框/对象图标突然消失」且同卡不再重申的假象。
+     * 撤回等业务侧取消不走本判定（直接调 {@link #cancelCardClickSelection}），仍照常生效。
      */
     public static void onOutsideGestureUp(android.app.Activity act, int action) {
         if (action != android.view.MotionEvent.ACTION_UP
@@ -210,12 +214,27 @@ public class GameFieldController extends GameFieldControllerBase {
         // 经公开 getter 取控制器（fieldCtl 字段为包级私有，不在同包的本类无法直读）
         GameFieldController ctl = act instanceof YGOProActivity
                 ? ((YGOProActivity) act).getFieldCtl() : null;
-        if (ctl != null) ctl.cancelCardClickSelection();
+        if (ctl == null || ctl.isHeldBrowsingOnField()) return;
+        ctl.cancelCardClickSelection();
+    }
+
+    /**
+     * 决斗场是否正被手指按住浏览（长按已命中卡且尚未抬手/取消）：此期间选中链（金色呼吸外框、
+     * 手卡抬升、SetShowMark 对象图标、展示格 overlay）由按住格接管并归决斗场所有，
+     * 外部手势的取消判定据此让位（见 {@link #onOutsideGestureUp}）
+     */
+    public boolean isHeldBrowsingOnField() {
+        GameFieldView view = viewController != null ? viewController.getView() : null;
+        return view != null && view.isHeldBrowsing();
     }
 
     /**
      * 取消卡片被选中状态（用户规格）：金色呼吸外框、手卡抬升（降回与其他手卡同高的常规位置）、
      * 关联图标标记与卡片状态气泡一并收起。
+     * <p>长按按住浏览同样会置起这份选中（见 {@code FieldTouchPicker#applyCardSelection}），因此本方法
+     * 也是长按选中的取消入口：由外部手势落定触发时先经 {@link #isHeldBrowsingOnField()} 让位（手指
+     * 还按着就不取消），由撤回等业务路径直接调用时则连同按住登记一并作废（视图侧
+     * {@code clearClickSelection} 会复位），避免按住后续 MOVE 又把已过期的三元组重申回来。
      */
     public void cancelCardClickSelection() {
         GameFieldView view = viewController != null ? viewController.getView() : null;
@@ -569,7 +588,10 @@ public class GameFieldController extends GameFieldControllerBase {
         // 用户规格：按住卡片与点击卡片一样显示卡片详情——任何场合长按场上/手卡/堆叠区的卡
         // 都刷新详情面板（原先只在选卡会话内且限候选卡才响应，普通场景按住毫无反应）。
         // GestureDetector 已识别为长按的手势不会再派发 onSingleTapUp，故会话中长按候选卡
-        // 只查看卡片、不会切换选中或发出应答；长按也不弹命令菜单（状态气泡同样展示，见下方）。
+        // 只查看卡片、不会发出任何应答；长按也不弹命令菜单（状态气泡同样展示，见下方）。
+        // 选中链（金色呼吸外框、手卡抬升、SetShowMark 对象图标、展示格 selfield/连接箭头）
+        // 已由视图侧在命中时直接接管（FieldTouchPicker#applyCardSelection），本回调不需也不得
+        // 再重复置位；它不调 onCardClick，故与点按的唯二差别就是不发应答与不弹菜单。
         // 按住浏览（同一手势内手指移到另一张卡）复用本入口：视图侧逐次拾取并只在命中卡
         // 变化时下发（FieldTouchPicker#handleLongPressMove），语义与本处完全一致——详情与气泡同步切换
         if (engine == null) return;
