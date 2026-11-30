@@ -26,7 +26,7 @@ public class MyDeckResponse {
     public List<MyOnlineDeckDetail> getData() {
         List<MyOnlineDeckDetail> data = this.data;
         //根据deckType排序，提高观感
-        if (!data.isEmpty() || data != null) {
+        if (data != null && !data.isEmpty()) {
             data.sort((o1, o2) -> {
                 String type1 = o1.getDeckType();
                 String type2 = o2.getDeckType();
@@ -46,6 +46,7 @@ public class MyDeckResponse {
     }
 
     public void chkId() {
+        if (this.data == null) return;
         for (MyOnlineDeckDetail item : this.data) {
             String ydk = item.getDeckYdk();
             String contains;
