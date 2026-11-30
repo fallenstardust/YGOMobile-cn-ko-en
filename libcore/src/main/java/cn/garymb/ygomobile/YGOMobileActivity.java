@@ -108,10 +108,11 @@ public class YGOMobileActivity extends GameActivity implements
 //        if (sChainControlXPostion < 0) {
 //            initPostion();
 //        }
+        // 旧游戏 UI（本活动）只有横屏排版：gframe 原生按 1024×640 绘制、changeGameSize 也把屏幕高当作
+        // 游戏宽，manifest 里更是 sensorLandscape。“游戏竖屏锁定”只服务于新游戏 UI（YGOProActivity），
+        // 这里绝不能把方向覆写成竖屏，否则关掉实验室“新游戏 UI”时旧 UI 会被强扭成竖屏
         if (app().isLockSreenOrientation()) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-        } else if (app().isLockPortraitOrientation()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
         initExtraView();
         mPM = (PowerManager) getSystemService(Context.POWER_SERVICE);

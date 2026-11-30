@@ -58,7 +58,12 @@ public abstract class GameApplication extends Application implements IrrlichtBri
 
     public abstract boolean isLockSreenOrientation();
 
-    /** 游戏竖屏锁定（与横屏锁定互斥，由设置界面保证） */
+    /**
+     * 游戏竖屏锁定（与横屏锁定互斥，由设置界面保证两者不会同时开启）。
+     * <p>
+     * 只供新游戏 UI（YGOProActivity 一侧）使用；本库的 {@link YGOMobileActivity} 是旧 UI，
+     * 只有横屏排版，不会据此覆写方向（保留本方法只为宿主实现的 API 完整）。
+     */
     public abstract boolean isLockPortraitOrientation();
 
     public abstract boolean isSensorRefresh();
