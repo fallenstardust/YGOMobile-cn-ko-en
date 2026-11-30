@@ -36,6 +36,16 @@ import cn.garymb.ygomobile.utils.glide.GlideCompat;
 
 public class App extends GameApplication {
 
+    /**
+     * 显式在 App 上声明静态 get()（协变返回类型），避免 IDE 跨模块解析
+     * 继承自 libcore 的静态方法时误报 Cannot resolve method 'get'；
+     * 同时让 App.get() 直接返回 App 类型，调用本类实例方法无需强转。
+     */
+    public static App get() {
+        GameApplication application = GameApplication.get();
+        return application instanceof App ? (App) application : null;
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
