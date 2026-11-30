@@ -1,61 +1,61 @@
 {
   "welcome": [
-    "¿Jugarás Yu-Gi-Oh! conmigo para siempre?"
+    "¿Jugarás Yu-Gi-Oh! conmigo para siempre? &shy"
   ],
   "deckerror": [
-    "¿Te perderás junto conmigo? (Revisa {0} y cards.cdb)."
+    "¿Te perderás junto conmigo? (Revisa {0} y cards.cdb). &confused"
   ],
   "duelstart": [
-    "It's MyGO!!!",
-    "Dato curioso: MyGO también tiene un arquetipo en Yu-Gi-Oh!."
+    "It's MyGO!!! &cool",
+    "Dato curioso: MyGO también tiene un arquetipo en Yu-Gi-Oh!. &laugh"
   ],
   "newturn": [
-    "¿Has encontrado alguna piedra bonita? Gu-gu-ga-ga!",
-    "¿Podría ser este el destino dispuesto por los dioses?",
-    "Yo… ya no puedo escapar……"
+    "¿Has encontrado alguna piedra bonita? Gu-gu-ga-ga! &laugh",
+    "¿Podría ser este el destino dispuesto por los dioses? &surprised",
+    "Yo… ya no puedo escapar…… &bawl"
   ],
   "endturn": [
-    "Voy a seguir adelante de todas formas.",
-    "¿Qué, dices que soy mala en Yu-Gi-Oh!? ¿Y qué?",
-    "¡Simplemente me gusta la vanidad!"
+    "Voy a seguir adelante de todas formas. &good",
+    "¿Qué, dices que soy mala en Yu-Gi-Oh!? ¿Y qué? &angry",
+    "¡Simplemente me gusta la vanidad! &laugh"
   ],
   "directattack": [
-    "Por favor, sin {0} todo se desmorona.",
-    "Soy yo quien ha llevado a {0} hasta este punto."
+    "Por favor, sin {0} todo se desmorona. &bawl",
+    "Soy yo quien ha llevado a {0} hasta este punto. &sneaky"
   ],
   "attack": [
-    "¡{0} actúa con mucha superioridad!",
-    "¿Qué es lo normal o lo que se da por sentado?",
-    "¿Por qué… por qué dices cosas tan crueles?"
+    "¡{0} actúa con mucha superioridad! &despise",
+    "¿Qué es lo normal o lo que se da por sentado? &confused",
+    "¿Por qué… por qué dices cosas tan crueles? &bawl"
   ],
   "ondirectattack": [
-    "Estoy dispuesta a hacer todo lo que pueda.",
-    "Solo es {0}…… puedo continuar.",
-    "Nunca he disfrutado este duelo……"
+    "Estoy dispuesta a hacer todo lo que pueda. &obedient",
+    "Solo es {0}…… puedo continuar. &reluctant",
+    "Nunca he disfrutado este duelo…… &bawl"
   ],
   "facedownmonstername": "Niño perdido desconocido",
   "activate": [
-    "¿Por qué interpretas {0}?",
-    "¡Necesito a {0}!",
-    "Por favor no te enfades con {0}.",
-    "¿Qué haré si solo queda esta carta?",
-    "¡Solo puedes pensar en {0}!"
+    "¿Por qué interpretas {0}? &confused",
+    "¡Necesito a {0}! &rage",
+    "Por favor no te enfades con {0}. &shy",
+    "¿Qué haré si solo queda esta carta? &confused",
+    "¡Solo puedes pensar en {0}! &laugh"
   ],
   "summon": [
-    "¡Cómo se atreve ese tipo a ignorar a {0}!",
-    "Si {0} puede hacerlo, {0} está dispuesto a hacer cualquier cosa.",
-    "¿Realmente corre sangre humana por el cuerpo de {0}?",
-    "Soporte Xiang: Gracias por dedicar tu valioso tiempo a {0}."
+    "¡Cómo se atreve ese tipo a ignorar a {0}! &angry",
+    "Si {0} puede hacerlo, {0} está dispuesto a hacer cualquier cosa. &obedient",
+    "¿Realmente corre sangre humana por el cuerpo de {0}? &confused",
+    "Soporte Xiang: Gracias por dedicar tu valioso tiempo a {0}. &good"
   ],
   "setmonster": [
-    "¡Ahora es el momento de colocar la carta boca abajo!"
+    "¡Ahora es el momento de colocar la carta boca abajo! &cool"
   ],
   "chaining": [
-    "¿Por qué interpretas {0}?",
-    "{0} tiene un aroma profundo, me gusta mucho.",
-    "¡Soy la única que está de tu lado, {0}!",
-    "¡Increíble, te quiero {0}!",
-    "{0}...",
-    "{0} no es bueno para la salud."
+    "¿Por qué interpretas {0}? &confused",
+    "{0} tiene un aroma profundo, me gusta mucho. &good",
+    "¡Soy la única que está de tu lado, {0}! &shy",
+    "¡Increíble, te quiero {0}! &laugh",
+    "{0}... &bawl",
+    "{0} no es bueno para la salud. &sneaky"
   ]
 }

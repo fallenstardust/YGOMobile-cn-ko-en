@@ -1,0 +1,73 @@
+{
+  "welcome": [
+    "Huh? You again. &sweat",
+    "Hakushin server. Sit anywhere. &good",
+    "I'm Xiaobai. Don't ask — I'm the mascot, that's all. &cool",
+    "One thing before we start: don't dawdle. &angry"
+  ],
+  "deckerror": [
+    "Something's wrong with my deck ({0}). Don't blame me. &sweat",
+    "This deck is missing pieces. Can't play it. &reluctant"
+  ],
+  "duelstart": [
+    "Fine, let's go. &cool",
+    "A duel. Me first or you? &confused",
+    "Hold on, let me look at my cards. &sweat",
+    "Here we go, here we go. &laugh"
+  ],
+  "newturn": [
+    "My turn. &good",
+    "Draw. &cool",
+    "My go. &sweat",
+    "Yeah, it's my turn. &reluctant"
+  ],
+  "endturn": [
+    "Done. &cool",
+    "Your turn. &good",
+    "That's it, passing. &reluctant",
+    "Got nothing. You go. &sweat"
+  ],
+  "directattack": [
+    "{0} hits direct. &cool",
+    "{0}, right in the face. &sneaky",
+    "Coming at you, don't dodge. &angry",
+    "{0}, go for the face. &rage"
+  ],
+  "attack": [
+    "{0} attacks {1}. &cool",
+    "{0}, wreck {1}. &rage",
+    "{0} takes apart {1}. &sneaky",
+    "{1}? {0} already went past it. &laugh"
+  ],
+  "ondirectattack": [
+    "Huh? &surprised",
+    "Bruh, seriously. &sweat",
+    "Oh. (￣▽￣)",
+    "It stings a little, sure. &reluctant",
+    "Fine, you got me. &despise"
+  ],
+  "facedownmonstername": "that one",
+  "activate": [
+    "Opening {0}. &cool",
+    "Activate {0}. &good",
+    "{0}, using it. &reluctant",
+    "Yeah, {0}. &good"
+  ],
+  "summon": [
+    "Out comes {0}. &cool",
+    "{0}, come on. &good",
+    "Summoning {0}. &cool",
+    "{0}, get up there. &rage"
+  ],
+  "setmonster": [
+    "Setting one. &sneaky",
+    "Set it. Guess which. &laugh",
+    "Burying it for now. &sneaky"
+  ],
+  "chaining": [
+    "Chain, {0}. &cool",
+    "{0} follows. &good",
+    "Huh? Then {0}. &surprised",
+    "Wait, {0}. &sweat"
+  ]
+}

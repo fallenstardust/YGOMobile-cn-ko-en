@@ -11,27 +11,17 @@
         <keep>true</keep>
     </server>
     <server>
+    <name>萌卡直连正式+超先行服2区</name>
+    <desc>与本应用正式卡同步支持使用右下角下载的扩展卡</desc>
+    <ip>mygo2.superpre.pro</ip>
+    <port>888</port>
+    </server>
+    <server>
         <player-name>Knight of Hanoi</player-name>
         <name>娱乐服</name>
         <desc>有娱乐服专属禁卡表</desc>
         <ip>e.ygo.pro</ip>
         <port>23333</port>
-        <keep>true</keep>
-    </server>
-    <server>
-        <player-name>Knight of Hanoi</player-name>
-        <name>萌卡直连正式+超先行服2区</name>
-        <desc>与本应用正式卡同步支持使用右下角下载的扩展卡</desc>
-        <ip>mygo2.superpre.pro</ip>
-        <port>888</port>
-        <keep>true</keep>
-    </server>
-    <server>
-        <player-name>Knight of Hanoi</player-name>
-        <name>233正式1区</name>
-        <desc>这些年更新时间不定</desc>
-        <ip>s1.ygo233.com</ip>
-        <port>233</port>
         <keep>true</keep>
     </server>
     <server>
@@ -42,7 +32,14 @@
         <port>13518</port>
         <keep>true</keep>
     </server>
-
+    <server>
+        <player-name>Knight of Hanoi</player-name>
+        <name>233正式1区</name>
+        <desc>这些年更新时间不定</desc>
+        <ip>s1.ygo233.com</ip>
+        <port>233</port>
+        <keep>true</keep>
+    </server>
     <server>
         <player-name>Knight of Hanoi</player-name>
         <name>2Pick轮抽</name>

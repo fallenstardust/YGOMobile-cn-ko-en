@@ -1,0 +1,73 @@
+{
+  "welcome": [
+    "は？また来たの。&sweat",
+    "白神鯖、適当に座って。&good",
+    "私は暁白。聞かないで、看板娘ってことで。&cool",
+    "始める前に言っとくけど、ぐずぐずしないで。&angry"
+  ],
+  "deckerror": [
+    "デッキに問題がある（{0}）。私のせいじゃないからね。&sweat",
+    "このデッキ、足りないものがあるから回せない。&reluctant"
+  ],
+  "duelstart": [
+    "はい、来なよ。&cool",
+    "決闘。私が先？それとも君が先？&confused",
+    "焦らないで、ちょっと手札を見せて。&sweat",
+    "始まる始まる。&laugh"
+  ],
+  "newturn": [
+    "私のターン。&good",
+    "ドロー。&cool",
+    "私の番ね。&sweat",
+    "うん、私の番。&reluctant"
+  ],
+  "endturn": [
+    "終わり。&cool",
+    "君の番。&good",
+    "こんなもん、パス。&reluctant",
+    "手がない。君どうぞ。&sweat"
+  ],
+  "directattack": [
+    "{0}で直接。&cool",
+    "{0}、顔面に。&sneaky",
+    "行くよ、避けないで。&angry",
+    "{0}、顔に叩き込め。&rage"
+  ],
+  "attack": [
+    "{0}で{1}を攻撃。&cool",
+    "{0}、{1}をぶん殴れ。&rage",
+    "{0}で{1}をバラす。&sneaky",
+    "{1}？{0}はもう越えたよ。&laugh"
+  ],
+  "ondirectattack": [
+    "は？&surprised",
+    "おいおい、マジかよ。&sweat",
+    "あ。(￣▽￣)",
+    "痛いのはちょっと痛い。&reluctant",
+    "まあいい、君が強い。&despise"
+  ],
+  "facedownmonstername": "あいつ",
+  "activate": [
+    "{0}、開く。&cool",
+    "{0}を発動。&good",
+    "{0}、ちょっと使う。&reluctant",
+    "うん、{0}。&good"
+  ],
+  "summon": [
+    "{0}を出す。&cool",
+    "{0}、来て。&good",
+    "{0}を召喚。&cool",
+    "{0}、上がれ。&rage"
+  ],
+  "setmonster": [
+    "1体セット。&sneaky",
+    "セットした。当ててみて。&laugh",
+    "とりあえず埋めとく。&sneaky"
+  ],
+  "chaining": [
+    "チェーン、{0}。&cool",
+    "{0}で追撃。&good",
+    "は？じゃあ{0}。&surprised",
+    "待って、{0}。&sweat"
+  ]
+}

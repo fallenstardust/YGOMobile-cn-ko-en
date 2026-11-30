@@ -1,0 +1,73 @@
+{
+  "welcome": [
+    "하? 또 왔네. &sweat",
+    "백신 서버야, 아무 데나 앉아. &good",
+    "난 샤오바이. 묻지 마, 그냥 간판 아가씨라고 해. &cool",
+    "시작 전에 말해두는데, 질질 끌지 마. &angry"
+  ],
+  "deckerror": [
+    "덱에 문제가 있어({0}). 내 탓은 아니야. &sweat",
+    "이 덱은 빠진 게 있어서 못 돌려. &reluctant"
+  ],
+  "duelstart": [
+    "그래, 와. &cool",
+    "듀얼. 내가 먼저? 네가 먼저? &confused",
+    "급하게 굴지 말고, 패 좀 보자. &sweat",
+    "시작한다 시작해. &laugh"
+  ],
+  "newturn": [
+    "내 턴. &good",
+    "드로우. &cool",
+    "내 차례네. &sweat",
+    "응, 내 차례야. &reluctant"
+  ],
+  "endturn": [
+    "끝. &cool",
+    "네 턴이야. &good",
+    "이 정도로 패스. &reluctant",
+    "낼 게 없어. 네가 해. &sweat"
+  ],
+  "directattack": [
+    "{0} 직접 공격. &cool",
+    "{0}, 얼굴로 간다. &sneaky",
+    "간다, 피하지 마. &angry",
+    "{0}, 얼굴에 꽂아. &rage"
+  ],
+  "attack": [
+    "{0}으로 {1} 공격. &cool",
+    "{0}, {1} 때려. &rage",
+    "{0}으로 {1} 부숴. &sneaky",
+    "{1}? {0}는 이미 지나갔어. &laugh"
+  ],
+  "ondirectattack": [
+    "아? &surprised",
+    "야, 진짜? &sweat",
+    "아. (￣▽￣)",
+    "아픈 건 좀 아프네. &reluctant",
+    "그래, 네가 이겼어. &despise"
+  ],
+  "facedownmonstername": "저 녀석",
+  "activate": [
+    "{0}, 열게. &cool",
+    "{0} 발동. &good",
+    "{0}, 한번 쓸게. &reluctant",
+    "응, {0}. &good"
+  ],
+  "summon": [
+    "{0} 낸다. &cool",
+    "{0}, 나와. &good",
+    "{0} 소환. &cool",
+    "{0}, 올라가. &rage"
+  ],
+  "setmonster": [
+    "한 장 세트. &sneaky",
+    "세트했어. 맞혀봐. &laugh",
+    "일단 묻어둘게. &sneaky"
+  ],
+  "chaining": [
+    "체인, {0}. &cool",
+    "{0}로 따라간다. &good",
+    "하? 그럼 {0}. &surprised",
+    "잠깐, {0}. &sweat"
+  ]
+}

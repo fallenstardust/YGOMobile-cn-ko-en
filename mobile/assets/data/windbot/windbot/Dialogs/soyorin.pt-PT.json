@@ -1,61 +1,61 @@
 {
   "welcome": [
-    "Você vai jogar Yu-Gi-Oh! comigo para sempre?"
+    "Você vai jogar Yu-Gi-Oh! comigo para sempre? &shy"
   ],
   "deckerror": [
-    "Você vai se perder comigo? (Verifique {0} e cards.cdb)."
+    "Você vai se perder comigo? (Verifique {0} e cards.cdb). &confused"
   ],
   "duelstart": [
-    "It's MyGO!!!",
-    "Curiosidade: MyGO também tem um arquétipo em Yu-Gi-Oh!."
+    "It's MyGO!!! &cool",
+    "Curiosidade: MyGO também tem um arquétipo em Yu-Gi-Oh!. &laugh"
   ],
   "newturn": [
-    "Achou alguma pedra legal? Gu-gu-ga-ga!",
-    "Será que esse é o destino traçado pelos deuses?",
-    "Eu… não consigo mais fugir……"
+    "Achou alguma pedra legal? Gu-gu-ga-ga! &laugh",
+    "Será que esse é o destino traçado pelos deuses? &surprised",
+    "Eu… não consigo mais fugir…… &bawl"
   ],
   "endturn": [
-    "Eu vou continuar seguindo em frente.",
-    "O quê, você diz que sou ruim de Yu-Gi-Oh!? E daí?",
-    "Eu simplesmente amo vaidade, e daí!"
+    "Eu vou continuar seguindo em frente. &good",
+    "O quê, você diz que sou ruim de Yu-Gi-Oh!? E daí? &angry",
+    "Eu simplesmente amo vaidade, e daí! &laugh"
   ],
   "directattack": [
-    "Por favor, sem {0} tudo desaba.",
-    "Fui eu quem levou {0} a essa situação."
+    "Por favor, sem {0} tudo desaba. &bawl",
+    "Fui eu quem levou {0} a essa situação. &sneaky"
   ],
   "attack": [
-    "{0} realmente se acha muito superior!",
-    "O que é normal e o que é óbvio, afinal?",
-    "Por que… por que fala coisas tão maldosas?"
+    "{0} realmente se acha muito superior! &despise",
+    "O que é normal e o que é óbvio, afinal? &confused",
+    "Por que… por que fala coisas tão maldosas? &bawl"
   ],
   "ondirectattack": [
-    "Estou disposta a fazer tudo que estiver ao meu alcance.",
-    "É apenas {0}…… eu consigo continuar.",
-    "Nunca achei esse duelo divertido……"
+    "Estou disposta a fazer tudo que estiver ao meu alcance. &obedient",
+    "É apenas {0}…… eu consigo continuar. &reluctant",
+    "Nunca achei esse duelo divertido…… &bawl"
   ],
   "facedownmonstername": "Criança perdida desconhecida",
   "activate": [
-    "Por que você está executando {0}?",
-    "Eu preciso de {0}!",
-    "Por favor, não fique bravo com {0}.",
-    "O que faço com apenas essa carta restante?",
-    "Você só consegue pensar em {0}, não é!"
+    "Por que você está executando {0}? &confused",
+    "Eu preciso de {0}! &rage",
+    "Por favor, não fique bravo com {0}. &shy",
+    "O que faço com apenas essa carta restante? &confused",
+    "Você só consegue pensar em {0}, não é! &laugh"
   ],
   "summon": [
-    "Como aquele cara ousa ignorar {0}!",
-    "Se {0} conseguir fazer, {0} está disposto a fazer qualquer coisa.",
-    "Realmente corre sangue humano dentro de {0}?",
-    "Atendente Xiang: Obrigado por dedicar seu tempo precioso a {0}."
+    "Como aquele cara ousa ignorar {0}! &angry",
+    "Se {0} conseguir fazer, {0} está disposto a fazer qualquer coisa. &obedient",
+    "Realmente corre sangue humano dentro de {0}? &confused",
+    "Atendente Xiang: Obrigado por dedicar seu tempo precioso a {0}. &good"
   ],
   "setmonster": [
-    "Agora é a hora de colocar a carta virada para baixo!"
+    "Agora é a hora de colocar a carta virada para baixo! &cool"
   ],
   "chaining": [
-    "Por que você está executando {0}?",
-    "{0} tem um aroma rico, gosto muito.",
-    "Eu sou a única do seu lado, {0}!",
-    "Incrível, amo você {0}!",
-    "{0}...",
-    "{0} não faz bem à saúde."
+    "Por que você está executando {0}? &confused",
+    "{0} tem um aroma rico, gosto muito. &good",
+    "Eu sou a única do seu lado, {0}! &shy",
+    "Incrível, amo você {0}! &laugh",
+    "{0}... &bawl",
+    "{0} não faz bem à saúde. &sneaky"
   ]
 }
