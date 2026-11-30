@@ -442,6 +442,9 @@ public class SettingsDialog {
             setBanListSpinnerColor(spinnerBanList, isChecked);
             if (!isChecked) {
                 //仅显示N/A，不覆盖已保存的禁卡表名（对齐game.cpp关闭时不写last_limit_list_name）
+                //但“关掉禁限”本身就是用户意图，必须单独记账：否则对端/下次解析会拿保存的
+                //真实表名把禁限角标与限制规则又套回来（同 cardsearcher 选 N/A）
+                appsSettings.setBanListChosenNa(isCurrentlyGenesys[0], true);
                 int naIndex = banListData[0].indexOf("N/A");
                 if (naIndex >= 0) {
                     spinnerBanList.setSelection(naIndex);

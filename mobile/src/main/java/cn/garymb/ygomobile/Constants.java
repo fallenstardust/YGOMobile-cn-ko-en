@@ -15,6 +15,12 @@ public interface Constants {
     String PREF_DEF_LAST_LIMIT = "";
     String PREF_LAST_GENESYS_LIMIT = "pref_last_genesys_limit";
     String PREF_DEF_LAST_GENESYS_LIMIT = "";
+    /**
+     * 用户把哪个模式的禁卡表选成了 N/A（0=没选过/选了真实表，1=常规，2=GeneSys）。
+     * lastlimit 与 C++ 共用、会被对端回写，这份记录才能保住“选了N/A就一直不适用禁限”的意图，
+     * 读写见 AppsSettings(Base) 的 isBanListChosenNa / setBanListChosenNa
+     */
+    String PREF_BANLIST_NA_CHOICE = "banlist_na_choice";
     String PREF_LAST_DECK_PATH = "pref_last_deck_path";
     String PREF_LAST_YDK = "pref_last_ydk";
     String PREF_DEF_LAST_YDK = "new";

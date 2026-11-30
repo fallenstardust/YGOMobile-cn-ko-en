@@ -2,8 +2,10 @@
 <!-- 卡片状态标签气泡背景：圆角矩形 + 半透明底色，用于场上/手卡长按时显示通讯状态信息 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <!-- 圆角背景，颜色参考 gframe CARD_LIST_SELECTED_BACKGROUND_COLOR -->
-    <solid android:color="#6011113D" />
+    <!-- 圆角背景，色相参考 gframe CARD_LIST_SELECTED_BACKGROUND_COLOR；
+         alpha 由 0x60 提到 0xB0（用户规格：场上/手卡点击气泡背景再降低透明度），
+         白字压在亮卡面上也能读清；卡片列表弹窗内的 cardtip 仍用 0x60 不变 -->
+    <solid android:color="#B011113D" />
     <!-- 圆角半径 4dp -->
     <corners android:radius="4dp" />
 </shape>

@@ -261,7 +261,9 @@ public class CmdMenuDialog extends CmdMenuDialogBase {
 
     /**
      * @param viewButton 为 true 时（点击持有超量素材的怪兽 / 卡组 / 额外 / 墓地 / 除外），
-     *                   菜单始终提供「查看」入口且不因无命令而自动关闭。
+     *                   菜单额外提供「查看列表」入口且不因无命令而自动关闭：堆叠区按整堆聚合
+     *                   命令（{@link CmdMenuDialogBase#buildPositionMenu}），场上持素材怪兽仍走
+     *                   单卡命令全量（含变更表示形式）再加「查看列表」
      */
     public void showCardCommandMenu(ClientCard card, GameEngine engine, int cmdContext,
                                     View anchorView, float tapX, float tapY, boolean viewButton) {
@@ -272,7 +274,7 @@ public class CmdMenuDialog extends CmdMenuDialogBase {
 
         if (viewButton) {
             // 点击持有超量素材的怪兽 / 卡组 / 额外 / 墓地 / 除外——
-            // 查看/发动/特殊召唤按钮均打开 CardDisplayDialog 列出该位置对应卡片
+            // 「查看列表」打开 CardDisplayDialog 列出该位置对应卡片，其余命令按卡/整堆照常列出
             buildPositionMenu(card, engine, cmdContext, options, actions);
         } else {
             buildCardCommandMenu(card, engine, cmdContext, options, actions);

@@ -163,15 +163,18 @@ public abstract class CardSearcherFilterHistory extends CardSearcherBase {
                     reset(spinner);
                 }
                 LimitList limit = mLimitManager.getLimit(getSelectText(spinner));
-                // 添加空值检查
+                if (limit == null) {
+                    // 选中的不是某张具体的表（默认“选择禁卡表”占位项）：按当前生效口径取表，
+                    // 不能再塞一张无名空表——那会把设置里的表名写成解析不到的占位名，
+                    // 下次重进页面就退回“最新禁卡表”（用户反馈：选了N/A，退后台再回来又套上禁限）
+                    limit = mLimitManager.effectiveLimit(false);
+                }
                 if (limit != null) {
+                    // 先记账/写表名再通知界面：适配器套表时会按这份记录收口（选了N/A就强制无禁限），
+                    // 顺序反了会把刚选中的真实表又收口成空表
+                    mICardSearcher.setLimitList(limit);
                     //同时通知整个界面都显示该禁卡表的禁限情况
                     mCallBack.setLimit(limit, "初始化 常规 禁卡表");
-                    mICardSearcher.setLimitList(limit);
-                } else {
-                    // 可以选择设置一个默认的LimitList或空的LimitList
-                    mCallBack.setLimit(new LimitList(), "初始化 常规 禁卡表 - 标题");
-                    mICardSearcher.setLimitList(new LimitList());
                 }
 
             }
@@ -237,15 +240,15 @@ public abstract class CardSearcherFilterHistory extends CardSearcherBase {
                 }
 
                 LimitList genesyslimit = mLimitManager.getGenesysLimit(getSelectText(spinner));
-                // 添加空值检查
+                if (genesyslimit == null) {
+                    // 同上：占位项不写表名，按 genesys 模式的当前生效口径取（选了N/A即无禁限空表）
+                    genesyslimit = mLimitManager.effectiveLimit(true);
+                }
                 if (genesyslimit != null) {
+                    // 同上：先记表再通知，让适配器的 N/A 收口看到最新的记账
+                    mICardSearcher.setLimitList(genesyslimit);
                     //同时通知整个界面都显示该禁卡表的禁限情况
                     mCallBack.setLimit(genesyslimit, "初始化 genesys 禁卡表");
-                    mICardSearcher.setLimitList(genesyslimit);
-                } else {
-                    // 可以选择设置一个默认的LimitList或空的LimitList
-                    mCallBack.setLimit(new LimitList(), "初始化 常规 禁卡表 - 标题");
-                    mICardSearcher.setLimitList(new LimitList());
                 }
 
 

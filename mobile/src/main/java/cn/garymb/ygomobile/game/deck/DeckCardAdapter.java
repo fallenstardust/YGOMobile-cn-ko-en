@@ -92,7 +92,12 @@ public class DeckCardAdapter extends RecyclerView.Adapter<DeckCardAdapter.CardVi
     }
 
     public void setLimitList(LimitList limitList) {
-        this.mLimitList = limitList;
+        // 与卡组管理页、卡查页同一道闸门：用户把禁卡表选成 N/A 时，递过来的真实表在此收口成
+        // 无禁限空表（null 仍按 null 处理，同样是“不适用禁限”，见 bindLimitOverlay）。
+        // 决斗内编辑器本身已由 DeckEditorManager#isBanListActive 把 mLimitList 置 null，
+        // 这里再收一次是为防后续新增的调用路径绕过那道闸门
+        this.mLimitList = limitList == null ? null
+                : DataManager.get().getLimitManager().enforceBanListChoice(limitList);
         notifyDataSetChanged();
     }
 

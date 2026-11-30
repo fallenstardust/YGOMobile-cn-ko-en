@@ -123,6 +123,7 @@ import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
+import ocgcore.LimitManager;
 import ocgcore.PackManager;
 import ocgcore.data.Card;
 import ocgcore.data.LimitList;
@@ -760,6 +761,17 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
     }
 
     /**
+     * 本页当前应适用的禁卡表（单一口径，见 {@link LimitManager#effectiveLimit(boolean)}）：
+     * 用户把禁卡表选成 N/A（记账与表名两处任一命中）时返回的都是“无禁限”空表；模式按
+     * genesys_mode 取。载入卡组与回到本页复核都走这里，不允许再各自去读 {@code getLastLimit()}
+     * 然后在解析不到时退回“最新禁卡表”，把用户选的 N/A 抹掉。
+     */
+    protected LimitList effectiveLimitList() {
+        if (activity == null) return null;
+        return activity.getmLimitManager().effectiveLimit(mSettings.getGenesysMode() == 1);
+    }
+
+    /**
      * 禁限表补齐（用户反馈：app 刚启动、顶部检查资源进度条未到 100% 时就打开卡组管理页，
      * 卡列表的禁/限/准限标识整页消失）：根因是 init 时 limit 目录尚未拷完，LimitManager 只能
      * 给出空表，适配器拿到的就是它；资源检查完成后页面也不会自动重取（卡图上的标识在
@@ -768,16 +780,24 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
      * <p>
      * 只在「当前生效表名与现存最后使用表名不一致」时动一次，平时回到本页零开销；
      * 用户在设置里改了默认禁限表也走同一判据，效果是回到本页即跟随新表。
+     * <p>
+     * 反方向同样要跟：用户把禁卡表选成 N/A 后回到本页（onResume、页签切回、用户可见），
+     * 必须把卡组网格与搜索列表上残留的禁限角标与限制规则摘掉，所以判据是「解析出的应适用表」
+     * 而不是「设置里那张真实表」；而“应适用表”由 {@link LimitManager#effectiveLimit(boolean)} 给出，
+     * 它先看用户选 N/A 的记账，不被对端回写的表名带跑。
      */
     protected void reloadLimitListIfPending() {
         if (!isAdded() || mDeckAdapater == null || mCardLoader == null || activity == null) return;
         LimitList current = mDeckAdapater.getLimitList();
-        LimitList want = mSettings.getGenesysMode() == 1
-                ? activity.getmLimitManager().getLastGenesysLimit()
-                : activity.getmLimitManager().getLastLimit();
+        LimitList want = effectiveLimitList();
         if (want == null) return;
         String currentName = current != null ? current.getName() : null;
         if (TextUtils.equals(currentName, want.getName())) return;
+        Log.w(TAG, "reloadLimitListIfPending 当前=" + currentName + " 应适用=" + want.getName()
+                +" genesys=" + (mSettings.getGenesysMode() == 1)
+                + " N/A记账=" + mSettings.isBanListChosenNa(mSettings.getGenesysMode() == 1)
+                + " 表名=" + (mSettings.getGenesysMode() == 1
+                ? mSettings.getLastGenesysLimit() : mSettings.getLastLimit()));
         // 卡加载器的表同步更新：它决定后续 read/搜索的禁限口径
         mCardLoader.setLimitList(want);
         // setLimitList 内部会重绘卡组网格与搜索列表（含计分板/副卡组栏目的张数校验）

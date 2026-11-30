@@ -28,6 +28,13 @@ import cn.garymb.ygomobile.utils.LogUtil;
 import ocgcore.data.LimitList;
 
 public class LimitManager implements Closeable {
+    /**
+     * “无禁限”表名（对齐 C++ {@code DeckManager::LoadLFList} 追加的 nolimit 项，见 deck_manager.cpp）：
+     * 卡搜索面板的禁卡表下拉选它，就表示“不适用任何禁止限制规则”。
+     */
+    public static final String LIMIT_NAME_NA = "N/A";
+    /** 历史遗留的占位表名：{@code new LimitList()} 的默认名，本来就解析不到任何表，等同 N/A */
+    private static final String LIMIT_NAME_PLACEHOLDER = "?";
     /* key为时间，如“2023.7” ，value为禁止卡、限制卡、准限制卡的列表 */
     private final Map<String, LimitList> mLimitLists = new HashMap<>();
     // Genesys禁卡表单独整合为一个列表
@@ -37,6 +44,9 @@ public class LimitManager implements Closeable {
     private final List<String> mGenesys_LimitNames = new ArrayList<>();
     private int mCount;
     private int mGenesys_Count;
+    /** 无禁限（N/A）空表的兜底引用：禁卡表目录还没加载出来时也能把 N/A 解析成空表 */
+    private LimitList mNaLimit;
+    private LimitList mNaGenesysLimit;
 
     public LimitManager() {
 
@@ -48,6 +58,8 @@ public class LimitManager implements Closeable {
         mGenesys_LimitNames.clear();
         mLimitLists.clear();
         mGenesys_LimitLists.clear();
+        mNaLimit = null;
+        mNaGenesysLimit = null;
     }
 
     public int getCount() {
@@ -108,7 +120,12 @@ public class LimitManager implements Closeable {
         }
         // 读取上次使用的LimitList，如果有非空值存在且和禁卡表列表中有相同名称对应，则使用，否则设置第一个禁卡表
         String lastLimitName = AppsSettings.get().getLastLimit();
-        return lastLimitName == null || TextUtils.isEmpty(lastLimitName) ? getTopLimit() : getLimit(lastLimitName);
+        if (AppsSettings.get().isBanListChosenNa(false) || isNaLimitName(lastLimitName)) {
+            // 用户选的是N/A（记账或表名）时必须解析到无禁限空表，
+            // 不能当成“解析不到”让调用方退回最新禁卡表
+            return getNaLimit(false);
+        }
+        return TextUtils.isEmpty(lastLimitName) ? getTopLimit() : getLimit(lastLimitName);
     }
 
     public LimitList getLastGenesysLimit() {
@@ -117,7 +134,129 @@ public class LimitManager implements Closeable {
         }
         // 读取上次使用的LimitList，如果有非空值存在且和禁卡表列表中有相同名称对应，则使用，否则设置第一个禁卡表
         String lastLimitName = AppsSettings.get().getLastGenesysLimit();
-        return lastLimitName == null || TextUtils.isEmpty(lastLimitName) ? getGenesysTopLimit() : getGenesysLimit(lastLimitName);
+        if (AppsSettings.get().isBanListChosenNa(true) || isNaLimitName(lastLimitName)) {
+            return getNaLimit(true);
+        }
+        return TextUtils.isEmpty(lastLimitName) ? getGenesysTopLimit() : getGenesysLimit(lastLimitName);
+    }
+
+    /**
+     * 表名是否表达“不适用任何禁限规则”：下拉里的 N/A 项，以及早年写进设置里的占位名“?”。
+     * <p>
+     * 故意不含“没记下名字”（null/空）——那是“还没选出过表”，要按默认表处理，否则全新安装
+     * 或资源检查未完成时永远补不出禁限标识。
+     */
+    public static boolean isNaLimitName(String name) {
+        if (name == null) {
+            return false;
+        }
+        String trimmed = name.trim();
+        return LIMIT_NAME_NA.equals(trimmed) || LIMIT_NAME_PLACEHOLDER.equals(trimmed);
+    }
+
+    /** 本模式的禁限开关是否打开（use_lflist / use_genesys_lflist，与 gframe 同键，默认开） */
+    private static boolean isSwitchOn(boolean genesys) {
+        return AppsSettings.get()
+                .getIntSettings(genesys ? "use_genesys_lflist" : "use_lflist", 1) == 1;
+    }
+
+    /**
+     * 禁限卡表是否生效：对应模式的开关开启（use_lflist/use_genesys_lflist）且已选的禁卡表名不是 N/A。
+     * 不生效时不做禁限校验、不显示禁限角标与GeneSys记分板。
+     * <p>
+     * 与 {@link #effectiveLimit(boolean)} 的差别只在“名字还没记下过”：这里算不生效（决斗内卡组编辑器
+     * 一直如此，没选出表前不套任何禁限）；而卡组管理页要保留“资源检查完成后按最新表补齐禁限标识”的行为，
+     * 那里空名按第一张（最新）表处理。
+     */
+    public boolean isBanListActive(boolean genesys) {
+        if (!isSwitchOn(genesys)) {
+            return false;
+        }
+        // 用户选了N/A的记账优先于表名：表名会被对端回写（见 AppsSettingsBase#recordBanListNaChoice）
+        if (AppsSettings.get().isBanListChosenNa(genesys)) {
+            return false;
+        }
+        String name = genesys ? AppsSettings.get().getLastGenesysLimit() : AppsSettings.get().getLastLimit();
+        if (name == null || name.trim().isEmpty()) {
+            return false;
+        }
+        return !isNaLimitName(name);
+    }
+
+    /** 按当前模式（genesys_mode）判断禁限是否生效 */
+    public boolean isBanListActive() {
+        return isBanListActive(AppsSettings.get().getGenesysMode() == 1);
+    }
+
+    /**
+     * 取“无禁限”空表：{@link #load()} 已按 C++ 的做法为两个模式各登记一份；这里再兜一层——
+     * 设置里存了 N/A 而表还没 load 出来时返回已缓存的同名空表（不往表映射与名称列表里添东西，
+     * 免得 getCount() 与名称列表对不上），保证 N/A 任何时刻都解析得到。否则 {@code getLastLimit()}
+     * 返回 null，页面就会退回“最新禁卡表”，用户选的 N/A 等于白选（退后台再回来又套上禁限）。
+     */
+    public LimitList getNaLimit(boolean genesys) {
+        LimitList registered = (genesys ? mGenesys_LimitLists : mLimitLists).get(LIMIT_NAME_NA);
+        if (registered != null) {
+            return registered;
+        }
+        LimitList cached = genesys ? mNaGenesysLimit : mNaLimit;
+        if (cached == null) {
+            cached = newNaLimit(genesys);
+        }
+        return cached;
+    }
+
+    /** 现造一张无禁限空表并记为兜底引用（load() 登记进映射时也走它，两处拿到同一份） */
+    private LimitList newNaLimit(boolean genesys) {
+        LimitList na = new LimitList(LIMIT_NAME_NA);
+        na.setLfHash(0);
+        if (genesys) {
+            mNaGenesysLimit = na;
+        } else {
+            mNaLimit = na;
+        }
+        return na;
+    }
+
+    /**
+     * 页面实际应适用的禁卡表（单一口径）：
+     * <ul>
+     *     <li>用户选过 N/A（记账与表名两处任一命中）→ 无禁限空表，绝不退回别的表；</li>
+     *     <li>否则取该模式下最后使用的表；名字还没记下过、或那张表已被删时退回第一张（最新）表，
+     *         与“资源检查完成后回到本页补齐禁限标识”的既有行为一致。</li>
+     * </ul>
+     *
+     * @param genesys 是否按 GeneSys 起源点数模式取
+     * @return 应适用的禁卡表；一张表都没加载出来时返回 null（调用方保持现状）
+     */
+    public LimitList effectiveLimit(boolean genesys) {
+        String name = genesys ? AppsSettings.get().getLastGenesysLimit() : AppsSettings.get().getLastLimit();
+        if (AppsSettings.get().isBanListChosenNa(genesys) || isNaLimitName(name)) {
+            return getNaLimit(genesys);
+        }
+        LimitList last = genesys ? getLastGenesysLimit() : getLastLimit();
+        if (last != null) {
+            return last;
+        }
+        return genesys ? getGenesysTopLimit() : getTopLimit();
+    }
+
+    /**
+     * 把调用方想要套用的表按“用户是否选了 N/A”收口一次：选了 N/A 时任何真实表都换成无禁限空表。
+     * <p>
+     * 最后一道闸门：适配器的表不止一个入口会写（载入卡组、回到本页补齐、对端联动…），
+     * 只靠调用方自觉总会被某条路径绕过；收口放在 setter 里，角标与限制规则就不可能
+     * 在用户已经选了 N/A 的情况下又冒出来。
+     * <p>
+     * 模式按这张表自己判：有积分上限算 genesys，N/A 表两模式共用、沿用当前模式。
+     */
+    public LimitList enforceBanListChoice(LimitList requested) {
+        if (requested == null) {
+            return null;
+        }
+        boolean na = isNaLimitName(requested.getName());
+        boolean genesys = na ? AppsSettings.get().getGenesysMode() == 1 : requested.getCreditLimits() != null;
+        return AppsSettings.get().isBanListChosenNa(genesys) || na ? getNaLimit(genesys) : requested;
     }
 
     public LimitList getTopLimit() {
@@ -187,18 +326,14 @@ public class LimitManager implements Closeable {
         default_res3 = loadFile(ygocore_lflist);
         
         // 4.添加一个空卡表N/A（为了和ygopro显示一致才这么写） 无禁限
-        LimitList naList = new LimitList("N/A");
-        naList.setLfHash(0);
-        mLimitLists.put("N/A", naList);
-        LimitList naGenesys = new LimitList("N/A");
-        naGenesys.setLfHash(0);
-        mGenesys_LimitLists.put("N/A", naGenesys);
+        mLimitLists.put(LIMIT_NAME_NA, newNaLimit(false));
+        mGenesys_LimitLists.put(LIMIT_NAME_NA, newNaLimit(true));
         // N/A作为"无禁限"选项追加到名称列表末尾（供下拉菜单选择，不影响getTopLimit默认禁卡表）
-        if (!mLimitNames.contains("N/A")) {
-            mLimitNames.add("N/A");
+        if (!mLimitNames.contains(LIMIT_NAME_NA)) {
+            mLimitNames.add(LIMIT_NAME_NA);
         }
-        if (!mGenesys_LimitNames.contains("N/A")) {
-            mGenesys_LimitNames.add("N/A");
+        if (!mGenesys_LimitNames.contains(LIMIT_NAME_NA)) {
+            mGenesys_LimitNames.add(LIMIT_NAME_NA);
         }
         // 计数与名称列表保持一致，避免数量与列表长度不一致导致越界
         mCount = mLimitNames.size();

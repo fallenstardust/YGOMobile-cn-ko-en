@@ -307,9 +307,26 @@ abstract class CmdMenuDialogBase {
      * 堆叠区 / 超量怪兽入口的「位置命令」菜单。
      * 发动 / 特殊召唤 → 列出该位置对应可操作卡片，单击即向通讯发送对应响应进入下一步；
      * 「查看列表」统一排列在发动/特殊召唤下方，列出该位置全部卡片。
+     * <p>非堆叠区（场上持超量素材的怪兽）不走整堆聚合口径：那里每条命令都属于被点的同一张卡，
+     * 必须与无素材卡共用 {@link #buildCardCommandMenu}（发动 / 表示重置 / 攻击 / 召唤 / 特殊召唤 /
+     * <b>变更表示形式</b> / 盖放），之后追加「查看列表」入口。对齐 event_handler.cpp L1344-1348 的
+     * {@code command_flag = clicked_card->cmdFlag; if(clicked_card->overlayed.size())
+     * command_flag |= COMMAND_LIST;}——桌面版两者是并列的按钮槽，谁也不顶掉谁。
+     * 修复：持素材且本回合可变更表示形式的超量怪兽，点下去只有「查看列表」而不出
+     * 「攻击表示 / 守备表示 / 反转召唤」按钮（旧写法把带素材的卡整体改走本菜单，
+     * 而本菜单从未收集 {@code COMMAND_REPOS}，旧补丁只补了「攻击」，同样漏了表示形式）。
      */
     protected void buildPositionMenu(ClientCard card, GameEngine engine, int cmdContext,
                                    List<String> options, List<Runnable> actions) {
+        if (!isPileLocation(card.location)) {
+            buildCardCommandMenu(card, engine, cmdContext, options, actions);
+            if (!card.overlayed.isEmpty()) {
+                options.add(viewListText());
+                actions.add(() -> showViewList(card, engine));
+            }
+            return;
+        }
+
         final List<GameEngine.CmdCardInfo> actList = matchCmdCards(engine.activatableCards, card);
         if (!actList.isEmpty()) {
             if (isPileLocation(card.location)) {
@@ -346,25 +363,7 @@ abstract class CmdMenuDialogBase {
             actions.add(() -> showCmdList(card, engine, cmdContext, chosen, MODE_SPSUMMON));
         }
 
-        // 场上超量怪兽（带素材走本菜单而非 buildCardCommandMenu）在战斗阶段可攻击时，
-        // 须与单卡菜单一样列出「攻击」，编码同为 (attackableCards索引<<16)+1
-        // （对齐 event_handler.cpp COMMAND_ATTACK → myvideo 攻击应答）
-        if (card.location == LOC_MZONE && (card.cmdFlag & GameEngine.COMMAND_ATTACK) != 0) {
-            int idx = findCmdIndex(engine.attackableCards, card);
-            if (idx >= 0) {
-                options.add(sysString(SYS_ATTACK));
-                final int attackIdx = idx;
-                // 与 buildCardCommandMenu 中「攻击宣言」一致：应答瞬间先置位 selectAttacking，
-                // 让攻击者卡上的 attack.png 在选择攻击对象窗口期就已隐藏，MSG_ATTACK 到达后
-                // 由 arcAttacker 接续抑制。
-                final ClientCard atkCard = card;
-                actions.add(() -> {
-                    engine.field.selectAttacking = atkCard;
-                    activity.sendResponseInt((attackIdx << 16) + 1);
-                });
-            }
-        }
-
+        // 堆叠区的「查看列表」固定收尾于命令之后
         options.add(viewListText());
         actions.add(() -> showViewList(card, engine));
     }

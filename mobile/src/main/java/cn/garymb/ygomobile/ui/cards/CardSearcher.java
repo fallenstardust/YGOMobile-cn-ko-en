@@ -261,15 +261,19 @@ public class CardSearcher extends CardSearcherExtraFilters implements View.OnCli
         genesys_Switch.setText(mSettings.getGenesysMode() != 0 ? R.string.switch_genesys_mode : R.string.switch_banlist_mode);
         genesys_Switch.setOnCheckedChangeListener((buttonView, isChecked) -> {
 
-            //同时通知整个界面都显示该禁卡表的禁限情况
+            //按新模式下的下拉选项取表；选不出具体表（占位项或已被删）时按该模式的生效口径取
             LimitList limit = isChecked ? mLimitManager.getGenesysLimit(getSelectText(genesys_limitListSpinner)) : mLimitManager.getLimit(getSelectText(limitListSpinner));
+            if (limit == null) {
+                limit = mLimitManager.effectiveLimit(isChecked);
+            }
+            // 模式以开关为准先写下去：N/A 表没有积分上限，下游不能再靠它猜模式
+            //（先写再通知，CardLoader 才能把 N/A 记到当前模式对应的设置键上）
+            mSettings.setGenesysMode(isChecked ? 1 : 0);
             if (limit != null) {
+                // 先记账/写表名再通知界面（适配器会按这份记录收口 N/A，顺序反了会误收口刚选的真实表）
+                mICardSearcher.setLimitList(limit);
                 //同时通知整个界面都显示该禁卡表的禁限情况
                 mCallBack.setLimit(limit, "genesy切换开关");
-                mICardSearcher.setLimitList(limit);
-            } else {
-                mCallBack.setLimit(new LimitList(), "genesy切换开关 - null禁卡表");
-                mICardSearcher.setLimitList(new LimitList());
             }
 
             // 重置禁限筛选条件，以免切换时出现不合预期的结果

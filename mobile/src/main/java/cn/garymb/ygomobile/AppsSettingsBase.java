@@ -68,6 +68,7 @@ import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
+import ocgcore.LimitManager;
 
 /**
  * Application settings singleton, base layer of the split inheritance
@@ -82,6 +83,9 @@ abstract class AppsSettingsBase {
 
     protected static final String TAG = "AppsSettings";
     protected static final String PREF_VERSION = "app_version";
+    /** {@link Constants.PREF_BANLIST_NA_CHOICE} 的取值：常规模式 / GeneSys 模式选了 N/A（0 = 没选过或选了真实表） */
+    private static final int BANLIST_NA_NORMAL = 1;
+    private static final int BANLIST_NA_GENESYS = 2;
     protected static AppsSettings sAppsSettings;
     protected final Point mScreenSize = new Point();
     protected final Point mRealScreenSize = new Point();
@@ -707,6 +711,7 @@ abstract class AppsSettingsBase {
     public void setLastLimit(String limitName) {
         App.get().saveSetting("lastlimit", limitName);
         mSharedPreferences.putString(Constants.PREF_LAST_LIMIT, limitName);
+        recordBanListNaChoice(false, limitName);
     }
 
     /**
@@ -723,12 +728,56 @@ abstract class AppsSettingsBase {
     public void setLastGenesysLimit(String limitName) {
         App.get().saveSetting("lastGenesysLimit", limitName);
         mSharedPreferences.putString(Constants.PREF_LAST_GENESYS_LIMIT, limitName);
+        recordBanListNaChoice(true, limitName);
     }
 
     public String getLastGenesysLimit() {
         String limitName = App.get().getSetting("lastGenesysLimit");
         return limitName == null || TextUtils.isEmpty(limitName) ?
                 mSharedPreferences.getString(Constants.PREF_LAST_GENESYS_LIMIT, Constants.PREF_DEF_LAST_GENESYS_LIMIT) : limitName;
+    }
+
+    /**
+     * 记下“用户把某模式的禁卡表选成了 N/A”（选了真实表则解除）。
+     * <p>
+     * 不能只看 lastlimit 表名：那张表名是跟 C++ 共用的，决斗内卡组编辑器关窗（deck_con.cpp
+     * {@code setLastLimit}）与资源更新回写都会把它写成当下下拉里那张真实表；一旦回写，
+     * 卡组管理页在 onResume / 切卡组时按表名重新解析就会把禁限套回去（用户反馈：
+     * 选了 N/A，退后台再回来限制角标又出现）。这份记录只由 Java 侧的选表动作修改，
+     * 用户意图不会被对端回写冲掉。
+     */
+    private void recordBanListNaChoice(boolean genesys, String limitName) {
+        setBanListChosenNa(genesys, LimitManager.isNaLimitName(limitName));
+    }
+
+    /**
+     * 直接记下“本模式适用不适用禁限”：供不写表名的入口用（设置弹窗把禁限开关关掉时只把下拉
+     * 显示成 N/A，对齐 game.cpp 不覆盖 last_limit_list_name，但意图就是不适用禁限）。
+     */
+    public void setBanListChosenNa(boolean genesys, boolean chosen) {
+        int mine = genesys ? BANLIST_NA_GENESYS : BANLIST_NA_NORMAL;
+        int current = readBanListNaChoice();
+        int next = chosen ? mine : (current == mine ? 0 : current);
+        if (next != current) {
+            saveBanListNaChoice(next);
+        }
+    }
+
+    /** 该模式下用户最后一次选的是不是 N/A（另一模式的记录不会误伤本模式） */
+    public boolean isBanListChosenNa(boolean genesys) {
+        return readBanListNaChoice() == (genesys ? BANLIST_NA_GENESYS : BANLIST_NA_NORMAL);
+    }
+
+    /**
+     * 本类直接用 mSharedPreferences 读写而不是子类的 getIntSettings/saveIntSettings：
+     * 那两个方法定义在 AppsSettings 上，父类看不到；这里按同样的 PREF_START 前缀规则读写。
+     */
+    private int readBanListNaChoice() {
+        return mSharedPreferences.getInt(Constants.PREF_START + Constants.PREF_BANLIST_NA_CHOICE, 0);
+    }
+
+    private void saveBanListNaChoice(int value) {
+        mSharedPreferences.putInt(Constants.PREF_START + Constants.PREF_BANLIST_NA_CHOICE, value);
     }
 
     public void setGenesysMode(int value) {

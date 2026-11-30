@@ -137,7 +137,10 @@ import ocgcore.enums.LimitType;
 public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck {
     @Override
     public void setLimit(LimitList limit, String caller) {//由cardsearcher通知更新适用禁卡表的方法
-        Log.w(TAG, caller + " override: setLimitList genesys模式为: " + mSettings.getGenesysMode());
+        Log.w(TAG, caller + " override: setLimitList genesys模式为: " + mSettings.getGenesysMode()
+                + " 表名=" + (limit != null ? limit.getName() : "null"));
+        // 选了 N/A 的记账在 DeckAdapater#setLimitList 与 CardLoader#setLimitList 里做（两处都是
+        // “用户意图落地”的入口），本处只负责把表交给适配器重画
         setLimitList(limit);
     }
 
