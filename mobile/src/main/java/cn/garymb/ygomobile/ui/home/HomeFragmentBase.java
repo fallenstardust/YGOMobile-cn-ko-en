@@ -352,12 +352,40 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
         String userUniqueId = SharedPreferenceUtil.getUserUniqueId();
         String playerName = serverInfo.getPlayerName();
         if (userUniqueId != null && !userUniqueId.isEmpty()) {
-            playerName = playerName.contains("$") ? playerName : playerName + "$" + userUniqueId;
+            playerName = appendUserUniqueId(playerName, userUniqueId);
         }
         options.mUserName = playerName;
         options.mPort = serverInfo.getPort();
         options.mRoomName = name;
         YGOStarter.startGame(getActivity(), options);
+    }
+
+    /**
+     * 昵称内容充满随意性，按以下规则决定$密码与设备唯一码的组合方式：
+     * 1. 昵称含半角$且$不在首位时，$右侧文本视为用户自定义密码，原样使用；
+     * 2. 不含半角$但含全角＄(U+FF04)或小号﹩(U+FE69)时，把最靠右的一个转换为半角$，
+     * 转换后再按第1条判断；
+     * 3. 都不包含，或$右侧没有文本时，在昵称后面补上$和唯一码（$已在末尾则直接补唯一码）。
+     */
+    private static String appendUserUniqueId(String playerName, String userUniqueId) {
+        if (playerName == null) {
+            return "$" + userUniqueId;
+        }
+        int index = playerName.indexOf('$');
+        if (index < 0) {
+            //兼容全角＄和小号﹩
+            int lastIndex = Math.max(playerName.lastIndexOf('＄'), playerName.lastIndexOf('﹩'));
+            if (lastIndex >= 0) {
+                playerName = playerName.substring(0, lastIndex) + "$" + playerName.substring(lastIndex + 1);
+                index = lastIndex;
+            }
+        }
+        if (index > 0) {
+            //$不在首位：右侧有文本视为密码，否则右侧补唯一码
+            return index < playerName.length() - 1 ? playerName : playerName + userUniqueId;
+        }
+        //不含$或$位于首位，昵称后面补$和唯一码
+        return playerName + "$" + userUniqueId;
     }
     public void quickjoinRoom(String host, int port, String password) {
 
