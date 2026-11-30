@@ -43,6 +43,7 @@ import cn.garymb.ygomobile.utils.BitmapUtil;
 import cn.garymb.ygomobile.utils.CardUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
+import ocgcore.LimitManager;
 import ocgcore.PackManager;
 import ocgcore.StringManager;
 import ocgcore.data.Card;
@@ -841,12 +842,19 @@ public class CardListAdapter extends BaseRecyclerAdapterPlus<Card, BaseViewHolde
     }
 
     public void setLimitList(LimitList limitList) {
-        if (limitList.getCreditLimits() != null) {
-            AppsSettings.get().setGenesysMode(1);
-        } else {
-            AppsSettings.get().setGenesysMode(0);
+        if (limitList == null) return;
+        AppsSettings settings = AppsSettings.get();
+        // 与卡组网格同一道闸门：用户选了 N/A 时把任何真实表换成无禁限空表，
+        // 搜索结果列的角标与记分牌不会再跟卡组界面不一致（见 LimitManager#enforceBanListChoice）
+        LimitList applied = DataManager.get().getLimitManager().enforceBanListChoice(limitList);
+        boolean na = LimitManager.isNaLimitName(applied.getName());
+        if (na) {
+            settings.setBanListChosenNa(settings.getGenesysMode() == 1, true);
+        } else if (!settings.isBanListChosenNa(settings.getGenesysMode() == 1)) {
+            // N/A 表没有积分上限，不能靠它猜模式，否则 genesys 模式选 N/A 会被切成常规模式
+            settings.setGenesysMode(applied.getCreditLimits() != null ? 1 : 0);
         }
-        mLimitList = limitList;
+        mLimitList = applied;
     }
 
     /**

@@ -30,6 +30,8 @@ import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.ui.cards.CardListProvider;
 import cn.garymb.ygomobile.utils.CardSort;
 import cn.garymb.ygomobile.utils.YGOUtil;
+import ocgcore.DataManager;
+import ocgcore.LimitManager;
 import ocgcore.data.Card;
 import ocgcore.data.LimitList;
 import ocgcore.enums.CardType;
@@ -352,12 +354,23 @@ abstract class DeckAdapaterBase extends RecyclerView.Adapter<DeckViewHolder> imp
     }
 
     public void setLimitList(LimitList limitList) {
-        if (limitList.getCreditLimits() != null) {
-            AppsSettings.get().setGenesysMode(1);
-        } else {
-            AppsSettings.get().setGenesysMode(0);
+        if (limitList == null) return;
+        AppsSettings settings = AppsSettings.get();
+        LimitManager limitManager = DataManager.get().getLimitManager();
+        // 先按“用户是否选了 N/A”收口：选了 N/A 时任何调用方塞进来的真实表都换成无禁限空表，
+        // 于是无论哪条路径重挂表，卡组网格都不可能再画出限制角标 imageTop、也不会再套上限制规则
+        LimitList applied = limitManager.enforceBanListChoice(limitList);
+        boolean na = LimitManager.isNaLimitName(applied.getName());
+        if (na) {
+            // 卡组网格真的套上了无禁限：顺手记账，表名会被决斗内编辑器回写，
+            // 只有这份记录能保住“用户选了N/A”（见 AppsSettingsBase#setBanListChosenNa）
+            settings.setBanListChosenNa(settings.getGenesysMode() == 1, true);
+        } else if (!settings.isBanListChosenNa(settings.getGenesysMode() == 1)) {
+            // N/A（无禁限）两个模式共用一张空表，不能靠它有没有积分上限来猜模式：
+            // 否则在 genesys 模式选 N/A 会被切成常规模式
+            settings.setGenesysMode(applied.getCreditLimits() != null ? 1 : 0);
         }
-        mLimitList = limitList;
+        mLimitList = applied;
     }
 
     public @Nullable
