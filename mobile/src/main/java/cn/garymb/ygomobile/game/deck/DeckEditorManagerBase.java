@@ -48,6 +48,7 @@ import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
+import ocgcore.LimitManager;
 import ocgcore.StringManager;
 import ocgcore.data.Card;
 import ocgcore.data.LimitList;
@@ -226,15 +227,10 @@ abstract class DeckEditorManagerBase {
     /**
      * 禁限卡表是否生效：对应模式的开关开启（use_lflist/use_genesys_lflist）
      * 且所选禁卡表名不是N/A。未生效时不做checkLimit校验、不显示禁限角标与GeneSys记分板。
+     * 口径收口到 {@link LimitManager#isBanListActive(boolean)}，与卡组管理页同一根据。
      */
     protected boolean isBanListActive() {
-        AppsSettings settings = AppsSettings.get();
-        boolean genesys = settings.getGenesysMode() == 1;
-        boolean enabled = settings.getIntSettings(
-                genesys ? "use_genesys_lflist" : "use_lflist", 1) == 1;
-        if (!enabled) return false;
-        String name = genesys ? settings.getLastGenesysLimit() : settings.getLastLimit();
-        return name != null && !name.isEmpty() && !"N/A".equals(name);
+        return DataManager.get().getLimitManager().isBanListActive();
     }
     //应用选中的卡组：加载、刷新按钮文本并记录最后分类/卡组（点击item与确认共用）
     protected void applySelectedDeck(String deckPath, String deckName, String categoryName) {
