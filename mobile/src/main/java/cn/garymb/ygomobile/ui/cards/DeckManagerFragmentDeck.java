@@ -179,7 +179,9 @@ public abstract class DeckManagerFragmentDeck extends DeckManagerFragmentBase {
         VUiKit.defer().when(() -> {
             // 双重检查卡牌加载器状态和卡组可读性，确保数据加载安全
             if (mCardLoader.isOpen() && ydkReadable(file)) {
-                return mDeckAdapater.read(mCardLoader, file, mSettings.getGenesysMode() == 1 ? mCardLoader.getGenesysLimitList() : mCardLoader.getLimitList());
+                // 按本页单一口径取应适用的禁卡表：上一份卡组的适用表不能延续到这份卡组上，
+                // 但选了N/A（或关掉禁限开关）时拿到的仍是无禁限空表，切卡组不会把禁限角标切回来
+                return mDeckAdapater.read(mCardLoader, file, effectiveLimitList());
             } else {
                 return new DeckInfo();
             }
@@ -210,9 +212,13 @@ public abstract class DeckManagerFragmentDeck extends DeckManagerFragmentBase {
             // 加载数据管理器
             DataManager.get().load(true);
 
-            // 设置限制卡表列表，使用第一个可用的限制列表
+            // 设置限制卡表列表：按“禁限是否生效 + 最后使用的表名”解析（选了N/A时为无禁限空表），
+            // 解析不到任何表时不动，等资源检查完成后由 reloadLimitListIfPending 补齐
             if (activity.getmLimitManager().getCount() > 0 || activity.getmLimitManager().getGenesysCount() > 0) {
-                mCardLoader.setLimitList(mSettings.getGenesysMode() == 1 ? activity.getmLimitManager().getLastGenesysLimit() : activity.getmLimitManager().getLastLimit());
+                LimitList effective = effectiveLimitList();
+                if (effective != null) {
+                    mCardLoader.setLimitList(effective);
+                }
             }
 
             // 处理卡组文件加载逻辑
@@ -234,7 +240,7 @@ public abstract class DeckManagerFragmentDeck extends DeckManagerFragmentBase {
 
             // 读取卡组文件内容
             if (mCardLoader.isOpen() && ydkReadable(file)) {
-                return mDeckAdapater.read(mCardLoader, file, mSettings.getGenesysMode() == 1 ? mCardLoader.getGenesysLimitList() : mCardLoader.getLimitList());
+                return mDeckAdapater.read(mCardLoader, file, effectiveLimitList());
             } else {
                 return new DeckInfo();
             }
