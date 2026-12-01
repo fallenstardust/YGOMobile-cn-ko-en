@@ -367,6 +367,8 @@ class CardSelectController {
         CardSelectDialog dialog = new CardSelectDialog(util.activity, util.imageLoader);
         util.panel().setCardSelectDialog(dialog);
         dialog.setMode(CardSelectDialog.MODE_SELECT)
+                // 对齐 duelclient.cpp MSG_SELECT_TRIBUTE L2302-2343：该消息只 push 不 sort，保持协议序
+                .setUseClientCardSort(false)
                 .setTitle(util.selectTitleText(531, "解放选择"))
                 .setCards(items)
                 .setSelectRange(min, max)

@@ -52,6 +52,13 @@ public class CardSelectDialog extends CardSelectDialogMid {
         return this;
     }
 
+    /** 关闭 client_card_sort 排布（需在 show 前调用）：对齐 C++ 不 sort 的选卡消息（解放选择），
+     *  列表保持协议序原样 */
+    public CardSelectDialog setUseClientCardSort(boolean use) {
+        this.useClientCardSort = use;
+        return this;
+    }
+
     public CardSelectDialog setTitle(String title) {
         this.title = title;
         return this;
