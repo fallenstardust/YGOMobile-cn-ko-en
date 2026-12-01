@@ -506,6 +506,9 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         if (layoutDeckRightPanel != null)
             layoutDeckRightPanel.setVisibility(isPortrait() ? View.GONE : View.INVISIBLE);
         if (cardDetailPanel != null) cardDetailPanel.hideDeckControl();
+        // 换侧把右侧搜索结果面板收起/隐藏改变了网格几何：按新实测重算卡面尺寸，
+        // 否则沿用换侧前窄网格算出的小尺寸（竖屏表现为卡组区整片偏小）
+        if (gridLayout != null) gridLayout.requestUpdate();
     }
 
     /** 当前是否竖屏显示（供换侧态右侧搜索结果面板按方向决定 GONE / INVISIBLE） */
@@ -531,5 +534,7 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         if (llSideController != null) llSideController.setVisibility(View.GONE);
         if (layoutDeckRightPanel != null) layoutDeckRightPanel.setVisibility(View.VISIBLE);
         if (cardDetailPanel != null) cardDetailPanel.showDeckControl();
+        // 与进入换侧同一口径：右侧搜索结果面板恢复后网格宽度变小，按新实测重算卡面尺寸
+        if (gridLayout != null) gridLayout.requestUpdate();
     }
 }

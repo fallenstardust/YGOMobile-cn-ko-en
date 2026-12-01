@@ -16,7 +16,14 @@ import cn.garymb.ygomobile.ui.widget.CardGroupView;
  */
 class DeckGridLayoutApplier {
 
+    /** 主卡组网格的 XML 权重（height=0dp + weight=4，与两个方向的 layout_deck_editor 一致） */
+    private static final int MAIN_GRID_WEIGHT = 4;
+    /** 额外/副卡组网格的 XML 权重（各单行，height=0dp + weight=1） */
+    private static final int SINGLE_ROW_GRID_WEIGHT = 1;
+
     private final DeckEditorManager owner;
+    /** 尚未落地的尺寸求解请求：重新发起时先摘掉旧监听，避免多个监听叠加或残留 */
+    private ViewTreeObserver.OnGlobalLayoutListener pendingListener;
 
     DeckGridLayoutApplier(DeckEditorManager owner) {
         this.owner = owner;
@@ -26,23 +33,63 @@ class DeckGridLayoutApplier {
      * 根据主卡组区域的实际测量宽高动态计算卡片尺寸：
      * 普通模式保证一行放下 {@link Constants#DECK_WIDTH_COUNT} 张且主卡组4行完整显示；
      * 卡包展示模式主网格铺满可用高度，行数随高度动态计算（不再限制4行/60张）。
+     * <p>求解前必须把三区还原成 XML 的权重态：上一轮 {@code applyGroupExactHeight} 已把网格
+     * 钉成定高，本轮 totalAvail 就是从旧尺寸推出来的（自引用），尺寸永远回不去——
+     * 换副卡组隐藏右侧搜索结果列表使网格变宽后整片卡面仍按窄网格算（用户反馈的「卡组区显示
+     * 过小」），只有转屏重建视图树才恢复。
      */
     void requestUpdate() {
         if (owner.cgvMain == null) return;
-        owner.cgvMain.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
-            @Override
-            public void onGlobalLayout() {
-                int mainWidth = owner.cgvMain.getWidth();
-                int mainHeight = owner.cgvMain.getHeight();
-                if (mainWidth <= 0 || mainHeight <= 0) return;
-                owner.cgvMain.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+        restoreWeightedHeights();
+        removePendingListener();
+        final ViewTreeObserver.OnGlobalLayoutListener listener =
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (owner.cgvMain == null) {
+                            pendingListener = null;
+                            return;
+                        }
+                        int mainWidth = owner.cgvMain.getWidth();
+                        int mainHeight = owner.cgvMain.getHeight();
+                        // 尚未布局出尺寸：继续等下一次全局布局（编辑器此刻为 GONE 时就是这样）
+                        if (mainWidth <= 0 || mainHeight <= 0) return;
+                        removePendingListener();
 
-                int extraHeight = owner.cgvExtra != null ? owner.cgvExtra.getHeight() : 0;
-                int sideHeight = owner.cgvSide != null ? owner.cgvSide.getHeight() : 0;
+                        int extraHeight = owner.cgvExtra != null ? owner.cgvExtra.getHeight() : 0;
+                        int sideHeight = owner.cgvSide != null ? owner.cgvSide.getHeight() : 0;
 
-                applyDeckCardSize(mainWidth, mainHeight, extraHeight, sideHeight);
-            }
-        });
+                        applyDeckCardSize(mainWidth, mainHeight, extraHeight, sideHeight);
+                    }
+                };
+        pendingListener = listener;
+        owner.cgvMain.getViewTreeObserver().addOnGlobalLayoutListener(listener);
+    }
+
+    /** 摘掉未落地的全局布局监听（视图树可能已换，按网格当前的 ViewTreeObserver 摘） */
+    private void removePendingListener() {
+        if (pendingListener == null || owner.cgvMain == null) return;
+        owner.cgvMain.getViewTreeObserver().removeOnGlobalLayoutListener(pendingListener);
+        pendingListener = null;
+    }
+
+    /** 把三个网格还原成 XML 的 0dp + 权重态，让下一次布局给出真实容器高度（卡包模式主网格单独铺满，不动） */
+    private void restoreWeightedHeights() {
+        if (owner.isPackMode) return;
+        setWeightedHeight(owner.cgvMain, MAIN_GRID_WEIGHT);
+        setWeightedHeight(owner.cgvExtra, SINGLE_ROW_GRID_WEIGHT);
+        setWeightedHeight(owner.cgvSide, SINGLE_ROW_GRID_WEIGHT);
+    }
+
+    private void setWeightedHeight(CardGroupView view, int weight) {
+        if (view == null) return;
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (!(lp instanceof LinearLayout.LayoutParams)) return;
+        LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lp;
+        if (llp.height == 0 && llp.weight == weight) return;
+        llp.height = 0;
+        llp.weight = weight;
+        view.setLayoutParams(llp);
     }
 
     private void applyDeckCardSize(int mainWidth, int mainHeight, int extraHeight, int sideHeight) {
