@@ -237,7 +237,8 @@ public class YesOrNoDialog extends YesOrNoDialogBase {
                 .setCancelable(false);
     }
     
-    /** 是否启用左右互换「是/否」按钮位置，启用后左边显示"否"右边显示"是"（用户规格）*/
+    /** 是否启用左右互换「是/否」按钮位置，启用后左边显示"否"右边显示"是"（用户规格）；
+     *  不调本方法时默认实时读 swapButtonPositions 设置项，双按钮询问窗无需逐个调用点传旗 */
     public YesOrNoDialog setSwapButtonPositions(boolean swap) {
         this.swapButtonPositions = swap;
         return this;
@@ -358,10 +359,13 @@ public class YesOrNoDialog extends YesOrNoDialogBase {
                 positiveLp.setMarginEnd(0);
             }
             
-            // 交换正负按钮位置：按 setSwapButtonPositions 设置；
-            // 用户规格——启用后左「否」右「是」；点击事件仍绑定在原按钮对象上，
-            // btnPositive→positiveListener（「是」语义）、btnNegative→negativeListener（「否」语义）不变。
-            if (swapButtonPositions && type == TYPE_YES_NO) {
+            // 交换正负按钮位置：未显式指定的窗也按设置项生效（此前只认 setSwapButtonPositions
+            // 传的旗，连锁询问/卡组与分类删除确认/队友投降请求等多处没传，开关开了也不交换）；
+            // 用户规格——启用后左「否」右「是」；判据取「两个按钮都实际可见」而不是 type：
+            // 只需显示是（确定）的单按钮窗不参与交换，可见那颗永远是 btnPositive，
+            // 不会被换成否（取消）；点击事件仍绑定在原按钮对象上，btnPositive→positiveListener
+            // （「是」语义）、btnNegative→negativeListener（「否」语义）不变。
+            if (isSwapButtonPositions() && btnNegative.getVisibility() == View.VISIBLE) {
                 LinearLayout.LayoutParams lpPositive = (LinearLayout.LayoutParams) btnPositive.getLayoutParams();
                 LinearLayout.LayoutParams lpNegative = (LinearLayout.LayoutParams) btnNegative.getLayoutParams();
                 // 等宽：两个按钮各占一半（此前 XML 已设 weight=1，此处再兜底防止外部改动）

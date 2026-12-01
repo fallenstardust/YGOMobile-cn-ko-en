@@ -106,8 +106,15 @@ abstract class YesOrNoDialogBase {
     protected int cardCode = 0;
     // 链式询问的卡片列表
     protected List<CardChainItem> chainCards = null;
-    // 是否启用左右互换「是/否」按钮位置（用户规格）
-    protected boolean swapButtonPositions = false;
+    // 是否启用左右互换「是/否」按钮位置（用户规格）：null = 实时跟随设置项 swapButtonPositions，
+    // 显式 setSwapButtonPositions 仅作覆盖（漏设就不交换的旧行为导致多处询问不交换，见 build）
+    protected Boolean swapButtonPositions;
+
+    /** 交换态求解：调用点未显式指定就实时读设置项，保证每个双按钮询问窗都按设置交换 */
+    protected boolean isSwapButtonPositions() {
+        return swapButtonPositions != null ? swapButtonPositions
+                : AppsSettings.get().getIntSettings("swapButtonPositions", 0) == 1;
+    }
 
     // MSG_SELECT_EFFECTYN 被询问卡（askedEffectValid 时有效，用户规格：诱发效果被询问时
     // 卡角呼吸绿点 + 点卡/点询问窗卡图出对应序号段落发光）：归属半场与区域坐标快照，
@@ -547,8 +554,8 @@ abstract class YesOrNoDialogBase {
      */
     public void refreshSwapButtonPositions() {
         if (popupWindow == null || !popupWindow.isShowing()) return;
-        if (type != TYPE_YES_NO || contentView == null) return;
-        boolean swap = AppsSettings.get().getIntSettings("swapButtonPositions", 0) == 1;
+        if (contentView == null) return;
+        boolean swap = isSwapButtonPositions();
         this.swapButtonPositions = swap;
         LinearLayout area = contentView.findViewById(R.id.yes_no_button_area);
         Button pos = contentView.findViewById(R.id.btn_yes_no_positive);
