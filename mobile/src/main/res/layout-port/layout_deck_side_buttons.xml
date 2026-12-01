@@ -44,7 +44,7 @@
 
         <!-- 批量勾选模式的退出键：常驻占位，只在长按进入批量多选模式时点亮（非模式内走
              INVISIBLE 而非 GONE，避开进出模式时本键的插入把整行按钮顶位），
-             点击即清空全部勾选并退出多选模式；按用户规格取左绿勾右多选 -->
+             点击即清空全部勾选并退出多选模式；按用户规格与横屏同款上勾下文 -->
         <Button
             android:id="@+id/btn_deck_batch_exit"
             android:layout_width="30dp"
@@ -52,12 +52,15 @@
             android:layout_marginEnd="5dp"
             android:background="@drawable/button_radius_black_transparents"
             android:clickable="true"
-            android:drawableStart="@drawable/ic_effect_used_check"
-            android:drawablePadding="2dp"
+            android:drawableTop="@drawable/ic_effect_used_check"
+            android:drawablePadding="1dp"
+            android:gravity="center"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:paddingLeft="5dp"
-            android:paddingRight="5dp"
+            android:paddingLeft="2dp"
+            android:paddingTop="1dp"
+            android:paddingRight="2dp"
+            android:paddingBottom="1dp"
             android:text="@string/batch_mode_exit"
             android:textColor="@color/white"
             android:textSize="9sp"
