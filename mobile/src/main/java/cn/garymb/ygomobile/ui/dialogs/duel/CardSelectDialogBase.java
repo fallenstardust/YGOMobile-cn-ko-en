@@ -188,8 +188,9 @@ abstract class CardSelectDialogBase {
     /**
      * 显示序 → 协议序索引的排布表（长度 = 显示总数），在 {@link #show(View)} 时按初始
      * 选择状态构建一次，本次会话内固定不变（避免点选时卡片跳动）。
-     * 规则：基础序完本移植 gframe client_card_sort（见 {@link CardListSort}），再把已选中的
-     * 可选卡稳定挪到列表末尾（同该函数的 is_selected 首判据）；解放选择与排序卡序不排序
+     * 规则：基础序完本移植 gframe client_card_sort（见 {@link CardListSort}），排布组成同
+     * CheckSelectSum——未选候选在前、必选卡居后、已选可选卡末尾；
+     * 解放选择与排序卡序不排序
      */
     protected int[] displayOrder = new int[0];
 
@@ -310,8 +311,9 @@ abstract class CardSelectDialogBase {
      * → 位置值升序 → 区内序号方向（卡组/墓地/除外/额外降序、即卡组顶与最后进入的卡排在左，
      * 手卡/怪兽区/魔陷区升序，超量素材按宿主格+叠放序升序），墓地/除外/额外再先比连锁归属。
      * 与查看/发动窗同一判据，同一片卡在两扇窗里左右顺序一致。
-     * 必选卡段整体排在可选卡之前且不参与排序（duelclient.cpp L2383-2394 把必选卡放进
-     * selected_cards 不 sort，L2410 只排 selectsum_all）；解放选择与排序卡序保持协议序原样
+     * 必选卡段不参与排序并按到达原序单独成段（duelclient.cpp L2383-2394 把必选卡放进
+     * selected_cards 不 sort，L2410 只排 selectsum_all），本函数只输出协议序空间的基础排布，
+     * 段的先后见 {@link #buildDisplayOrder()}；解放选择与排序卡序保持协议序原样
      * （C++ 的 MSG_SELECT_TRIBUTE / MSG_SORT_CARD 均无 sort）。
      */
     protected int[] baseDisplayOrder() {
@@ -345,14 +347,18 @@ abstract class CardSelectDialogBase {
                     : 0;
         }
         // 只排可选段：C++ 把必选卡放进 selected_cards（duelclient.cpp L2383-2394，不 sort），
-        // L2410 只对 selectsum_all 排；必选段保持协议序原样并整体排在可选段之前
+        // L2410 只对 selectsum_all 排；必选段保持协议序原样（排布位置见 buildDisplayOrder）
         CardListSort.insertionSort(base, mustCount, count, ctrl, loc, seq, sub, rank);
         return base;
     }
 
     /**
-     * 按当前选择状态构建显示排布：前段为未挪末尾的卡（必选卡 + 未选可选卡）保持基础序，
-     * 末段追加已选中的可选卡，两段各自维持基础序的相对顺序。
+     * 按当前选择状态构建显示排布，三段组成对齐 client_field.cpp {@code CheckSelectSum} L1150-1160
+     * 拼出的 selectable_cards（= selectsum_cards 后接 selected_cards）：
+     * ①未选中的可选候选在前（按 client_card_sort）；②必选卡按到达原序紧随其后；
+     * ③已选中的可选卡（MSG_SELECT_UNSELECT_CARD 的第二段预选项也算）排在最末。
+     * C++ 的候选集合来自 std::set（指针序不可复现），这里保持 client_card_sort 确定序；
+     * 排布表本次会话内固定，不随点选重排（避免卡片跳动）。
      */
     protected void buildDisplayOrder() {
         int count = getDisplayCount();
@@ -360,16 +366,20 @@ abstract class CardSelectDialogBase {
         int[] base = baseDisplayOrder();
         int[] ordered = new int[count];
         int w = 0;
+        // ① 未选可选候选
         for (int value : base) {
-            if (!isMovedToLast(value, m)) ordered[w++] = value;
+            if (value >= m && !isMovedToLast(value, m)) ordered[w++] = value;
         }
+        // ② 必选卡（保持协议序）
+        for (int i = 0; i < m; i++) ordered[w++] = i;
+        // ③ 已选中的可选卡
         for (int value : base) {
-            if (isMovedToLast(value, m)) ordered[w++] = value;
+            if (value >= m && isMovedToLast(value, m)) ordered[w++] = value;
         }
         displayOrder = ordered;
     }
 
-    /** 该协议序是否为「需挪到末尾」的已选可选卡（必选卡不算，保持在原位） */
+    /** 该协议序是否为「需排到候选之后」的已选可选卡（必选卡有自己的中段） */
     protected boolean isMovedToLast(int proto, int mustCount) {
         if (proto < mustCount) return false;
         int sel = proto - mustCount;
