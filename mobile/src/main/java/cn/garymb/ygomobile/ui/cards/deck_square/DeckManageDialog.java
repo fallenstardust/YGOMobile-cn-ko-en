@@ -7,6 +7,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -159,7 +160,9 @@ public class DeckManageDialog extends DialogFragment implements YGODeckDialogUti
     @NonNull
     @Override
     public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
-        return new Dialog(requireContext(), getTheme()) {
+        //用非浮动全屏对话框主题：浮动窗口会被系统按输入法做父框收缩（INSET_PARENT_FRAME_BY_IME）
+        //再叠加 pan，键盘动画期间窗口逐帧变形，导致输入法上下闪动后固定不下来
+        return new Dialog(requireContext(), R.style.AppTheme_DeckManageDialog) {
             @Override
             public void onBackPressed() {
                 // 返回键只隐藏对话框窗口而不销毁，保留当前页签、搜索关键词等状态
@@ -226,6 +229,8 @@ public class DeckManageDialog extends DialogFragment implements YGODeckDialogUti
         }
         Window window = dialog.getWindow();
         if (window != null) {
+            //键盘只让窗口按 adjustResize 收缩（与普通页面一致），不再叠加 pan/父框收缩
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             window.setLayout(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT

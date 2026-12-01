@@ -84,6 +84,19 @@
         <item name="android:backgroundDimEnabled">false</item><!--模糊-->
     </style>
 
+    <!-- 卡组管理对话框专用：全屏、非浮动窗口，键盘弹出只按 adjustResize 收缩。
+         浮动对话框会被 WMS 按输入法做父框收缩（INSET_PARENT_FRAME_BY_IME）再叠加 pan，
+         键盘动画期间窗口逐帧变形，表现为输入法上下闪动且最后固定不下来 -->
+    <style name="AppTheme.DeckManageDialog" parent="AppTheme">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowSoftInputMode">adjustResize|stateUnspecified</item>
+    </style>
+
     <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.AppCompat.Dark" />
 
     <style name="AppTheme.PopupOverlay.Bule" parent="ThemeOverlay.AppCompat.Dark">
