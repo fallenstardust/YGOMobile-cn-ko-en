@@ -33,6 +33,12 @@ import cn.garymb.ygomobile.ui.plus.VUiKit;
 public class YGOUtil {
     private static Toast mToast;
 
+    /** 取全局 Context：经 Object 承接再 instanceof 下转，既保住判空又避开 IDE 对 App→GameApplication(libcore)→Application 跨模块父类链的识别缺失（否则 Context xx = App.get() 报 Incompatible types） */
+    private static Context appCtx() {
+        Object app = App.get();
+        return app instanceof Context ? (Context) app : null;
+    }
+
     //提示
     public static void showTextToast(int resId) {
         showTextToast(s(resId));
@@ -59,14 +65,20 @@ public class YGOUtil {
     }
 
     public static void showTextToast(int gravity, String message, int duration) {
-        mToast = Toast.makeText(App.get(), message, duration);
+        // Toast.makeText 的 Context 形参要求非空（App 未 attach 时 App.get() 为 null），统一经 appCtx() 判空后取值
+        Context context = appCtx();
+        if (context == null) {
+            Log.w("YGOUtil", "showTextToast(): App 未初始化，message=" + message);
+            return;
+        }
+        mToast = Toast.makeText(context, message, duration);
         mToast.setGravity(gravity, 0, 0);
         mToast.setText(message);
         mToast.show();
     }
 
     public static void show(int id, Object... args) {
-        Context context = App.get();
+        Context context = appCtx();
         final String str = args.length == 0 ? context.getString(id) : context.getString(id, args);
         VUiKit.post(() -> {
             if (mToast == null) {
@@ -74,7 +86,8 @@ public class YGOUtil {
             } else {
                 mToast.setText(str);
             }
-            mToast.show();
+            // 上面取不到 Context 时 showTextToast 不会建出 Toast，此处不能再无条件解引用
+            if (mToast != null) mToast.show();
         });
     }
 
@@ -85,7 +98,8 @@ public class YGOUtil {
             } else {
                 mToast.setText(str);
             }
-            mToast.show();
+            // 同上：showTextToast 可能因 App 未初始化而未建出 Toast
+            if (mToast != null) mToast.show();
         });
     }
 
@@ -104,14 +118,18 @@ public class YGOUtil {
     }
 
     public static int c(int colorId) {
-        return ContextCompat.getColor(App.get(), colorId);
+        // App 未 attach 时取不到 Context，直接传给 ContextCompat 会 NPE，统一经 appCtx() 判空
+        Context context = appCtx();
+        if (context == null) {
+            Log.w("YGOUtil", "c(): App 未初始化，colorId=" + colorId);
+            return 0;   // 颜色资源只能查应用 Resources（系统 Resources 无本应用资源 id），给透明色不崩
+        }
+        return ContextCompat.getColor(context, colorId);
     }
 
     public static String s(int stringId) {
-        // App.get() 在 Application 尚未 attach、或当前实例不是 App 时为 null（GameApplication
-        // 的静态实例到 attachBaseContext 才赋值），链式取值会 NPE；且父类链跨 libcore 模块，
-        // 直接对 App 调 getResources() IDE 会误报 Cannot resolve。故先归为 Context 再取值。
-        Context context = App.get();
+        // App.get() 在 Application 尚未 attach（或实例不是 App）时为 null，经 appCtx() 统一判空
+        Context context = appCtx();
         if (context == null) {
             Log.w("YGOUtil", "s(): App 未初始化，stringId=" + stringId);
             return "";
@@ -230,6 +248,12 @@ public class YGOUtil {
         return dialog;
     }
 
+    /** 全局 Resources 取用口：App 未 attach（或实例不是 App）时 appCtx() 为 null，未初始化时退回系统 Resources（density/scaledDensity 与显示同源） */
+    private static Resources res() {
+        Context context = appCtx();
+        return context != null ? context.getResources() : Resources.getSystem();
+    }
+
     /**
      * dp转px
      */
@@ -237,24 +261,30 @@ public class YGOUtil {
         if (dp == 0) {
             return 0;
         }
-        float density = App.get().getResources().getDisplayMetrics().density;
+        float density = res().getDisplayMetrics().density;
         int px = Math.round(dp * density);// 4.9->5 4.4->4
         return px;
     }
 
     public static float px2dp(int px) {
-        float density = App.get().getResources().getDisplayMetrics().density;
+        float density = res().getDisplayMetrics().density;
         float dp = px / density;
         return dp;
     }
 
     public static int px2sp(float pxValue) {
-        float fontScale = App.get().getResources().getDisplayMetrics().scaledDensity;
+        float fontScale = res().getDisplayMetrics().scaledDensity;
         return (int) (pxValue / fontScale + 0.5f);
     }
 
     public static int px(int dimen) {
-        return App.get().getResources().getDimensionPixelOffset(dimen);
+        // 尺寸资源必须查应用 Resources（系统 Resources 里没有本应用资源 id，硬查会抛 NotFoundException）
+        Context context = appCtx();
+        if (context == null) {
+            Log.w("YGOUtil", "px(): App 未初始化，dimen=" + dimen);
+            return 0;
+        }
+        return context.getResources().getDimensionPixelOffset(dimen);
     }
 
     public static int sp(int dimen) {
