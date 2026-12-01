@@ -254,6 +254,8 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         // 横屏侧边六按钮列直接承载在新视图树 layout_game_right 内，把聊天输入框高度重新
         // 同步为树内 btn_chat 实测高（旋转重建后新树默认尺寸需重算）
         syncChatInputHeightToToggle();
+        // 新视图树的贴屏底按钮行重新按屏幕底部实际显示范围内缩（横屏不处理，与 initViews 同口径）
+        applyPortraitBottomEdgeInsets();
         // 聊天 UI 可见性在重建尾部统一重算（须等 layoutDeckEditor 等新引用就绪，见方法尾）
         // 三大管理器复用实例只重绑视图（保留 ignoreChain 时点三态/大厅聊天等业务状态），
         // 严禁触达 fieldCtl.hide()——会 clear 场面数据

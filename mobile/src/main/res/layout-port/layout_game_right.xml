@@ -559,8 +559,9 @@
         <!-- 底部功能行（贴本区域底缘，同一行）：前 5 个功能按钮（设置/记录/音乐/加速/表情）
              统一移到聊天开关左侧，6 按钮成组按 weight 恰好占总宽一半，聊天输入框占另一半。
              gravity=bottom（非 center_vertical）使行高恰好等于按钮高度、内容真正贴底；
-             输入框与按钮同为 30dp，保证同一基线同高度 -->
+             输入框与按钮同为 30dp，保证同一基线同高度；左右内缩由 ScreenEdgeUtil 按屏幕底部实际显示范围运行时设定 -->
         <LinearLayout
+            android:id="@+id/layout_bottom_action_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"

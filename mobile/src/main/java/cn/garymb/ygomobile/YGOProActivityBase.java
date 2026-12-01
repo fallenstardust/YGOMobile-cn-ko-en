@@ -67,6 +67,7 @@ import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import cn.garymb.ygomobile.utils.RightAlignedTiledDrawable;
+import cn.garymb.ygomobile.utils.ScreenEdgeUtil;
 import ocgcore.data.Card;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -309,6 +310,19 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
         }
 
         setWindowBackground(Constants.CORE_SKIN_PATH + "/" + Constants.CORE_SKIN_BG_MENU);
+        // 竖屏贴屏底的两行按钮按屏幕底部实际显示范围左右内缩（圆角屏避让）
+        applyPortraitBottomEdgeInsets();
+    }
+
+    /**
+     * 竖屏两处贴屏幕底缘的横向按钮行（决斗底部 6 按钮 + 聊天输入框、卡组编辑器底部
+     * 设置/音乐按钮行）按屏幕底部实际显示范围设置左右内缩，避开圆角屏的物理裁切；
+     * 横屏走各自侧栏布局不受影响，卡组编辑器行此刻仍为 GONE 但内缩只依赖窗口 insets，
+     * 显示后无需再算（旋转重建后视图树换新，由 rebuildUiForOrientation 重新应用）
+     */
+    protected void applyPortraitBottomEdgeInsets() {
+        ScreenEdgeUtil.applyBottomRowInset(findViewById(R.id.layout_bottom_action_row));
+        ScreenEdgeUtil.applyBottomRowInset(findViewById(R.id.layout_deck_side_buttons));
     }
     /**
      * 用户规格：横屏聊天输入框高度与聊天开关按钮（btn_chat）实测高度一致，使两者底部同线、
