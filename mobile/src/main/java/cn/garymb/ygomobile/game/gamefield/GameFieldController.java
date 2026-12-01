@@ -454,12 +454,20 @@ public class GameFieldController extends GameFieldControllerBase {
     }
 
     /**
-     * 应答离场即时收起指令按钮（对齐 duelclient.cpp DuelClient::SendResponse L4507-4520）：
-     * 战斗指令(10)应答收 M2/EP，主阶指令(11)应答再收 BP/EP/洗切；其余询问类型不触碰
+     * 应答离场即时收起指令按钮（对齐 duelclient.cpp DuelClient::SendResponse L4505-4520）：
+     * 战斗指令(10)应答收 M2/EP，主阶指令(11)应答再收 BP/EP/洗切；其余询问类型不触碰。
+     * <p>战斗指令应答同时按 C++ 同一分支的 {@code ClearCommandFlag()}（L4508）收掉全部卡的
+     * COMMAND_ATTACK：还没宣言攻击的怪兽的 attack.png 浮动箭头在宣言/结束战斗阶段的瞬间
+     * 立刻消失，不再拖到本回合结束（旧写法只在 MSG_ATTACK 时才清，BP 直接结束到 EP 时
+     * 不再有 IDLECMD 重新清标志，箭头会一直留到回合结束）。
      */
     public void onCommandResponded(int selectType) {
         if (selectType != 10 && selectType != 11) return;
         phaseBar.hideNextAndEpButtons();
+        if (selectType == 10 && engine != null) {
+            // 战斗指令（MSG_SELECT_BATTLECMD）应答：同 C++ SendResponse 的 ClearCommandFlag
+            engine.clearAttackCommands();
+        }
         if (selectType == 11) {
             // 洗切手卡与 btnBP/btnEP 同属 IDLECMD 应答收起集（gframe btnShuffle 同点隐藏）
             CardDetailPanel panel = activity.getCardDetailPanel();
