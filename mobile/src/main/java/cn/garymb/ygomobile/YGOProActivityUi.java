@@ -79,6 +79,14 @@ import ocgcore.StringManager;
  * 显示/隐藏/销毁管理；引擎初始化与场景导航由链下游类实现，经基类钩子调用。
  */
 abstract class YGOProActivityUi extends YGOProActivityBase {
+    /**
+     * 当前视图树是按哪个方向 inflate 的（横/竖）：方向自愈时的比对基准。
+     * 见 {@link #ensureLayoutMatchesOrientation()}：窗口方向已变但没重建时据此补一次。
+     */
+    private int inflatedOrientation = Configuration.ORIENTATION_UNDEFINED;
+    /** 方向落定后的自愈检查延迟：正常情况 onConfigurationChanged 会在此之前自行到达并重建 */
+    private static final long ORIENTATION_SYNC_DELAY_MS = 400L;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -120,6 +128,7 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         CrashHandler.getInstance().setScene("游戏-启动初始化");
         setupFullScreen();
         setContentView(R.layout.activity_ygo_game);
+        inflatedOrientation = getResources().getConfiguration().orientation;
 
         initViews();
         // 整个决斗界面期间屏蔽左右边缘的系统手势返回（退出时恢复）：竖屏卡组网格贴屏边，
@@ -155,6 +164,32 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
         }
+        // 显式应用方向（游戏内设置弹窗改锁定开关、启动时）优先于「息屏亮屏保持原布局」：
+        // 先解除息屏冻结，否则随后的方向变化会在 onConfigurationChanged 里被冻结守卫当成
+        // 亮屏姿态变化直接吞掉——表现为窗口已转横屏、布局仍是 activity_ygo_game 的竖屏变体
+        // （卡片详情在上、layout_game_right 在下）。亮屏姿态监听随冻结一并停用，
+        // 下次息屏时由 freezeWakeRotation 重新启用
+        wakeRotationFrozen = false;
+        if (wakeRotationWatcher != null) {
+            wakeRotationWatcher.disable();
+        }
+        // 转向是异步的：正常由 onConfigurationChanged 重建；此处再挂一次延迟自愈，
+        // 覆盖个别 ROM 延迟/漏发 config change 的情形（方向不一致则重载布局变体）
+        mainHandler.postDelayed(this::ensureLayoutMatchesOrientation, ORIENTATION_SYNC_DELAY_MS);
+    }
+
+    /**
+     * 布局方向自愈：当前视图树 inflate 时的方向与当前 Configuration 不一致时重载布局变体。
+     * 兜底「窗口已转、布局没换」（息屏冻结吞掉 config change、个别 ROM 延迟/漏发）场景，
+     * 保证横屏锁定 ↔ 横屏布局（卡详在左 + layout_game_right 在右）、
+     * 竖屏锁定 ↔ 竖屏布局（卡详在上 + layout_game_right 在下）严格一致。
+     */
+    protected void ensureLayoutMatchesOrientation() {
+        if (isFinishing() || isDestroyed()) return;
+        int now = getResources().getConfiguration().orientation;
+        if (now == inflatedOrientation) return;
+        CrashHandler.getInstance().setScene("游戏-方向不一致自愈");
+        rebuildUiForOrientation();
     }
 
     /**
@@ -184,9 +219,11 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (isFinishing() || isDestroyed()) return;
-        // 息屏→亮屏冻结期的竞态兜底：冻结期内到达的方向变化不重建，保持息屏前布局，
-        // 待物理姿态跨轴变化经 wakeRotationWatcher 解除冻结后再按设置旋转
+        // 息屏→亮屏冻结期的竞态兜底：冻结期内到达的方向变化不主动重建，保持息屏前布局；
+        // 但系统若已把窗口转过去（此时视图树方向与当前 Configuration 已不一致），
+        // 仍补一次方向自愈重建，避免「窗口横屏、布局竖屏」的错配
         if (wakeRotationFrozen && newConfig.orientation != frozenOrientation) {
+            ensureLayoutMatchesOrientation();
             return;
         }
         rebuildUiForOrientation();
@@ -242,6 +279,7 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
 
         // 3) 重新加载布局变体并恢复沉浸式全屏
         setContentView(R.layout.activity_ygo_game);
+        inflatedOrientation = getResources().getConfiguration().orientation;
         setupFullScreen();
 
         // 4) Activity 共享视图引用重新绑定新树
