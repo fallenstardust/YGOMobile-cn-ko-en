@@ -108,7 +108,15 @@ public class YGOUtil {
     }
 
     public static String s(int stringId) {
-        return App.get().getResources().getString(stringId);
+        // App.get() 在 Application 尚未 attach、或当前实例不是 App 时为 null（GameApplication
+        // 的静态实例到 attachBaseContext 才赋值），链式取值会 NPE；且父类链跨 libcore 模块，
+        // 直接对 App 调 getResources() IDE 会误报 Cannot resolve。故先归为 Context 再取值。
+        Context context = App.get();
+        if (context == null) {
+            Log.w("YGOUtil", "s(): App 未初始化，stringId=" + stringId);
+            return "";
+        }
+        return context.getResources().getString(stringId);
     }
 
     /**
