@@ -271,7 +271,12 @@ public class CardStatusTipHelper {
                         onDown(slot);
                         break;
                     case MotionEvent.ACTION_MOVE:
-                        onMove(event.getRawX(), event.getRawY());
+                        // 屏幕点一律由「本视图布局坐标 + 窗口原点」推导，不与 getRawX 混基准：
+                        // raw 属输入系统基准，弹窗窗口被移动/收缩/重建后与布局基准会错开一个
+                        // 固定量，findSlotAt 会把按下判给旁边的卡片（用户反馈的点击偏移）
+                        int[] wLoc = new int[2];
+                        v.getLocationOnScreen(wLoc);
+                        onMove(event.getX() + wLoc[0], event.getY() + wLoc[1]);
                         break;
                     case MotionEvent.ACTION_UP:
                         v.setPressed(false);
@@ -331,11 +336,12 @@ public class CardStatusTipHelper {
     /**
      * 按住滑动换卡（用户规格）：手指保持按下从一张卡滑到另一张卡时，不必抬起即可查看新卡详情。
      * 触点进入另一张已附着的卡片才切换；落在卡间间隙/空白处不切换（保持最后一张，避免
-     * 滑过间隙时反复闪断），抬手时按最后停留的卡结算点击
+     * 滑过间隙时反复闪断），抬手时按最后停留的卡结算点击。
+     * 入参为屏幕点（由 {@link #attach} 的触摸监听按布局坐标换算）。
      */
-    private void onMove(float rawX, float rawY) {
+    private void onMove(float screenX, float screenY) {
         if (pressedSlot < 0) return;
-        int slot = findSlotAt(rawX, rawY);
+        int slot = findSlotAt(screenX, screenY);
         if (slot < 0 || slot == pressedSlot) return;
         switchPressedSlot(slot);
     }
@@ -354,8 +360,13 @@ public class CardStatusTipHelper {
         showTip();
     }
 
-    /** 屏幕坐标命中的已附着卡片槽位（含可见性与布局有效性校验），都不命中返回 -1 */
-    private int findSlotAt(float rawX, float rawY) {
+    /**
+     * 屏幕点命中的已附着卡片槽位（含可见性与布局有效性校验），都不命中返回 -1。
+     * <p>
+     * 与 {@link #onMove} 的入参同一基准（屏幕点），且命中框按 scaleX/scaleY 折算：
+     * 按下动画会给卡片图设小幅缩放与下移，只按未缩放宽高判定会把框算大、压到邻卡上。
+     */
+    private int findSlotAt(float screenX, float screenY) {
         int[] loc = new int[2];
         for (int i = 0; i < MAX_SLOTS; i++) {
             View view = anchors[i];
@@ -363,9 +374,14 @@ public class CardStatusTipHelper {
                     || view.getWidth() <= 0 || view.getHeight() <= 0) {
                 continue;
             }
+            float sx = view.getScaleX();
+            float sy = view.getScaleY();
+            if (sx <= 0f || sy <= 0f) {
+                continue;
+            }
             view.getLocationOnScreen(loc);
-            if (rawX >= loc[0] && rawX < loc[0] + view.getWidth()
-                    && rawY >= loc[1] && rawY < loc[1] + view.getHeight()) {
+            if (screenX >= loc[0] && screenX < loc[0] + view.getWidth() * sx
+                    && screenY >= loc[1] && screenY < loc[1] + view.getHeight() * sy) {
                 return i;
             }
         }

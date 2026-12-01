@@ -69,14 +69,46 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             return false;
         }
 
-        /** 触点是否落在指定子视图的可见已布局区域内（包装层本地坐标） */
+        /**
+         * 触点是否落在指定子视图的可见区域内（包装层本地坐标）。
+         * <p>
+         * 命中面必须与绘制面一致：拖拽平移施加在子视图 translation 上，旋转重排还会给内容设
+         * 绕 pivot 的 scaleX/scaleY（见 {@code DragFrameLayoutBase#relayoutForOrientation}）。
+         * 只按 getLeft()+宽高 判定会让命中面比绘制面大一圈，点在内容边缘外的场上/邻卡被误判成
+         * 「在弹窗内容内」而吞掉，表现为点击偏移（用户反馈）。
+         */
         protected static boolean isTouchInView(View child, float x, float y) {
             if (child == null || child.getVisibility() != VISIBLE) return false;
             if (child.getWidth() <= 0 || child.getHeight() <= 0) return false;
-            float left = child.getLeft() + child.getTranslationX();
-            float top = child.getTop() + child.getTranslationY();
-            return x >= left && x < left + child.getWidth()
-                    && y >= top && y < top + child.getHeight();
+            float[] r = visualRectInParent(child);
+            return x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+        }
+
+        /** 子视图在父容器坐标系中的可视矩形 {left, top, right, bottom}（含平移与绕 pivot 的缩放） */
+        protected static float[] visualRectInParent(View child) {
+            float sx = child.getScaleX();
+            float sy = child.getScaleY();
+            float left = child.getLeft() + child.getTranslationX() + child.getPivotX() * (1f - sx);
+            float top = child.getTop() + child.getTranslationY() + child.getPivotY() * (1f - sy);
+            return new float[]{left, top, left + child.getWidth() * sx, top + child.getHeight() * sy};
+        }
+
+        /**
+         * 子视图的屏幕可视矩形 {left, top, right, bottom}（不可见/未布局/零缩放返回 null）。
+         * 左上角取 {@link View#getLocationOnScreen(int[])}（布局基准，已含祖先与自身 scale），
+         * 尺寸按自身 scale 折算，使判定面与绘制面逐像素一致。
+         */
+        protected static float[] visualRectOnScreen(View child) {
+            if (child == null || child.getVisibility() != VISIBLE) return null;
+            int w = child.getWidth();
+            int h = child.getHeight();
+            if (w <= 0 || h <= 0) return null;
+            float sx = child.getScaleX();
+            float sy = child.getScaleY();
+            if (sx <= 0f || sy <= 0f) return null;
+            int[] loc = new int[2];
+            child.getLocationOnScreen(loc);
+            return new float[]{loc[0], loc[1], loc[0] + w * sx, loc[1] + h * sy};
         }
 
         /** 触点是否落在收缩横条/把手上：自行消费（普通子视图点击），不参与拖拽 */
@@ -84,30 +116,30 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             return isTouchInView(collapseBar, x, y) || isTouchInView(collapseHandle, x, y);
         }
 
-        /** 本层内容区是否覆盖该屏幕坐标（跨弹窗归属判定用；含收缩横条/把手区域） */
-        protected boolean containsScreenPoint(float rawX, float rawY) {
+        /**
+         * 本层内容区是否覆盖该屏幕点（跨弹窗归属判定用；含收缩横条/把手区域）。
+         * <p>
+         * 与 {@link #visualRectOnScreen} 同一基准（getLocationOnScreen + 布局推导的源点），
+         * 不再拿 getRawX() 与布局基准的值比较：raw 属输入系统基准，弹窗窗口被移动/收缩/
+         * 重建后两者会错开一个固定量（用户反馈的点击偏移）。
+         */
+        protected boolean containsScreenPoint(float screenX, float screenY) {
             if (!isAttachedToWindow() || getChildCount() == 0) return false;
-            int[] loc = new int[2];
-            getLocationOnScreen(loc);
             for (int i = 0; i < getChildCount(); i++) {
-                View child = getChildAt(i);
-                if (child.getVisibility() != VISIBLE) continue;
-                if (child.getWidth() <= 0 || child.getHeight() <= 0) continue;
-                float left = loc[0] + child.getLeft() + child.getTranslationX();
-                float top = loc[1] + child.getTop() + child.getTranslationY();
-                if (rawX >= left && rawX < left + child.getWidth()
-                        && rawY >= top && rawY < top + child.getHeight()) {
+                float[] r = visualRectOnScreen(getChildAt(i));
+                if (r == null) continue;
+                if (screenX >= r[0] && screenX < r[2] && screenY >= r[1] && screenY < r[3]) {
                     return true;
                 }
             }
             return false;
         }
 
-        /** 由最上层往下查找触点所属的弹窗层，都不命中返回 null */
-        protected static DragFrameLayout findTopLayerAt(float rawX, float rawY) {
+        /** 由最上层往下查找触点所属的弹窗层（屏幕点），都不命中返回 null */
+        protected static DragFrameLayout findTopLayerAt(float screenX, float screenY) {
             for (int i = ACTIVE_LAYERS.size() - 1; i >= 0; i--) {
                 DragFrameLayout layer = ACTIVE_LAYERS.get(i);
-                if (layer != null && layer.containsScreenPoint(rawX, rawY)) return layer;
+                if (layer != null && layer.containsScreenPoint(screenX, screenY)) return layer;
             }
             return null;
         }
@@ -117,8 +149,11 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
          * 底边可能压到输入框上沿，此时按「触点在本层内容区」由本层吞掉事件，玩家就点不到
          * 输入框、无法唤起输入法（用户规格：显示 dialog 时也要能点输入框抬键盘与输入法）。
          * 命中时本层放弃这次手势，原样交给 Activity 视图树。
+         * <p>
+         * 入参须为「本层布局坐标 + 本层窗口原点」推导出的屏幕点，不得直接传 getRawX()：
+         * raw 属输入系统基准，窗口被移动/收缩/重建后与布局基准会错开一个固定量。
          */
-        protected boolean isTouchOnChatInput(float rawX, float rawY) {
+        protected boolean isTouchOnChatInput(float screenX, float screenY) {
             Activity act = resolveActivity(getContext());
             if (act == null) return false;
             View chat = act.findViewById(R.id.et_chat_input);
@@ -127,8 +162,8 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             }
             int[] loc = new int[2];
             chat.getLocationOnScreen(loc);
-            return rawX >= loc[0] && rawX < loc[0] + chat.getWidth()
-                    && rawY >= loc[1] && rawY < loc[1] + chat.getHeight();
+            return screenX >= loc[0] && screenX < loc[0] + chat.getWidth()
+                    && screenY >= loc[1] && screenY < loc[1] + chat.getHeight();
         }
 
         /**
@@ -139,13 +174,19 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
          * 3) 都不命中 → Activity decorView（决斗场、手卡、侧边六按钮等树内下层 UI 继续响应）
          */
         protected View resolveGestureTarget(MotionEvent ev) {
-            if (isTouchOnChatInput(ev.getRawX(), ev.getRawY())) return passThroughTarget;
+            // 屏幕点一律由「本层布局坐标 + 本层窗口原点」推导，不再使用 getRawX()/getRawY()：
+            // raw 属输入系统基准，窗口被移动/收缩/重建（最小化、输入法抬升、复用重显、旋转）后
+            // 与布局基准会错开一个固定量，据此判定归属会把点按整体判到旁边的卡/格（用户反馈）
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            float screenX = ev.getX() + loc[0];
+            float screenY = ev.getY() + loc[1];
+            if (isTouchOnChatInput(screenX, screenY)) return passThroughTarget;
             // 触点不在 Activity 的聊天输入框上：先按用户规格让持有焦点的输入框失焦并收起
             // 输入法（本层接管的按下事件不经 Activity.dispatchTouchEvent，需在此补同一判定）
-            ChatInputUI.clearFocusIfTouchedOutside(resolveActivity(getContext()),
-                    ev.getRawX(), ev.getRawY());
+            ChatInputUI.clearFocusIfTouchedOutside(resolveActivity(getContext()), screenX, screenY);
             if (isTouchInsideContent(ev.getX(), ev.getY())) return null;
-            DragFrameLayout layer = findTopLayerAt(ev.getRawX(), ev.getRawY());
+            DragFrameLayout layer = findTopLayerAt(screenX, screenY);
             if (layer != null && layer != this) return layer;
             return passThroughTarget;
         }
@@ -156,10 +197,16 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
          */
         protected void forwardEventTo(View target, MotionEvent ev) {
             if (target == null || !target.isAttachedToWindow()) return;
-            int[] loc = new int[2];
-            target.getLocationOnScreen(loc);
-            float x = ev.getRawX() - loc[0];
-            float y = ev.getRawY() - loc[1];
+            // 源点由「本层布局坐标 + 本层屏幕原点」推导，不再用 getRawX()/getRawY()；
+            // 目标端同样用布局 API 取屏幕原点，两端同基准。旧写法直接拿 raw 减目标的
+            // getLocationOnScreen()：弹窗窗口被移动/收缩/重建后 raw 基与布局基会错开一个
+            // 固定量，转发出去的点击就整体平移到旁边的格/手牌（用户反馈）
+            int[] srcLoc = new int[2];
+            getLocationOnScreen(srcLoc);
+            int[] dstLoc = new int[2];
+            target.getLocationOnScreen(dstLoc);
+            float x = ev.getX() + srcLoc[0] - dstLoc[0];
+            float y = ev.getY() + srcLoc[1] - dstLoc[1];
             forwardedX = x;
             forwardedY = y;
             MotionEvent copy = MotionEvent.obtain(ev);
@@ -247,13 +294,19 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             View contentView = getChildAt(0);
             if (contentView.getVisibility() != VISIBLE) return false;
             if (!(contentView instanceof ViewGroup)) return false;
-            // 命中坐标以子视图「可视位置」为准（布局位+平移）：拖拽平移施加在子视图
-            // translation 上（层自身不动），Android 真实派发按变换后矩阵命中子视图，
-            // 预判定不计平移会把滑块/列表的按下误判成非滚动区而抢去拖 dialog（用户反馈）
-            float cx = x - contentView.getLeft() - contentView.getTranslationX()
-                    + contentView.getScrollX();
-            float cy = y - contentView.getTop() - contentView.getTranslationY()
-                    + contentView.getScrollY();
+            // 命中坐标以子视图「可视位置」为准（布局位+平移+绕 pivot 的缩放）：拖拽平移施加在子视图
+            // translation 上（层自身不动），旋转重排还会给内容设 scaleX/scaleY；Android 真实派发按
+            // 变换后矩阵命中子视图，预判定不计这两项会把滑块/列表的按下误判成非滚动区而抢去拖 dialog，
+            // 也会把触点算到相邻子视图上（用户反馈的点击偏移）
+            float sx = contentView.getScaleX();
+            float sy = contentView.getScaleY();
+            if (sx <= 0f || sy <= 0f) return false;
+            float left = contentView.getLeft() + contentView.getTranslationX()
+                    + contentView.getPivotX() * (1f - sx);
+            float top = contentView.getTop() + contentView.getTranslationY()
+                    + contentView.getPivotY() * (1f - sy);
+            float cx = (x - left) / sx + contentView.getScrollX();
+            float cy = (y - top) / sy + contentView.getScrollY();
             if (cx < 0 || cy < 0 || cx >= contentView.getWidth() || cy >= contentView.getHeight())
                 return false;
             return findScrollableChild((ViewGroup) contentView, cx, cy) != null;
@@ -263,8 +316,17 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
                 View child = parent.getChildAt(i);
                 if (!child.isShown()) continue;
 
-                float cx = x - child.getLeft() - child.getTranslationX() + child.getScrollX();
-                float cy = y - child.getTop() - child.getTranslationY() + child.getScrollY();
+                // 子视图同样按「布局位 + 平移 + 绕 pivot 缩放」把触点换算到它自己的坐标系，
+                // 与 Android 真实派发（矩阵求逆）同口径，缩放态下不会命中相邻子视图
+                float sx = child.getScaleX();
+                float sy = child.getScaleY();
+                if (sx <= 0f || sy <= 0f) continue;
+                float left = child.getLeft() + child.getTranslationX()
+                        + child.getPivotX() * (1f - sx);
+                float top = child.getTop() + child.getTranslationY()
+                        + child.getPivotY() * (1f - sy);
+                float cx = (x - left) / sx + child.getScrollX();
+                float cy = (y - top) / sy + child.getScrollY();
 
                 if (cx < 0 || cy < 0 || cx >= child.getWidth() || cy >= child.getHeight()) {
                     continue;
@@ -323,8 +385,9 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             if (!dragEnabled) return;
             switch (ev.getAction()) {
                 case MotionEvent.ACTION_DOWN:
-                    downX = ev.getRawX();
-                    downY = ev.getRawY();
+                    // 拖拽增量一律用本层局部坐标（基准恒一致）：只取差值，与屏幕基准无关
+                    downX = ev.getX();
+                    downY = ev.getY();
                     // 以当前拖拽平移量为起点，子视图随手指相对位移移动（层自身不平移）
                     startDragTX = dragTX;
                     startDragTY = dragTY;
@@ -333,8 +396,8 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
 
                 case MotionEvent.ACTION_MOVE:
                     if (!dragging) {
-                        if (Math.abs(ev.getRawX() - downX) >= DRAG_THRESHOLD
-                                || Math.abs(ev.getRawY() - downY) >= DRAG_THRESHOLD) {
+                        if (Math.abs(ev.getX() - downX) >= DRAG_THRESHOLD
+                                || Math.abs(ev.getY() - downY) >= DRAG_THRESHOLD) {
                             dragging = true;
                             performHapticFeedback(
                                     android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -342,8 +405,8 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
                     }
                     if (dragging) {
                         float[] clamped = clampLayerTranslation(
-                                startDragTX + (ev.getRawX() - downX),
-                                startDragTY + (ev.getRawY() - downY));
+                                startDragTX + (ev.getX() - downX),
+                                startDragTY + (ev.getY() - downY));
                         dragTX = clamped[0];
                         dragTY = clamped[1];
                         applyDragOffsetToChildren();
@@ -454,9 +517,12 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
                         return super.dispatchTouchEvent(ev);
                     }
                     // 手势独占子视图（卡片图）：按住滑动归子视图（跳卡切换详情），不得被拖窗抢占
-                    // ——否则滑动超过拖窗阈值就会抢走手势并给子视图补发 CANCEL，ACTION_MOVE 丢失
-                    touchOnExclusiveChild = DraggablePopupHelper
-                            .isTouchOnGestureExclusiveView(ev.getRawX(), ev.getRawY());
+                    // ——否则滑动超过拖窗阈值就会抢走手势并给子视图补发 CANCEL，ACTION_MOVE 丢失。
+                    // 判定点用布局推导的屏幕点（与卡的 getLocationOnScreen 同基准），不用 raw
+                    int[] winLoc = new int[2];
+                    getLocationOnScreen(winLoc);
+                    touchOnExclusiveChild = DraggablePopupHelper.isTouchOnGestureExclusiveView(
+                            ev.getX() + winLoc[0], ev.getY() + winLoc[1]);
                     if (touchOnExclusiveChild) {
                         childConsumedDown = false;
                         return super.dispatchTouchEvent(ev);

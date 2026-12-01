@@ -75,17 +75,34 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         if (view != null) GESTURE_EXCLUSIVE_VIEWS.add(view);
     }
 
-    /** 屏幕坐标是否落在已登记的手势独占视图上（拖窗抢占判据，仅 ACTION_DOWN 当拍调用） */
-    public static boolean isTouchOnGestureExclusiveView(float rawX, float rawY) {
+    /**
+     * 屏幕点是否落在已登记的手势独占视图上（拖窗抢占判据，仅 ACTION_DOWN 当拍调用）。
+     * <p>
+     * 基准统一为 {@link View#getLocationOnScreen(int[])} + 由布局坐标推导的源点：旧写法直接拿
+     * {@code event.getRawX()} 与 {@code getLocationOnScreen()} 比较，raw 属输入系统基准，
+     * 弹窗窗口被移动/收缩/重建后两者会错开一个固定量，按住卡片时会被误判成按住邻卡/空白，
+     * 拖窗抢占判定随之错位（用户反馈的点击偏移）。命中框另按 scaleX/scaleY 折算，
+     * 与绘制面一致。
+     */
+    public static boolean isTouchOnGestureExclusiveView(float screenX, float screenY) {
         int[] loc = new int[2];
         for (View view : GESTURE_EXCLUSIVE_VIEWS) {
-            if (view == null || !view.isShown()
-                    || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            if (view == null || !view.isShown()) {
+                continue;
+            }
+            int w = view.getWidth();
+            int h = view.getHeight();
+            if (w <= 0 || h <= 0) {
+                continue;
+            }
+            float sx = view.getScaleX();
+            float sy = view.getScaleY();
+            if (sx <= 0f || sy <= 0f) {
                 continue;
             }
             view.getLocationOnScreen(loc);
-            if (rawX >= loc[0] && rawX < loc[0] + view.getWidth()
-                    && rawY >= loc[1] && rawY < loc[1] + view.getHeight()) {
+            if (screenX >= loc[0] && screenX < loc[0] + w * sx
+                    && screenY >= loc[1] && screenY < loc[1] + h * sy) {
                 return true;
             }
         }

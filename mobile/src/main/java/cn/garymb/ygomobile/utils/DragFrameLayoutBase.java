@@ -371,20 +371,21 @@ abstract class DragFrameLayoutBase extends FrameLayout {
                 }
             }
             // 水平：在区域内居中（旋转重建后按新坐标重解）；无宽度快照时取区域宽；
-            // 区域不可用才退回内容原左缘快照；两种情形都限幅到屏宽，杜绝转屏后横条整条偏出屏外
+            // 区域不可用才退回内容原左缘快照；两种情形都限幅到屏宽，杜绕转屏后横条整条偏出屏外。
+            // 区域与本身的屏幕位置一律用同一个 API（getLocationOnScreen）求解：旧写法把
+            // decor.getLocationOnScreen() 与 region.getLocationInWindow() 相加，而两者都已含
+            // 整窗平移（ViewRootImpl.mCurScrollY，输入法抬升时由框架下发），该平移被重复计入
+            // 一次，横条连同“本层吞掉哪些点”的命中区整体偏一个固定量（用户反馈的点击偏移）
             int barW = collapseBarWidth;
             int left;
             View region = resolveCollapseRegion();
             if (region != null) {
                 if (barW <= 0 || barW > region.getWidth()) barW = region.getWidth();
                 int[] regLoc = new int[2];
-                region.getLocationInWindow(regLoc);
-                View decor = resolveActivityDecorView(getContext());
-                int[] decorLoc = new int[2];
-                if (decor != null) decor.getLocationOnScreen(decorLoc);
+                region.getLocationOnScreen(regLoc);
                 int[] myLoc = new int[2];
                 getLocationOnScreen(myLoc);
-                left = decorLoc[0] + regLoc[0] + (region.getWidth() - barW) / 2 - myLoc[0];
+                left = regLoc[0] + (region.getWidth() - barW) / 2 - myLoc[0];
             } else {
                 left = Math.max(0, collapseBarLeft);
             }
