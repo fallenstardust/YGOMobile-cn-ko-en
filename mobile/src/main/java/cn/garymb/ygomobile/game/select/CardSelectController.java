@@ -89,7 +89,8 @@ class CardSelectController {
     }
 
     /**
-     * @param forceFieldMode 回合结束强制弃牌（HINT_SELECTMSG 501，ocgcore processor.cpp L1257-1288）：
+     * @param forceFieldMode 回合结束强制弃牌（HINT_SELECTMSG 501 且候选全在手牌，见
+     *                       {@link #isTurnEndDiscard}，ocgcore processor.cpp L1267-1279）：
      *                       豁免手牌拥挤回退，候选全在手牌也走场上蚂蚁线直选
      */
     private boolean tryFieldCardSelect(List<CardSelectDialog.CardItem> items,
@@ -115,7 +116,7 @@ class CardSelectController {
      * 对齐 duelclient.cpp L1945-1961 / L2009-2051 的 panelmode 判定）：任一候选为超量素材、
      * 场地外（卡组/墓地/除外/额外，即 (loc&0xf1)!=0 等价判定 loc&0xe==0）、场上解析不到，
      * 或手牌拥挤（该方手牌≥10 张且手牌内候选超过 1 张）→ false 回退弹窗；
-     * forceFieldMode=true（回合结束弃牌 501）时拥挤回退豁免，强制场选
+     * forceFieldMode=true（回合结束弃牌 501 且候选全在手牌）时拥挤回退豁免，强制场选
      */
     private boolean fieldCandidatesSelectable(String tag, GameEngine eng, GameField f,
                                               List<CardSelectDialog.CardItem> items) {
@@ -280,23 +281,24 @@ class CardSelectController {
             return;
         }
         // 回合结束弃牌判据：MSG_HINT(HINT_SELECTMSG, tp, 501) 紧随 MSG_SELECT_CARD
-        //（ocgcore processor.cpp L1257-1288：hd>6 → hint 501 → SELECT_CARD min=max=hd-6）。
-        // 此时无论手牌多拥挤都不弹 CardSelectDialog：血条下已显示 getSystemString(501) 提示
-        //（onSelectCard → selectRangeHint → postDuelHint），候选手牌画蚂蚁线直选，达数自动丢弃。
+        //（ocgcore processor.cpp L1267-1279：hd>limit 时置 hint 501 且候选＝该方全部手牌，
+        // min=max=hd-limit）。此时无论手牌多拥挤都不弹 CardSelectDialog：血条下已显示
+        // getSystemString(501) 提示，候选手牌画蚂蚁线直选，达数自动丢弃。
+        // 形状判据见 isTurnEndDiscard：HINTMSG_DISCARD 常量同样是 501。
         GameField selField = (util.engine() != null) ? util.engine().getField() : null;
-        final boolean discardByRule = selField != null && selField.selectHint == 501;
+        final boolean discardByRule = isTurnEndDiscard(selField, items);
         if (tryFieldCardSelect(items, min, max, cancelable != 0, discardByRule)) {
             // 场选模式不经过 selectTitleText，此处消费并清零 selectHint
             if (selField != null) selField.selectHint = 0;
             return;
         }
         if (discardByRule) {
-            // 501 硬要求不走弹窗：异常候选仅告警，等待服务端重试/重新下发；
-            // 本会话不再进入 selectTitleText，此处消费并清零 selectHint
+            // 回合结束弃牌且候选算不出场选（手卡未回填等异常）：仍把弹窗补上，绝不静默吞掉询问
+            //（无界面 = 通讯永久挂起，表现为点了没反应）；本会话不再进入 selectTitleText 前
+            // 已消费并清零 selectHint。
             if (selField != null) selField.selectHint = 0;
-            fsLog("discard(501) field-select unavailable, suppress dialog: count=" + items.size()
-                    + " min=" + min + " max=" + max);
-            return;
+            fsLog("turn-end discard(501) field-select unavailable, fallback to dialog: count="
+                    + items.size() + " min=" + min + " max=" + max);
         }
         markFieldCardsForDialog(items);
         final List<CardSelectDialog.CardItem> cardInfos = items;
@@ -334,6 +336,26 @@ class CardSelectController {
                 .show();
         // 关闭统一由 cardDetailPanel 的 cancel/finish 按钮承担（对齐 gframe ShowCancelOrFinishButton）
         util.panel().updateCancelOrFinishButton(min == 0, cancelable != 0, false);
+    }
+
+    /**
+     * 是否为「回合结束弃牌」而不是普通的丢弃类选卡（决斗末尾超手牌上限）。
+     * <p>C++ 客户端把这两者视为同一形状：ocgcore 只在回合结束超上限时置 hint 501 且候选
+     * 就是该方全部手牌（processor.cpp L1267-1279），而 {@code HINTMSG_DISCARD} 的常量值
+     * 同样是 501（script/constant.lua L776）——大量「丢弃手牌」类脚本（cost、效果）在
+     * {@code Duel.SelectMatchingCard} 前都会置 501。旧写法只看 selectHint==501 就把整个
+     * 选卡界面当成「回合结束弃牌」吞掉（不弹窗、靠手牌蚂蚁线直选）；一旦候选里混入卡组/
+     * 墓地等区域（场选不可行）就一个界面都不出，通讯挂起，玩家要再点一次卡才继续——
+     * 典型触发：魔女的聖夜行（32353566）的②适用时，ウィッチクラフト 怪兽的弃卡 cost
+     * 候选会带上卡组里的魔法/陷阱卡。故追加「候选全在手牌」这一形状判据。
+     */
+    private static boolean isTurnEndDiscard(GameField field, List<CardSelectDialog.CardItem> items) {
+        if (field == null || field.selectHint != 501) return false;
+        if (items == null || items.isEmpty()) return false;
+        for (CardSelectDialog.CardItem it : items) {
+            if ((it.location & 0x7f) != 0x02) return false;   // 0x02 = LOCATION_HAND
+        }
+        return true;
     }
 
     public void showTributeSelectDialog(ByteBuffer data) {
