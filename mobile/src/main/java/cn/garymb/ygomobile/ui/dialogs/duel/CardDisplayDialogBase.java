@@ -807,6 +807,9 @@ abstract class CardDisplayDialogBase {
                     : 0;
         }
         CardListSort.insertionSort(order, 0, n, ctrl, loc, seq, sub, rank);
+        // 不可查墓期间含墓地卡的列表整表打乱（client_field.cpp ShowSelectCard L450-461：
+        // C++ 查看/发动/确认卡片面板都经 ShowSelectCard 上屏，故本窗同样适用）
+        CardListSort.shuffleIfGraveHidden(field, CardListSort.containsGrave(loc, order), order);
         List<CardItem> sorted = new ArrayList<>(n);
         for (int i : order) sorted.add(out.get(i));
         return sorted;

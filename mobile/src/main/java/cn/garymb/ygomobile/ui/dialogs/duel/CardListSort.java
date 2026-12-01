@@ -1,6 +1,7 @@
 package cn.garymb.ygomobile.ui.dialogs.duel;
 
 import java.util.List;
+import java.util.Random;
 
 import cn.garymb.ygomobile.game.gamefield.ClientCard;
 import cn.garymb.ygomobile.game.gamefield.GameField;
@@ -33,6 +34,20 @@ abstract class CardListSort {
     static boolean isChainAwareLocation(int location) {
         int loc = sortLocation(location);
         return (loc & (LOC_GRAVE | LOC_REMOVED | LOC_EXTRA)) != 0;
+    }
+
+    /** 该位置是否墓地：不可查墓打乱的触发判据（C++ 比的是 location == LOCATION_GRAVE） */
+    static boolean isGraveLocation(int location) {
+        return sortLocation(location) == LOC_GRAVE;
+    }
+
+    /** 按 order 指向的位置键判列表里是否有墓地卡（order 与 loc 同一索引空间） */
+    static boolean containsGrave(int[] loc, int[] order) {
+        if (loc == null || order == null) return false;
+        for (int value : order) {
+            if (value >= 0 && value < loc.length && isGraveLocation(loc[value])) return true;
+        }
+        return false;
     }
 
     /**
@@ -101,6 +116,27 @@ abstract class CardListSort {
                 j--;
             }
             order[j + 1] = cur;
+        }
+    }
+
+    /** 等价 C++ 的 {@code thread_local std::mt19937 rnd}：两窗共用一个随机源即可 */
+    private static final Random RNG = new Random();
+
+    /**
+     * 不可查墓时的整表打乱：完本移植 client_field.cpp {@code ShowSelectCard} L450-461——
+     * 本端处于 {@code cant_check_grave}（谜题 CARD_QUESTION 期间不可确认墓地）且列表里存在墓地卡时，
+     * 把<b>整张</b>列表随机洗乱（不是只洗墓地卡，也不再看 client_card_sort 的结果），
+     * 避免玩家从列表顺序反推墓地次序。C++ 的 wCardSelect（选卡/查看/发动/确认卡片）皆走本函数，
+     * 故两扇窗同一时机、同一条件应用。
+     */
+    static void shuffleIfGraveHidden(GameField field, boolean hasGraveCard, int[] order) {
+        if (field == null || !field.cantCheckGrave || !hasGraveCard) return;
+        if (order == null || order.length < 2) return;
+        for (int i = order.length - 1; i > 0; i--) {
+            int j = RNG.nextInt(i + 1);
+            int tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
         }
     }
 }

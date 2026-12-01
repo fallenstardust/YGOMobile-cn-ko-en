@@ -189,7 +189,7 @@ abstract class CardSelectDialogBase {
      * 显示序 → 协议序索引的排布表（长度 = 显示总数），在 {@link #show(View)} 时按初始
      * 选择状态构建一次，本次会话内固定不变（避免点选时卡片跳动）。
      * 规则：基础序完本移植 gframe client_card_sort（见 {@link CardListSort}），排布组成同
-     * CheckSelectSum——未选候选在前、必选卡居后、已选可选卡末尾；
+     * CheckSelectSum——未选候选在前、必选卡居后、已选可选卡末尾；不可查墓期间含墓地卡整表打乱；
      * 解放选择与排序卡序不排序
      */
     protected int[] displayOrder = new int[0];
@@ -359,6 +359,7 @@ abstract class CardSelectDialogBase {
      * ③已选中的可选卡（MSG_SELECT_UNSELECT_CARD 的第二段预选项也算）排在最末。
      * C++ 的候选集合来自 std::set（指针序不可复现），这里保持 client_card_sort 确定序；
      * 排布表本次会话内固定，不随点选重排（避免卡片跳动）。
+     * 最后是不可查墓期间的整表打乱（{@link CardListSort#shuffleIfGraveHidden}，同 ShowSelectCard）。
      */
     protected void buildDisplayOrder() {
         int count = getDisplayCount();
@@ -376,7 +377,16 @@ abstract class CardSelectDialogBase {
         for (int value : base) {
             if (value >= m && isMovedToLast(value, m)) ordered[w++] = value;
         }
+        GameEngine eng = engine();
+        CardListSort.shuffleIfGraveHidden(eng != null ? eng.getField() : null, hasGraveCard(), ordered);
         displayOrder = ordered;
+    }
+
+    /** 可选/必选两段里是否存在墓地卡（C++ 在 ShowSelectCard 里遍历 selectable_cards 同一判据） */
+    protected boolean hasGraveCard() {
+        for (CardItem item : cards) if (CardListSort.isGraveLocation(item.location)) return true;
+        for (CardItem item : mustCards) if (CardListSort.isGraveLocation(item.location)) return true;
+        return false;
     }
 
     /** 该协议序是否为「需排到候选之后」的已选可选卡（必选卡有自己的中段） */
