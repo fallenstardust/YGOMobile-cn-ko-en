@@ -301,6 +301,8 @@
     <string name="superpre_inc_network_failed">네트워크 연결 실패. 받은 %1$s는 보관되며, 네트워크가 복구되면 다운로드를 다시 누르세요</string>
     <string name="superpre_inc_network_failed_nothing_kept">네트워크 연결 실패. 네트워크가 복구되면 다운로드를 다시 누르세요</string>
     <string name="superpre_inc_try_later">프리릴리즈 새 버전을 배포하는 중입니다. 몇 분 후에 다시 시도하세요</string>
+    <string name="superpre_inc_no_space">저장 공간이 부족합니다. 받은 %1$s는 보관되며, 공간을 확보한 뒤 다운로드를 다시 누르세요</string>
+    <string name="superpre_inc_no_space_nothing_kept">저장 공간이 부족합니다. 공간을 확보한 뒤 다운로드를 다시 누르세요</string>
     <string name="superpre_inc_long_press_tip">다운로드 버튼을 길게 누르면 전체 다운로드를 선택할 수 있습니다.</string>
     <string name="superpre_inc_choose_title">다운로드 방식 선택</string>
     <string name="superpre_inc_choose_message">증분 업데이트: 바뀐 파일을 받습니다.\n전체 다운로드: 프리릴리즈 패키지 전체를 다시 받습니다. 기존 방식입니다.</string>

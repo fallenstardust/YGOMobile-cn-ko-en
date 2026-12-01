@@ -304,6 +304,8 @@
     <string name="superpre_inc_network_failed">網路連線失敗，已下載的 %1$s 會保留，網路恢復後點下載繼續</string>
     <string name="superpre_inc_network_failed_nothing_kept">網路連線失敗，網路恢復後點下載重試</string>
     <string name="superpre_inc_try_later">先行卡正在發布新版本，請幾分鐘後再試</string>
+    <string name="superpre_inc_no_space">儲存空間不足，已下載的 %1$s 會保留，清理出空間後點下載繼續</string>
+    <string name="superpre_inc_no_space_nothing_kept">儲存空間不足，清理出空間後點下載重試</string>
     <string name="superpre_inc_long_press_tip">長按下載按鈕可以選擇完整下載。</string>
     <string name="superpre_inc_choose_title">選擇下載方式</string>
     <string name="superpre_inc_choose_message">增量更新：下載有變化的檔案。\n完整下載：重新下載整個先行卡包，即原來的方式。</string>

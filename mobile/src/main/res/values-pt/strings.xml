@@ -286,6 +286,8 @@
     <string name="superpre_inc_network_failed">Falha de rede. Os %1$s já baixados foram mantidos; toque em Baixar novamente quando a conexão voltar</string>
     <string name="superpre_inc_network_failed_nothing_kept">Falha de rede. Toque em Baixar novamente quando a conexão voltar</string>
     <string name="superpre_inc_try_later">Uma nova versão das cartas pré-lançamento está sendo publicada. Tente novamente em alguns minutos</string>
+    <string name="superpre_inc_no_space">Espaço de armazenamento insuficiente. Os %1$s já baixados foram mantidos; libere espaço e toque em Baixar novamente</string>
+    <string name="superpre_inc_no_space_nothing_kept">Espaço de armazenamento insuficiente. Libere espaço e toque em Baixar novamente</string>
     <string name="superpre_inc_long_press_tip">Mantenha pressionado o botão de download para escolher o download completo.</string>
     <string name="superpre_inc_choose_title">Escolha como baixar</string>
     <string name="superpre_inc_choose_message">Incremental: baixa os arquivos que mudaram.\nCompleto: baixa o pacote inteiro de novo, como antes.</string>

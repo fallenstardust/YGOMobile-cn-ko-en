@@ -276,6 +276,17 @@ public class ExCardListFragment extends Fragment {
             }
 
             @Override
+            public void onNoSpace(long keptBytes) {
+                downloadState = DownloadState.NO_DOWNLOAD;
+                onUi(() -> {
+                    textDownload.setText(R.string.Download);
+                    showEndDialog(keptBytes > 0
+                            ? getString(R.string.superpre_inc_no_space, Formatter.formatShortFileSize(context, keptBytes))
+                            : getString(R.string.superpre_inc_no_space_nothing_kept));
+                });
+            }
+
+            @Override
             public void onTryLater(String reason) {
                 downloadState = DownloadState.NO_DOWNLOAD;
                 onUi(() -> {

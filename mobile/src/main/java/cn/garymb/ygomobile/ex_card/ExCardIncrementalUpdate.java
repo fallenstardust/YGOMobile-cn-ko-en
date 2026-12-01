@@ -10,11 +10,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.io.StringReader;
-import java.net.InetSocketAddress;
-import java.net.Proxy;
-import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -33,13 +29,12 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import cn.garymb.ygomobile.Constants;
-import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.MD5Util;
+import cn.garymb.ygomobile.utils.ResumableDownload;
 import cn.garymb.ygomobile.utils.TxEndpoint;
 import cn.garymb.ygomobile.utils.UnzipUtils;
-import okhttp3.Call;
 import okhttp3.EventListener;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
@@ -52,15 +47,21 @@ import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserException;
 import org.xmlpull.v1.XmlPullParserFactory;
 
+import static cn.garymb.ygomobile.utils.ResumableDownload.ATTEMPTS;
+import static cn.garymb.ygomobile.utils.ResumableDownload.USER_AGENT;
+import static cn.garymb.ygomobile.utils.ResumableDownload.elapsed;
+
 /**
  * 先行卡包增量更新，做法同 MyCard 客户端：取新版本的校验清单，与本地旧包逐条目比对 sha256，
  * 向发布接口请求覆盖有变化文件的 .tar.zst（服务端发布时预先打好），下载后与旧包合成新包。
  *
- * <p>失败分三类，处理不同：
+ * <p>失败分四类，处理不同：
  * <ul>
  *     <li>网络问题（换哪台服务器都一样）：在这里重试，用尽回报 {@link Listener#onNetworkFailure}，
  *     已下载的部分留在缓存里下次续传，不改下完整包，手机网络不稳时不多耗流量；</li>
  *     <li>正在发版（清单与 version.txt 暂时不是同一版）：回报 {@link Listener#onTryLater}，什么都不下；</li>
+ *     <li>存储空间不足（下载或合成时写满了）：不重试、不改下完整包（更占空间），回报 {@link Listener#onNoSpace}，
+ *     已下载的部分留着，清出空间后再点下载接着用；</li>
  *     <li>服务器或数据问题（发布接口出错、内容对不上）：回报 {@link Listener#onFallback}，由调用方
  *     问用户要不要改从 CDN 下完整包。</li>
  * </ul>
@@ -77,13 +78,8 @@ public final class ExCardIncrementalUpdate {
     private static final String ROOT = "expansions/";
 
     private static final Pattern VERSION = Pattern.compile("ygopro-super-pre-([0-9A-Za-z._-]+)\\.ypk\\s*$");
-    /** 包的 sha256 也用作本地文件名，只收 64 位小写十六进制 */
-    private static final Pattern SHA256_HEX = Pattern.compile("[0-9a-f]{64}");
     private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
     private static final int BUFFER_SIZE = 64 * 1024;
-    /** 连续这么多次失败且没有进展就放弃，退避 1、2、4、8 秒 */
-    private static final int ATTEMPTS = 5;
-    private static final int READ_TIMEOUT_S = 30;
     /** 挑包请求平时不到 1 秒就回；读超时放宽作兜底，响应只有几 KB，多等不费流量 */
     private static final int UPDATE_READ_TIMEOUT_S = 90;
 
@@ -120,6 +116,9 @@ public final class ExCardIncrementalUpdate {
         /** 网络问题，重试用尽；已下载的 {@code keptBytes} 字节留在缓存里，下次接着用 */
         void onNetworkFailure(Exception e, long keptBytes);
 
+        /** 存储空间不足（写文件时空间满了）；已下载的 {@code keptBytes} 字节留在缓存里，清出空间后下次接着用 */
+        void onNoSpace(long keptBytes);
+
         /**
          * 正在发版：发布清单与本次检查到的 version.txt 不是同一版（CDN 上两个文件各自缓存 10 分钟，刚发版时会
          * 一新一旧）。什么都没下，几分钟后再试即可；不改下完整包，免得白耗流量或把旧内容记成新版本
@@ -148,9 +147,9 @@ public final class ExCardIncrementalUpdate {
         }
     }
 
-    /** 服务端返回的错误码（可重试的那几种）；重试用尽仍是它就不是网络问题 */
-    private static final class HttpException extends IOException {
-        HttpException(String message) {
+    /** 写文件时空间满了：重试没用，改下完整包更占空间，提示用户清理 */
+    private static final class NoSpaceException extends Exception {
+        NoSpaceException(String message) {
             super(message);
         }
     }
@@ -177,29 +176,10 @@ public final class ExCardIncrementalUpdate {
     private final String dataVersion;
     private final Listener listener;
 
-    /** 当前请求走到了哪一步，失败时写进日志，分清是连不上还是连上了等不到回应；请求都在本线程顺序执行 */
-    private volatile String phase = "";
-    private final EventListener phaseListener = new EventListener() {
-        private void at(Call call, String step) {
-            phase = step + " " + call.request().url().host();
-        }
-
-        @Override public void callStart(Call call) { at(call, "解析域名"); }
-        @Override public void connectStart(Call call, InetSocketAddress address, Proxy proxy) { at(call, "连接"); }
-        @Override public void secureConnectStart(Call call) { at(call, "TLS 握手"); }
-        @Override public void requestHeadersStart(Call call) { at(call, "发送请求"); }
-        @Override public void responseHeadersStart(Call call) { at(call, "等待回应"); }
-        @Override public void responseBodyStart(Call call) { at(call, "读取响应"); }
-    };
-    /**
-     * 断线靠读超时发现，不开 HTTP/2 PING：慢网上数据塞满链路，PING 的回应排在数据后面赶不回来，OkHttp 会
-     * 自己掐断好好的连接（实测 10 KB/s 的蜂窝网络下校验清单连续 5 次被掐断，还被当成服务器问题改下了完整包）。
-     */
-    private final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(READ_TIMEOUT_S, TimeUnit.SECONDS)
-            .eventListener(phaseListener)
-            .build();
+    /** 当前请求走到了哪一步，失败时写进日志；请求都在本线程顺序执行 */
+    private final ResumableDownload.Phase phase = new ResumableDownload.Phase();
+    /** 不开 HTTP/2 PING 的原因见 {@link ResumableDownload#newClient}（慢网上曾因此被当成服务器问题改下了完整包） */
+    private final OkHttpClient client = ResumableDownload.newClient(phase).build();
     private final OkHttpClient updateClient = client.newBuilder().readTimeout(UPDATE_READ_TIMEOUT_S, TimeUnit.SECONDS).build();
     /** 区分网络与服务器问题的探测请求：短超时，不改 {@link #phase} */
     private final OkHttpClient probeClient = client.newBuilder()
@@ -207,7 +187,6 @@ public final class ExCardIncrementalUpdate {
             .readTimeout(10, TimeUnit.SECONDS)
             .eventListener(EventListener.NONE)
             .build();
-    private final String userAgent = "YGOMobile/" + BuildConfig.VERSION_NAME;
 
     private ExCardIncrementalUpdate(File installed, File output, File cacheDir, String dataVersion, Listener listener) {
         this.installed = installed;
@@ -319,6 +298,8 @@ public final class ExCardIncrementalUpdate {
             long kept = FileUtils.getDirSize(workRoot);
             LogUtil.e(TAG, e.getMessage() + "；已下载的 " + kept + " 字节留在 " + workRoot + "，下次接着用");
             listener.onNetworkFailure(e, kept);
+        } catch (NoSpaceException e) {
+            noSpace(e.getMessage());
         } catch (TryLaterException e) {
             LogUtil.w(TAG, "正在发版，什么都没下，几分钟后再试：" + e.getMessage());
             listener.onTryLater(e.getMessage());
@@ -327,11 +308,24 @@ public final class ExCardIncrementalUpdate {
             cleanUpForFallback();
             listener.onFallback(e.getMessage());
         } catch (Exception | LinkageError e) {
+            if (ResumableDownload.isDiskFull(e)) {
+                //合成新包时写满了
+                noSpace("写文件时" + describe(e));
+                return;
+            }
             //LinkageError：zstd 原生库加载失败（UnsatisfiedLinkError）时完整下载仍可用；其他 Error 照常抛出
             LogUtil.e(TAG, "增量更新意外出错，问用户要不要改下完整包", e);
             cleanUpForFallback();
             listener.onFallback(describe(e));
         }
+    }
+
+    /** 空间不足：合成了一半的新包删掉，已下载的包留着（清出空间后接着用），不改下完整包（更占空间） */
+    private void noSpace(String reason) {
+        output.delete();
+        long kept = FileUtils.getDirSize(workRoot);
+        LogUtil.e(TAG, "存储空间不足：" + reason + "；已下载的 " + kept + " 字节留在 " + workRoot + "，清出空间后接着用");
+        listener.onNoSpace(kept);
     }
 
     private void cleanUpForFallback() {
@@ -352,7 +346,7 @@ public final class ExCardIncrementalUpdate {
         }
         long total = 0;
         for (Archive a : archives) {
-            boolean hasSize = a.size >= 0, hasHash = a.sha256 != null && SHA256_HEX.matcher(a.sha256).matches(), hasUrl = a.url != null;
+            boolean hasSize = a.size >= 0, hasHash = MD5Util.isSHA256Hex(a.sha256)/*也用作本地文件名*/, hasUrl = a.url != null;
             if (a.name == null || !hasSize || !hasHash || !hasUrl) {
                 throw new FallbackException(what + "：metalink 条目 " + (a.name == null ? "（没有 name）" : abbreviate(a.name)) + " 缺少"
                         + (hasSize ? "" : " <size>") + (hasHash ? "" : " sha-256 <hash>") + (hasUrl ? "" : " <url>"));
@@ -424,44 +418,30 @@ public final class ExCardIncrementalUpdate {
                 + "..，metalink 里是 " + a.sha256.substring(0, 12) + "..");
     }
 
+    /**
+     * 断点续传见 {@link ResumableDownload#fetch}：416 时丢掉残片从头下这个小包（不必改下完整包）；
+     * 4xx、内容比 metalink 说的还长、回的整个文件长度不对，都是服务端数据问题，提议改下完整包。
+     */
     private void fetch(Archive a, File file, long done, long total) throws IOException, FallbackException {
-        long have = file.length() <= a.size ? file.length() : 0;
-        if (have == a.size) {
-            return;
+        long had = file.length() <= a.size ? file.length() : 0;
+        if (had > 0 && had < a.size) {
+            LogUtil.i(TAG, a.label() + "：从第 " + had + " 字节续传");
         }
-        Request.Builder request = new Request.Builder().url(a.url).header("User-Agent", userAgent);
-        if (have > 0) {
-            request.header("Range", "bytes=" + have + "-");
-        }
-        try (Response response = client.newCall(request.build()).execute()) {
-            if (response.code() == 416 && have > 0) {
-                //服务器上的文件比本地残片还短：残片不可信，删掉后重试时从头下这个小包，不必改下完整包
-                file.delete();
-                throw new IOException("续传 " + have + " 字节处返回 HTTP 416，丢掉残片从头下");
-            }
-            checkStatus(a.label(), response);
-            if (have > 0) {
-                LogUtil.i(TAG, a.label() + "：从第 " + have + " 字节续传，HTTP " + response.code()
-                        + (response.code() == 206 ? "" : "（不支持续传，从头下）"));
-            }
-            if (response.code() != 206) {
-                have = 0;
-            }
-            try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
-                raf.setLength(have);
-                raf.seek(have);
-                InputStream in = response.body().byteStream();
-                byte[] buf = new byte[BUFFER_SIZE];
-                int n;
-                while ((n = in.read(buf)) != -1 && have + n <= a.size) {
-                    raf.write(buf, 0, n);
-                    have += n;
+        try {
+            ResumableDownload.fetch(client, a.url, file, a.size, null, new ResumableDownload.Sink() {
+                @Override
+                public void onProgress(long have) {
                     listener.onProgress((int) Math.min(99, (done + have) * 100 / total));
                 }
-            }
-            if (have != a.size) {
-                throw new IOException("连接在第 " + have + " 字节断开，共 " + a.size + " 字节");
-            }
+
+                @Override
+                public void onRestart(long had) {
+                    LogUtil.i(TAG, a.label() + "：服务器不支持续传（HTTP 200），从头下");
+                }
+            });
+        } catch (ResumableDownload.DeadEndException | ResumableDownload.FileChangedException e) {
+            //与 metalink 说的对不上：服务端数据问题，重试只会一遍遍下错的
+            throw new FallbackException(a.label() + "：" + e.getMessage());
         }
     }
 
@@ -470,7 +450,7 @@ public final class ExCardIncrementalUpdate {
     }
 
     private String call(String what, Request.Builder builder) throws Exception {
-        Request request = builder.header("User-Agent", userAgent).build();
+        Request request = builder.header("User-Agent", USER_AGENT).build();
         OkHttpClient c = "POST".equals(request.method()) ? updateClient : client;
         return retry(what, request.url().host(), null, () -> {
             try (Response response = c.newCall(request).execute()) {
@@ -480,20 +460,17 @@ public final class ExCardIncrementalUpdate {
         });
     }
 
-    /** 4xx 说明这条路不通，不再重试；5xx、408、429 可以重试 */
+    /** 4xx 说明这条路不通，不再重试（提议改下完整包）；5xx、408、429 可以重试 */
     private static void checkStatus(String what, Response response) throws IOException, FallbackException {
-        int code = response.code();
-        String status = response.request().method() + " " + response.request().url().host() + " 返回 HTTP " + code;
-        if (code >= 400 && code < 500 && code != 408 && code != 429) {
-            throw new FallbackException(what + "：" + status);
-        }
-        if (!response.isSuccessful() || response.body() == null) {
-            throw new HttpException(status);
+        try {
+            ResumableDownload.checkStatus(response);
+        } catch (ResumableDownload.DeadEndException e) {
+            throw new FallbackException(what + "：" + e.getMessage());
         }
     }
 
     /**
-     * 失败重试，连续 {@link #ATTEMPTS} 次都没有进展才放弃；{@code progress}（已下字节数）有增长就
+     * 失败重试，连续 {@link ResumableDownload#ATTEMPTS} 次都没有进展才放弃；{@code progress}（已下字节数）有增长就
      * 重新计数，断线频繁但每次都能多下一点时会一直续传下去。
      *
      * <p>每次失败都判断是网络还是服务器的问题（{@link #serverSide}），写进日志；放弃时，最后这一串
@@ -501,17 +478,21 @@ public final class ExCardIncrementalUpdate {
      * 网络失败停下，保留已下载的部分，不为网络问题多耗流量。
      */
     private <T> T retry(String what, String host, LongSupplier progress, Attempt<T> attempt)
-            throws NetworkException, FallbackException, InterruptedException {
+            throws NetworkException, FallbackException, NoSpaceException, InterruptedException {
         String last = null;
         IOException lastError = null;
         boolean allServerSide = true;
         long before = progress == null ? 0 : progress.getAsLong();
         for (int failures = 0; failures < ATTEMPTS; ) {
-            phase = "";
+            phase.reset();
             try {
                 return attempt.run();
             } catch (IOException e) {
-                String during = phase;
+                if (ResumableDownload.isDiskFull(e)) {
+                    //空间满了：重试没用，也不是网络或服务器的问题
+                    throw new NoSpaceException(what + "：" + describe(e));
+                }
+                String during = phase.get();
                 //超时只取消这个请求，连接还留在池里；不清掉的话 1 秒后的重试又会拿到这条可能已死的连接
                 //（CDN 走 HTTP/2，隧道场景实测因此多等了两次 30 秒）
                 client.connectionPool().evictAll();//updateClient、probeClient 与 client 共用这个连接池
@@ -526,13 +507,13 @@ public final class ExCardIncrementalUpdate {
                     allServerSide &= server;
                 }
                 last = (server ? "服务器问题：" : "网络问题：") + describe(e)
-                        + (e instanceof HttpException || during.isEmpty() ? "" : "（" + during + " 时）")
-                        + (server ? (e instanceof HttpException ? "" : "；" + verdict) : lastProbe.isEmpty() ? "" : "；" + lastProbe);
+                        + (e instanceof ResumableDownload.HttpException || during.isEmpty() ? "" : "（" + during + " 时）")
+                        + (server ? (e instanceof ResumableDownload.HttpException ? "" : "；" + verdict) : lastProbe.isEmpty() ? "" : "；" + lastProbe);
                 lastError = e;
                 String gained = now > before ? "，这次多下了 " + (now - before) + " 字节" : "";
                 before = now;
                 if (failures < ATTEMPTS) {
-                    long wait = 1000L << (failures - 1);
+                    long wait = ResumableDownload.backoffMillis(failures);
                     LogUtil.w(TAG, what + "：" + last + "（第 " + failures + "/" + ATTEMPTS + " 次" + gained
                             + "，" + wait / 1000 + " 秒后重试）");
                     listener.onRetry(server);
@@ -566,7 +547,7 @@ public final class ExCardIncrementalUpdate {
      * @return 服务器的问题时返回依据，网络问题返回 null
      */
     private String serverSide(IOException e, String failedHost) {
-        if (e instanceof HttpException) {
+        if (e instanceof ResumableDownload.HttpException) {
             return "服务器返回了错误码";
         }
         if (e instanceof UnknownHostException) {
@@ -577,7 +558,7 @@ public final class ExCardIncrementalUpdate {
         String url = failedHost.equals(HttpUrl.parse(Constants.URL_MYCARD_RELEASE_API).host())
                 ? TxEndpoint.resolve(Constants.URL_CN_DATAVER)
                 : Constants.URL_MYCARD_RELEASE_API + "apps.json";
-        Request probe = new Request.Builder().url(url).head().header("User-Agent", userAgent).build();
+        Request probe = new Request.Builder().url(url).head().header("User-Agent", USER_AGENT).build();
         try (Response response = probeClient.newCall(probe).execute()) {
             lastProbe = "网络是通的（" + probe.url().host() + " 回了 HTTP " + response.code() + "）";
             return lastProbe;
@@ -589,16 +570,7 @@ public final class ExCardIncrementalUpdate {
 
     /** 异常写成人话；哪一步失败由 {@link #phase} 补充 */
     private static String describe(Throwable e) {
-        if (e instanceof SocketTimeoutException) {
-            return "超时";
-        }
-        if (e instanceof UnknownHostException) {
-            return "域名解析失败";
-        }
-        if (e instanceof HttpException || e instanceof FallbackException) {
-            return e.getMessage();
-        }
-        return e.getClass().getSimpleName() + (e.getMessage() == null ? "" : "（" + e.getMessage() + "）");
+        return e instanceof FallbackException ? e.getMessage() : ResumableDownload.describe(e);
     }
 
     /**
@@ -637,6 +609,9 @@ public final class ExCardIncrementalUpdate {
                         }
                     });
                 } catch (IOException e) {
+                    if (ResumableDownload.isDiskFull(e)) {
+                        throw e;//写满了不是包的问题：按空间不足报（见 run）
+                    }
                     throw new FallbackException(label + "：" + describe(e));
                 }
                 if (!mismatches.isEmpty()) {
@@ -696,9 +671,5 @@ public final class ExCardIncrementalUpdate {
     private static String abbreviate(String s) {
         String oneLine = s.replace('\n', ' ').trim();
         return oneLine.length() > 80 ? oneLine.substring(0, 80) + ".." : oneLine;
-    }
-
-    private static String elapsed(long startTime) {
-        return "（" + (System.currentTimeMillis() - startTime) + " 毫秒）";
     }
 }

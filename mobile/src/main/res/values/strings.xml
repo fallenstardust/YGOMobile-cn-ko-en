@@ -302,6 +302,8 @@
     <string name="superpre_inc_network_failed">Network failure. The %1$s downloaded so far is kept; tap Download again when the network is back</string>
     <string name="superpre_inc_network_failed_nothing_kept">Network failure. Tap Download again when the network is back</string>
     <string name="superpre_inc_try_later">A new pre-release version is being published. Please try again in a few minutes</string>
+    <string name="superpre_inc_no_space">Not enough storage space. The %1$s downloaded so far is kept; free up space and tap Download again</string>
+    <string name="superpre_inc_no_space_nothing_kept">Not enough storage space. Free up space and tap Download again</string>
     <string name="superpre_inc_long_press_tip">Long-press the download button to choose a full download.</string>
     <string name="superpre_inc_choose_title">Choose how to download</string>
     <string name="superpre_inc_choose_message">Incremental: download the files that changed.\nFull download: the whole pre-release package again, the original way.</string>

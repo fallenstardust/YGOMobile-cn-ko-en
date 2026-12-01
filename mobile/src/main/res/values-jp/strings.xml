@@ -290,6 +290,8 @@
     <string name="superpre_inc_network_failed">ネットワーク接続に失敗しました。ダウンロード済みの%1$sは保持されます。回復後にもう一度ダウンロードを押してください</string>
     <string name="superpre_inc_network_failed_nothing_kept">ネットワーク接続に失敗しました。回復後にもう一度ダウンロードを押してください</string>
     <string name="superpre_inc_try_later">新しいバージョンを公開中です。数分後にもう一度お試しください</string>
+    <string name="superpre_inc_no_space">ストレージの空き容量が足りません。ダウンロード済みの%1$sは保持されます。空き容量を確保してからもう一度ダウンロードを押してください</string>
+    <string name="superpre_inc_no_space_nothing_kept">ストレージの空き容量が足りません。空き容量を確保してからもう一度ダウンロードを押してください</string>
     <string name="superpre_inc_long_press_tip">ダウンロードボタンを長押しすると、フルダウンロードを選べます。</string>
     <string name="superpre_inc_choose_title">ダウンロード方法を選択</string>
     <string name="superpre_inc_choose_message">差分更新：変更されたファイルをダウンロードします。\nフルダウンロード：パッケージ全体を再ダウンロードします（従来の方法）。</string>
