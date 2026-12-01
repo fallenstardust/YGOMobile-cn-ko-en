@@ -1,7 +1,9 @@
 package cn.garymb.ygomobile.utils;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.os.Build;
 import android.view.DisplayCutout;
 import android.view.RoundedCorner;
@@ -9,10 +11,15 @@ import android.view.View;
 import android.view.WindowInsets;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
-/** 屏幕边缘适配：竖屏贴底按钮行按屏幕底部实际显示范围左右内缩 */
+/** 屏幕边缘适配：竖屏贴底按钮行按屏幕底部实际显示范围左右内缩，整窗屏蔽左右边缘手势返回 */
 public class ScreenEdgeUtil {
 
+    /** 系统对单侧手势排除带宽度的上限（dp），超出则整组请求会被系统忽略 */
+    private static final float GESTURE_EXCLUSION_DP = 24f;
     /** 厂商只暴露「有圆角」标志而不给半径时（vivo）的缺省内缩量（dp） */
     private static final float FALLBACK_CORNER_DP = 24f;
     /** 每侧最多让出的屏宽比例，防止异常半径把整行挤没 */
@@ -21,6 +28,9 @@ public class ScreenEdgeUtil {
     private static final String[] CORNER_RADIUS_DIMENS = {
             "rounded_corner_radius_bottom", "rounded_corner_radius",
             "rounded_corner_radius_top", "screen_round_corner_radius"};
+
+    /** 边缘手势排除区的布局监听：旋转/窗口尺寸变化后按新的 DecorView 尺寸重算排除带 */
+    private static View.OnLayoutChangeListener sGestureLayoutListener;
 
     /**
      * 竖屏贴屏幕底缘的横向按钮行按底部实际显示范围设置左右内边距（幂等，可重复调用）：
@@ -116,6 +126,57 @@ public class ScreenEdgeUtil {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * 屏蔽左右边缘的系统手势返回（Android 10+）：给 DecorView 两侧设满系统允许宽度的排除带
+     * 并贯通整屏高度，整窗生效，贴边拖卡不再被边缘返回抢走触摸；旋转后重设，低版本无此 API。
+     */
+    public static void blockEdgeBackGesture(Activity activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || activity == null) return;
+        final View decor = activity.getWindow().getDecorView();
+        if (sGestureLayoutListener == null) {
+            sGestureLayoutListener = new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    applyEdgeExclusion(v);
+                }
+            };
+        }
+        // 同一 DecorView 反复进入（旋转重建/回前台）先摘再挂，避免监听叠加
+        decor.removeOnLayoutChangeListener(sGestureLayoutListener);
+        decor.addOnLayoutChangeListener(sGestureLayoutListener);
+        decor.post(new Runnable() {
+            @Override
+            public void run() {
+                applyEdgeExclusion(decor);
+            }
+        });
+    }
+
+    /** 恢复边缘手势返回（退出 Activity 时调用）：清空排除带并摘除布局监听 */
+    public static void restoreEdgeBackGesture(Activity activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || activity == null) return;
+        View decor = activity.getWindow().getDecorView();
+        if (sGestureLayoutListener != null) {
+            decor.removeOnLayoutChangeListener(sGestureLayoutListener);
+            sGestureLayoutListener = null;
+        }
+        decor.setSystemGestureExclusionRects(Collections.<Rect>emptyList());
+    }
+
+    /** 按 DecorView 当前尺寸重设左右两条贯通整屏高度的排除带（宽度不超过系统上限，且不超屏宽 1/4） */
+    private static void applyEdgeExclusion(View decor) {
+        int width = decor.getWidth();
+        int height = decor.getHeight();
+        if (width <= 0 || height <= 0) return;
+        int band = Math.min(dp2px(decor.getContext(), GESTURE_EXCLUSION_DP), width / 4);
+        if (band <= 0) return;
+        List<Rect> rects = new ArrayList<>(2);
+        rects.add(new Rect(0, 0, band, height));
+        rects.add(new Rect(width - band, 0, width, height));
+        decor.setSystemGestureExclusionRects(rects);
     }
 
     private static int dp2px(Context context, float dp) {

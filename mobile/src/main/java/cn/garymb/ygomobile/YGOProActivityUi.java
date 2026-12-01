@@ -67,6 +67,7 @@ import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import cn.garymb.ygomobile.utils.RightAlignedTiledDrawable;
+import cn.garymb.ygomobile.utils.ScreenEdgeUtil;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
 
@@ -121,6 +122,9 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         setContentView(R.layout.activity_ygo_game);
 
         initViews();
+        // 整个决斗界面期间屏蔽左右边缘的系统手势返回（退出时恢复）：竖屏卡组网格贴屏边，
+        // 拖动最左/最右列的卡会被边缘返回抢走触摸而拖不动
+        ScreenEdgeUtil.blockEdgeBackGesture(this);
         initEngine();
         loadData();
         startWindbotListener();
@@ -513,6 +517,8 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
     protected void onDestroy() {
         super.onDestroy();
         CrashHandler.getInstance().setScene("游戏-销毁中");
+        // 退出决斗界面：恢复系统边缘手势返回（进入时屏蔽，见 onCreate）
+        ScreenEdgeUtil.restoreEdgeBackGesture(this);
         try {
             unregisterReceiver(screenStateReceiver);
         } catch (Exception ignored) {
