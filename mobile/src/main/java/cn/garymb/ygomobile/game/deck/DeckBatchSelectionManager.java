@@ -1,7 +1,9 @@
 package cn.garymb.ygomobile.game.deck;
 
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -43,6 +45,9 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
     /** 勾选条目在卡区间固定按 主→额外→副、区内按下标升序排列，保证移动顺序可预期 */
     private static final DeckInfo.Type[] ZONE_ORDER =
             {DeckInfo.Type.Main, DeckInfo.Type.Extra, DeckInfo.Type.Side};
+
+    /** 长按门槛：与系统 ViewConfiguration 的长按超时同值，按住未动到达它即按长按结算 */
+    private static final long HOLD_LONG_PRESS_MS = ViewConfiguration.getLongPressTimeout();
 
     private final DeckEditorManager owner;
     /**
@@ -150,6 +155,56 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
      */
     View.OnTouchListener createBatchTouchListener(DeckInfo.Type type, int index, CardView cardView) {
         return new BatchTouchListener(type, index, cardView);
+    }
+
+    /**
+     * 给单卡拖拽监听套一层长按兜底：贴屏边卡片长按常常只出白色选中框、进不了多选模式，
+     * 因为落在屏幕左右边缘的 ACTION_DOWN 会被系统边缘手势压到判定结束才送达（中途还补一个
+     * CANCEL），View 自带的长按计时跑不完，抬手只结算成一次点击。兜底监听不动拖拽语义，
+     * 只在「按住位移未超 touchSlop、按住时长已达长按门槛」的抬手补走长按入口并吞掉那次点击。
+     */
+    View.OnTouchListener withHoldLongPress(View.OnTouchListener inner, DeckInfo.Type type, int index) {
+        return inner == null ? null : new HoldLongPressListener(inner, type, index);
+    }
+
+    private final class HoldLongPressListener implements View.OnTouchListener {
+        private final View.OnTouchListener inner;
+        private final DeckInfo.Type type;
+        private final int index;
+        private float downX, downY;
+        private long downEventTime, downArrival;
+
+        HoldLongPressListener(View.OnTouchListener inner, DeckInfo.Type type, int index) {
+            this.inner = inner;
+            this.type = type;
+            this.index = index;
+        }
+
+        @Override
+        public boolean onTouch(View v, MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = event.getX();
+                    downY = event.getY();
+                    downEventTime = event.getEventTime();
+                    downArrival = SystemClock.uptimeMillis();
+                    return inner.onTouch(v, event);
+                case MotionEvent.ACTION_UP: {
+                    boolean still = Math.abs(event.getX() - downX) <= owner.touchSlop
+                            && Math.abs(event.getY() - downY) <= owner.touchSlop;
+                    // 事件时间戳与实际送达时刻取大：被系统压住再补发的一段只体现在送达时刻上
+                    long held = Math.max(event.getEventTime() - downEventTime,
+                            SystemClock.uptimeMillis() - downArrival);
+                    boolean dragging = owner.dragHelper != null && owner.dragHelper.isDragging();
+                    // 内层先走：真正拖起卡（含拖拽中抬手落位）时不改写本次手势的语义
+                    boolean handled = inner.onTouch(v, event);
+                    if (handled || dragging || !still || held < HOLD_LONG_PRESS_MS) return handled;
+                    return onLongPress(type, index);
+                }
+                default:
+                    return inner.onTouch(v, event);
+            }
+        }
     }
 
     private final class BatchTouchListener implements View.OnTouchListener {
@@ -272,8 +327,9 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
                 if (batchMode) {
                     cardView.setOnTouchListener(createBatchTouchListener(zone, i, cardView));
                 } else if (adapter != null) {
-                    cardView.setOnTouchListener(adapter.createDragTouchListener(zone, i,
-                            cardView.getCard(), owner.touchSlop, owner.isReadonly || owner.isPackMode));
+                    cardView.setOnTouchListener(withHoldLongPress(adapter.createDragTouchListener(
+                            zone, i, cardView.getCard(), owner.touchSlop,
+                            owner.isReadonly || owner.isPackMode), zone, i));
                 }
                 cardView.setBatchChecked(isChecked(zone, i));
             }

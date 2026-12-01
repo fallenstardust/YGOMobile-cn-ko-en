@@ -668,7 +668,10 @@ abstract class DeckEditorManagerBase {
             } else {
                 DeckCardAdapter adapter = cardSearcherManager.getSearchAdapter();
                 if (adapter != null) {
-                    cardView.setOnTouchListener(adapter.createDragTouchListener(type, index, cardView.getCard(), touchSlop, isReadonly || isPackMode));
+                    // 套长按兜底：贴屏边卡片因系统边缘手势压住 DOWN 而跑不完自带长按计时（见该包装注释）
+                    cardView.setOnTouchListener(batchSelection.withHoldLongPress(
+                            adapter.createDragTouchListener(type, index, cardView.getCard(),
+                                    touchSlop, isReadonly || isPackMode), type, index));
                 }
             }
             // 长按入口（进入批量模式）与打勾态随视图重建一并施加
