@@ -378,7 +378,7 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
     }
 
     /**
-     * 标题为单段文本「hint(进度)」：括号内进度随每次选择刷新，不再在标题后单独拼接「已选: x/y」后缀
+     * 标题为单段文本「hint(数量)」：括号内内容随模式而定，不再在标题后单独拼接「已选: x/y」后缀
      *（对齐 gframe 把数量并入标题文本本身的做法：duelclient.cpp L1968 选卡 hint(min-max)、
      * client_field.cpp L1109 合计 hint(cur/target) 均整段 setText）。
      */
@@ -390,12 +390,12 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
         DraggablePopupHelper.setCollapseBarTitle(popupWindow, text);
     }
 
-    /** 完整标题文本：基础提示语 + 括号内实时进度 */
+    /** 完整标题文本：基础提示语 + 括号内数量（可选范围或实时进度） */
     protected String buildTitleText() {
         return title + "(" + titleProgress() + ")";
     }
 
-    /** 括号内进度：选卡/反选=已选/上限，排序=点击序/总数，合计=当前值/目标值 */
+    /** 括号内数量：选卡/反选按 gframe L1968/L2059/L2334 取可选范围(min-max)，排序=点击序/总数，合计=当前值/目标值 */
     protected String titleProgress() {
         switch (mode) {
             case MODE_SORT:
@@ -403,7 +403,7 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
             case MODE_SUM:
                 return sumProgress();
             default:
-                return getSelectedCount() + "/" + maxSelect;
+                return minSelect + "-" + maxSelect;
         }
     }
 

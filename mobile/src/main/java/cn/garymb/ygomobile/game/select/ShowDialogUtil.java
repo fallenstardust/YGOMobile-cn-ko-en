@@ -108,16 +108,16 @@ public class ShowDialogUtil {
     // === 通用辅助（包级私有，供协作类直连） ===
 
     /**
-     * 选择类对话框标题：优先使用 MSG_HINT(HINT_SELECTMSG) 通讯下发的索引调用
-     * StringManager.getSystemString，无索引时按 gframe 缺省值兜底
-     * （duelclient.cpp：选卡/总合 560、解放 531、排序 205），消费后清零
+     * 选择类对话框标题：优先使用 MSG_HINT(HINT_SELECTMSG) 通讯下发的索引按 gframe GetDesc 口径取文字
+     *（duelclient.cpp L1968/L2059/L2334：≤MAX_STRING_ID 取系统字符串，否则取该卡脚本提示段落，
+     * 如真炎龙 白界龙的「请选择要在自己场上特殊召唤的怪兽」存在 cards.cdb 的 str2 里），
+     * 无索引时按 gframe 缺省值兜底（选卡/总合 560、解放 531、排序 205），消费后清零
      */
     String selectTitleText(int defIndex, String defText) {
         GameField f = engine() != null ? engine().getField() : null;
         int hint = (f != null) ? f.selectHint : 0;
         if (f != null) f.selectHint = 0;
-        return DataManager.get().getStringManager()
-                .getSystemString(hint > 0 ? hint : defIndex, defText);
+        return DataManager.get().getDesc(hint > 0 ? hint : defIndex, defText);
     }
 
     /**
