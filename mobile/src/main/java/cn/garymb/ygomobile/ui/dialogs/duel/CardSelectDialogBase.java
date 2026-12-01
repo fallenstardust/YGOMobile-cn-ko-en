@@ -22,6 +22,7 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
@@ -188,9 +189,13 @@ abstract class CardSelectDialogBase {
     /**
      * 显示序 → 协议序索引的排布表（长度 = 显示总数），在 {@link #show(View)} 时按初始
      * 选择状态构建一次，本次会话内固定不变（避免点选时卡片跳动）。
-     * 规则：沿用原有「协议序整体反转」的相对顺序，但把已选中的可选卡稳定地挪到列表末尾
+     * 规则：堆叠区（卡组/墓地/除外/额外）整堆选卡按 sequence 升序，与 CardDisplayDialog
+     * 查看/发动列表同序；其余场合沿用「协议序整体反转」；已选中的可选卡稳定挪到列表末尾
      */
     protected int[] displayOrder = new int[0];
+
+    /** 堆叠区位置：卡组 0x01 / 墓地 0x10 / 除外 0x20 / 额外 0x40（与 CmdMenuDialogBase.isPileLocation 同口径） */
+    private static final int[] PILE_LOCATIONS = {0x01, 0x10, 0x20, 0x40};
 
     protected TextView tvTitle;
     protected SeekBar sbPage;
@@ -280,37 +285,90 @@ abstract class CardSelectDialogBase {
     }
 
     /**
-     * 显示序 → 协议序索引：沿用协议序整体反转的相对顺序（协议末位卡排在第一），
-     * 并把已选中的可选卡稳定地排到列表末尾（见 {@link #buildDisplayOrder()}）。
+     * 显示序 → 协议序索引：先按 {@link #baseDisplayOrder()} 定基础序（堆叠区整堆按 sequence 升序，
+     * 其余沿用协议序整体反转），再把已选中的可选卡稳定排到列表末尾（见 {@link #buildDisplayOrder()}）。
      * selected/sortList/点击回调/协议响应全部经此换算取协议索引，排布仅影响槽位顺序，
-     * 不影响发送协议的索引语义。排布表未构建时兜底为纯反转。
+     * 不影响发送协议的索引语义；排布表未构建时就地补建一次。
      */
     protected int displayToProto(int displayIdx) {
         int count = getDisplayCount();
         if (displayIdx < 0 || displayIdx >= count) return -1;
+        if (displayOrder == null || displayOrder.length != count) buildDisplayOrder();
         if (displayOrder != null && displayOrder.length == count) return displayOrder[displayIdx];
         return count - 1 - displayIdx;
     }
 
+    /** 该位置是否堆叠区（掩掉 0x80 等叠加位后比对） */
+    protected static boolean isPileLocation(int location) {
+        int loc = location & 0x7f;
+        for (int pile : PILE_LOCATIONS) if (loc == pile) return true;
+        return false;
+    }
+
     /**
-     * 按初始选择状态构建显示排布：先保持既有「协议序整体反转」的相对顺序，再把已选中的
-     * 可选卡（非必选卡）稳定挪到末尾。必选卡与未选卡留在前段相对顺序不变，因此无预选的普通
-     * 选择弹窗排布与旧行为完全一致；仅取消选择/带预选的重弹弹窗会把已选卡沉到列表最后。
+     * 本次列表是否整堆取自卡组/墓地/除外/额外：必选与可选卡全部落在堆叠区才算。
+     * 手卡/场上等混合场合返回 false，沿用原有协议序整体反转，手感不变。
+     */
+    protected boolean isPileZoneListing() {
+        if (cards.isEmpty() && mustCards.isEmpty()) return false;
+        for (CardItem item : mustCards) if (!isPileLocation(item.location)) return false;
+        for (CardItem item : cards) if (!isPileLocation(item.location)) return false;
+        return true;
+    }
+
+    /** 协议索引 → 卡片项的 sequence（越界排到末尾） */
+    protected int sequenceAt(int proto) {
+        CardItem item = proto < mustCards.size()
+                ? (proto >= 0 ? mustCards.get(proto) : null)
+                : (proto - mustCards.size() < cards.size() ? cards.get(proto - mustCards.size()) : null);
+        return item == null ? Integer.MAX_VALUE : item.sequence;
+    }
+
+    /**
+     * 基础展示序（未做「已选卡挪末尾」调整前）：显示槽位 → 协议索引。
+     * 堆叠区整堆按 sequence 升序——即 CardDisplayDialog「查看」列表取自
+     * {@code GameField.PlayerField.getLocationList} 的那份顺序（新进墓地的卡 sequence 最小、排在左），
+     * 使选卡窗与查看/发动窗对同一片卡给出同一种左右顺序；sequence 相同再按协议序，
+     * 必选卡段整体仍排在可选卡之前。其余场合保持协议序整体反转。
+     */
+    protected int[] baseDisplayOrder() {
+        int count = getDisplayCount();
+        int mustCount = mustCards.size();
+        Integer[] order = new Integer[count];
+        for (int i = 0; i < count; i++) order[i] = i;
+        if (isPileZoneListing()) {
+            Arrays.sort(order, (a, b) -> {
+                boolean mustA = a < mustCount;
+                boolean mustB = b < mustCount;
+                if (mustA != mustB) return mustA ? -1 : 1;
+                int seqA = sequenceAt(a);
+                int seqB = sequenceAt(b);
+                if (seqA != seqB) return Integer.compare(seqA, seqB);
+                return Integer.compare(a, b);
+            });
+        } else {
+            Arrays.sort(order, (a, b) -> Integer.compare(b, a));
+        }
+        int[] base = new int[count];
+        for (int i = 0; i < count; i++) base[i] = order[i];
+        return base;
+    }
+
+    /**
+     * 按当前选择状态构建显示排布：前段为未挪末尾的卡（必选卡 + 未选可选卡）保持基础序，
+     * 末段追加已选中的可选卡，两段各自维持基础序的相对顺序。
      */
     protected void buildDisplayOrder() {
         int count = getDisplayCount();
         int m = mustCards.size();
+        int[] base = baseDisplayOrder();
         int[] ordered = new int[count];
         int w = 0;
-        // 前段：未挪到末尾的卡（必选卡 + 未选可选卡），保持协议序反转的相对顺序
-        for (int d = 0; d < count; d++) {
-            int p = count - 1 - d;
-            if (!isMovedToLast(p, m)) ordered[w++] = p;
+        for (int value : base) {
+            if (!isMovedToLast(value, m)) ordered[w++] = value;
         }
-        // 末段：已选中的可选卡，同样按协议序反转的相对顺序追加
-        for (int d = 0; d < count; d++) {
-            int p = count - 1 - d;
-            if (isMovedToLast(p, m)) ordered[w++] = p;
+        for (int value : base) {
+            if (isMovedToLast(value, m)) ordered[w++] = value;
         }
         displayOrder = ordered;
     }
