@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 在线备份卡片：内容按 93x125dp 设计尺寸排布，列宽不足（系统显示大小调大）时整块等比缩小，贴图与文字始终对准 -->
+<!-- 在线备份卡片：与卡组广场 item_deck_info 同一套 98x131dp 设计尺寸，列宽不足（系统显示大小调大）时整块等比缩小，贴图与文字始终对准 -->
 <cn.garymb.ygomobile.ui.widget.UniformScaleLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content">
 
     <FrameLayout
-        android:layout_width="93dp"
-        android:layout_height="wrap_content">
+        android:layout_width="98dp"
+        android:layout_height="131dp">
 
         <ImageView
             android:id="@+id/deck_info_image"
@@ -18,8 +18,8 @@
 
         <ImageView
             android:id="@+id/iv_box"
-            android:layout_width="93dp"
-            android:layout_height="125dp"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
             android:scaleType="centerCrop"
             android:src="@drawable/box" />
 
@@ -76,11 +76,11 @@
             <TextView
                 android:id="@+id/my_online_deck_type"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="15dp"
                 android:layout_gravity="center"
                 android:layout_marginLeft="1dp"
-                android:layout_marginTop="75dp"
                 android:layout_marginRight="1dp"
+                android:gravity="center"
                 android:lines="1"
                 android:text="@string/category_name"
                 android:textSize="5sp" />
@@ -88,9 +88,10 @@
             <TextView
                 android:id="@+id/my_deck_name"
                 android:layout_width="57dp"
-                android:layout_height="19dp"
+                android:layout_height="17dp"
                 android:layout_gravity="center"
                 android:layout_marginLeft="1dp"
+                android:layout_marginTop="70dp"
                 android:gravity="center"
                 android:ellipsize="end"
                 android:text="deck_name"
@@ -101,9 +102,8 @@
                 android:id="@+id/deck_update_date"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
+                android:layout_gravity="center|bottom"
                 android:gravity="center"
-                android:layout_marginTop="1dp"
                 android:lines="1"
                 android:text="1900-02-03"
                 android:textSize="6sp" />
