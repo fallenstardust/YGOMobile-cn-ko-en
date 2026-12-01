@@ -438,20 +438,33 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         loadLastDeck();
     }
 
-    /** 换侧重置：恢复到本次换 side 的起点（当前对局卡组），而不是磁盘上的原始 ydk
-     * （第 2/3 局之间磁盘版本已不是当前对局使用的卡组） */
+    /**
+     * 换侧重置：对齐 deck_con.cpp BUTTON_SIDE_RELOAD（`load_current_deck` 按当前选中的分类/卡组
+     * 重新读盘），重置回到该卡组最初保存的配置；第 2/3 局之间不能停在本次换 side 的内存起点上，
+     * 那份起点是上一局换侧的结果，玩家按“重置”要拿回的是盘上那份原始卡组。
+     * 卡组已从盘上消失/路径为空（快照卡组、卡包引用不可读）时才退回本次换 side 起点快照，
+     * 保证网格不会被重置成空的。各区张数不因此改变（换侧提交本就要求三区张数与起点一致），
+     * 完成按钮的张数闸门仍按 enterSideMode 的 pre*Count 判定。
+     */
     public void sideReset() {
+        if (isSiding && currentDeckFilePath != null && !currentDeckFilePath.isEmpty()
+                && DeckUtil.ydkExists(currentDeckFilePath)) {
+            //经换侧载入入口重读：同步路径/分类/卡组名元信息，并把这段载入排除在共享卡组历史之外
+            loadDeckForSideSwap(currentDeckFilePath);
+            //换侧必须可编辑：目录只读属性（人机卡组/卡包）不得把网格置回只读，与 enterSideMode 同口径
+            //先按 isReadonly=false 刷按钮态，再重建一次网格——读盘那轮的触摸监听是按只读态挂的
+            isReadonly = false;
+            refreshReadonly();
+            notifyDeckChanged();
+            return;
+        }
         if (isSiding && !sidingBaseMain.isEmpty()) {
             DeckInfo base = buildDeckInfoFromCodes(sidingBaseMain, sidingBaseExtra, sidingBaseSide);
             if (base != null) {
                 currentDeck.update(base);
                 isModified = false;
                 notifyDeckChanged();
-                return;
             }
-        }
-        if (currentDeckFilePath != null && !currentDeckFilePath.isEmpty()) {
-            loadDeckFromPath(currentDeckFilePath);
         }
     }
 
@@ -474,8 +487,8 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         preMainCount = currentDeck.mainCards.size();
         preExtraCount = currentDeck.extraCards.size();
         preSideCount = currentDeck.sideCards.size();
-        // 换侧起点快照：“重置”键恢复到这份内容（第 2/3 局之间即上一局换侧结果），
-        // 不从磁盘重读（磁盘上那份 ydk 只在第 1 局等于当前对局卡组）
+        // 换侧起点快照：提交张数闸门与“重置”键在盘上卡组不可读时的兜底（重置主路径按 C++
+        // BUTTON_SIDE_RELOAD 重新读盘，见 sideReset），本局各区张数即取自这份内容
         sidingBaseMain.clear();
         sidingBaseExtra.clear();
         sidingBaseSide.clear();

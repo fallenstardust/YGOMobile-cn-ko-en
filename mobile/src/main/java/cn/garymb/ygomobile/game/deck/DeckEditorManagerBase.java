@@ -422,7 +422,7 @@ abstract class DeckEditorManagerBase {
     }
 
     // === 对应 deck_con.cpp: BUTTON_SIDE_RELOAD ===
-    // 换侧重置见 DeckEditorManagerMid#sideReset（恢复到换侧起点，不读磁盘原始 ydk）
+    // 换侧重置见 DeckEditorManagerMid#sideReset（重新读盘回到卡组最初保存的配置，与 C++ 同口径）
 
     // === 对应 deck_con.cpp: BUTTON_CLEAR_DECK ===
     public void clearDeck() {
