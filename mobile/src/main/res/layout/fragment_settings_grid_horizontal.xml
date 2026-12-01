@@ -618,6 +618,44 @@
                         android:layout_height="wrap_content" />
                 </LinearLayout>
 
+                <!-- 应用内更新（默认关；打开时才请求"安装未知应用"授权） -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_margin="3dp"
+                    android:background="@drawable/dialogshort"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="6dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_self_update"
+                            android:textColor="@color/item_title"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/settings_self_update_summary"
+                            android:textColor="@color/gray"
+                            android:textSize="9sp" />
+                    </LinearLayout>
+
+                    <Switch
+                        android:id="@+id/switch_self_update"
+                        style="@style/SettingsSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
                 <!-- JNI 设置组：与竖屏布局同名，开启实验室新游戏UI 时由 updateJniSettingsVisibility 整组隐藏 -->
                 <LinearLayout
                     android:id="@+id/ll_ygopro_jni_settings"

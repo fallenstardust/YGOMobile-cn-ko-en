@@ -63,6 +63,11 @@ public interface Constants {
 
     String PREF_NATIVE_GAME_MODE = "pref_key_native_game_mode";
     boolean PREF_DEF_NATIVE_GAME_MODE = false;
+    /** 应用内更新：默认关，关着时发现新版本仍跳转浏览器下载 */
+    String PREF_SELF_UPDATE = "pref_key_self_update";
+    boolean PREF_DEF_SELF_UPDATE = false;
+    /** 应用内更新：去系统设置授权"安装未知应用"了，回到首页时按授权结果打开开关（进程被结束过也认得） */
+    String PREF_SELF_UPDATE_PENDING_OPT_IN = "pref_key_self_update_pending_opt_in";
 
     String PREF_CHANGE_LOG = "pref_key_change_log";
     String PREF_CHECK_UPDATE = "pref_key_about_check_update";
@@ -377,6 +382,10 @@ public interface Constants {
     String DEFAULT_THEME_NAME = "未知主题";
 
     String ACTION_RELOAD = "ygomobile.intent.action.RELOAD";
+    /** 经典界面对局页面（{@code :game} 进程）开/关时发给主进程，只发给本应用（见 DuelPresence） */
+    String ACTION_GAME_DUEL = "ygomobile.intent.action.GAME_DUEL";
+    /** 应用内更新：取消下载（通知上的"取消"按钮、对话框里的取消，经下载服务处理） */
+    String ACTION_SELF_UPDATE_CANCEL = "ygomobile.intent.action.SELF_UPDATE_CANCEL";
     String IMAGE_URL = "https://github.com/fallenstardust/YGOMobile-pics/master/pics/%s.jpg";
     String IMAGE_FIELD_URL = "https://github.com/fallenstardust/YGOMobile-pics/master/pics/field/%s.jpg";
     String IMAGE_URL_EX = ".jpg";

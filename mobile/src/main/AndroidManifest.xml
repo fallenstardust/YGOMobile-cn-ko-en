@@ -222,6 +222,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- 应用内更新：接收安装会话的结果 -->
+        <receiver
+            android:name="cn.garymb.ygomobile.ui.home.AppSelfUpdateReceiver"
+            android:exported="false" />
+        <!-- 应用内更新：用户在更新对话框里点"应用内更新"后才启动的下载服务，通知栏显示进度，下完即停 -->
+        <service
+            android:name="cn.garymb.ygomobile.ui.home.AppSelfUpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -231,6 +240,10 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" /><!--导入文件必需权限-->
+    <!-- 应用内更新：只用来安装本应用的新版本（会话限定了包名），系统每次都会让用户确认 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 应用内更新的下载服务（只在用户点"应用内更新"后运行） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <uses-sdk tools:overrideLibrary="com.toptoche.searchablespinnerlibrary" />
 </manifest>
