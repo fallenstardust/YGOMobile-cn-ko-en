@@ -160,6 +160,10 @@ abstract class CardDisplayDialogBase {
      */
     protected boolean controlerProtocolSide = true;
 
+    /** 展示序是否按 client_card_sort 排（默认 true）：C++ 未 sort 的入口（如特殊召唤列表）
+     *  置 false，保持入参（区域/协议顺序）原样 */
+    protected boolean useClientCardSort = true;
+
     protected TextView tvTitle;
     protected SeekBar sbPage;
     protected View btnOk;

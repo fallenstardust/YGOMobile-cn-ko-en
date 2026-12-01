@@ -779,6 +779,10 @@ abstract class CmdMenuDialogBase {
         CardDetailPanel panel = activity.getCardDetailPanel();
         final CardDisplayDialog dialog = new CardDisplayDialog(activity, loader);
         if (panel != null) panel.setCardDisplayDialog(dialog);
+        // C++ 的 BUTTON_CMD_SPSUMMON 列表（event_handler.cpp L628-665）只按区域顺序 push、没有再 sort，
+        // 与查看（L763）/发动（L583）列表不同：特殊召唤列表保持入参顺序
+        //（额外卡组即卡组内实际排列，如 link1/link2… 再到融合等其他类型）
+        if (mode == MODE_SPSUMMON) dialog.setUseClientCardSort(false);
         dialog.setTitle(title)
                 .setCards(items)
                 .setLocalPlayer(0)

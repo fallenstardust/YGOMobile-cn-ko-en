@@ -82,11 +82,23 @@ public class CardDisplayDialog extends CardDisplayDialogBase {
         return this;
     }
 
+    /**
+     * 关闭 client_card_sort 排布（需在 setCards 前调用），保持入参顺序：对齐 C++ 未 sort 的展示入口——
+     * event_handler.cpp BUTTON_CMD_SPSUMMON 分支（L628-665 只按区域顺序 push，对比 L583 的发动列表有 sort）。
+     * 效果：额外卡组特殊召唤列表按卡组里的实际排序（如 link1/link2… 再到融合等）显示，
+     * 而不是像查看/发动列表那样按序号降序重排。
+     */
+    public CardDisplayDialog setUseClientCardSort(boolean use) {
+        this.useClientCardSort = use;
+        return this;
+    }
+
     public CardDisplayDialog setCards(List<CardItem> cardList) {
         // 展示序按 gframe client_card_sort 排（与 CardSelectDialog 同一判据，见 sortByFieldRule）：
         // 卡组顶、最后进墓/除外的卡与最后叠入额外的卡排在左，超量素材按叠放序在左到右；
         // 旧写法是把传入序列整体反序，对素材列表与跨区混合列表（确认卡片/发动列表）方向不对
-        this.cards = cardList == null ? new ArrayList<>() : sortByFieldRule(cardList);
+        this.cards = cardList == null ? new ArrayList<>()
+                : (useClientCardSort ? sortByFieldRule(cardList) : new ArrayList<>(cardList));
         this.pageOffset = 0;
         updateTitle(); // 卡片数量变化时更新标题
         return this;
@@ -126,7 +138,8 @@ public class CardDisplayDialog extends CardDisplayDialogBase {
     /** 就地替换卡片列表（不重建 popup / 不重启动画）；保留当前页位（在新页范内时）。
      *  传入与 setCards 同语义的序列，内部同样按 client_card_sort 重排。 */
     public void replaceCards(List<CardItem> newCards) {
-        this.cards = newCards == null ? new ArrayList<>() : sortByFieldRule(newCards);
+        this.cards = newCards == null ? new ArrayList<>()
+                : (useClientCardSort ? sortByFieldRule(newCards) : new ArrayList<>(newCards));
         int maxPage = Math.max(0, this.cards.size() - SLOT_COUNT);
         if (pageOffset > maxPage) pageOffset = maxPage;
         if (pageOffset < 0) pageOffset = 0;
