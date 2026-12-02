@@ -46,6 +46,7 @@ import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.DuelPresence;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.CardLoader;
@@ -120,10 +121,15 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
         initQbSdk();
         //
         checkNotch();
+        AppSelfUpdate.cleanUpInstalled(this);
         checkUpgrade(URL_HOME_VERSION);
         downloadGeneSysLflist();
         //showNewbieGuide("homePage");
         initBottomNavigationBar();
+        if (savedInstanceState != null) {
+            //页面被系统重建（如切换深色模式）时还会拿到当初那个 Intent：点更新通知的标记已处理过，别再来一遍
+            getIntent().removeExtra(AppSelfUpdateService.EXTRA_OPEN_SELF_UPDATE);
+        }
         onNewIntent(getIntent());
         ServerUtil.initExCardState();//检查扩展卡版本
         // 初始化用户唯一码
@@ -146,6 +152,12 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (intent.getBooleanExtra(AppSelfUpdateService.EXTRA_OPEN_SELF_UPDATE, false)) {
+            //点了应用内更新的通知
+            intent.removeExtra(AppSelfUpdateService.EXTRA_OPEN_SELF_UPDATE);
+            AppSelfUpdateDialog.showFromNotification(this);
+            return;
+        }
         int mFlag = intent.getIntExtra("flag", 0);
         if (mFlag == 4) { //判断获取到的flag值
             switchSettingFragment();
@@ -364,6 +376,9 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     protected void onResume() {
         super.onResume();
         ServerUtil.initExCardState();//检查扩展卡版本
+        //应用内更新：经典界面对局进程异常结束时清掉"对局中"；已下完而通知显示不了时，提示一次安装
+        DuelPresence.check();
+        AppSelfUpdateDialog.onHomeResumed(this);
     }
 
     @Override
@@ -509,16 +524,9 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
             }
             if (!TextUtils.isEmpty(Version) && !TextUtils.isEmpty(Cache_link)
                     && Version.compareTo(BuildConfig.VERSION_NAME) > 0) {
-                DialogPlus dialog = new DialogPlus(getActivity());
-                dialog.setMessage(R.string.Found_Update);
-                dialog.setLeftButtonText(R.string.download_home);
-                dialog.setLeftButtonListener((dlg, s) -> {
-                    Intent intent = new Intent(Intent.ACTION_VIEW);
-                    intent.setData(Uri.parse(Cache_link));
-                    startActivity(intent);
-                    dialog.dismiss();
-                });
-                dialog.show();
+                AppSelfUpdateDialog.offer(getActivity(), Version, Cache_link, json.optString("sha256"));
+            } else {
+                AppSelfUpdate.pruneCache(getActivity(), null);
             }
         } catch (JSONException e) {
             Log.e(Constants.TAG, "parse version json error: " + e);

@@ -26,6 +26,7 @@ import cn.garymb.ygomobile.ui.cards.deck_square.DeckSquareApiUtil;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.LoginToken;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.MyDeckResponse;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.MyOnlineDeckDetail;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdate;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.DeckUtil;
@@ -56,6 +57,10 @@ public class App extends GameApplication {
         crashHandler.init(getApplicationContext());
         //初始化bugly
         //initBugly();
+        if (ProcessUtils.getCurrentProcessName(this).endsWith(":game")) {
+            //经典界面的对局页面在这个进程，开/关时告诉主进程（DuelPresence）
+            DuelPresence.reportFromGameProcess(this);
+        }
         if(!ProcessUtils.getCurrentProcessName(this).endsWith(":game")){
             //初始化图片选择器
             initImgsel();
@@ -76,6 +81,9 @@ public class App extends GameApplication {
         // 时异步查一次可用节点接口，取返回列表的第一个主机用于替换这两类源站（仅主进程、
         // 进程生命周期内一次，见 TxEndpoint）；查不到或结果未回来就沿用原固定源站，不阻塞任何流程
         if (!ProcessUtils.getCurrentProcessName(this).contains(":")) {
+            //对局页面开没开；应用内更新据此在对局中暂停下载、通知不切出对局
+            DuelPresence.watch(this);
+            AppSelfUpdate.init(this);
             TxEndpoint.refreshAsync();
             NativeScriptBootstrap.warmUpAsync("AppEngineWarmUp", "App启动-引擎预热");
         }
