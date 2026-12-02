@@ -554,6 +554,19 @@ abstract class DragFrameLayoutBase extends FrameLayout {
         }
 
         /**
+         * 摘出静态归属列表：ACTIVE_LAYERS 是跨弹窗共享的静态表（决定「触点属于哪一层、哪一层置顶」），
+         * 早前只在 onAttachedToWindow 去重、没有退出路径，故每个显示过的弹窗包装层都永久驻留，
+         * 随对局数不断累积（既漏持有整棵视图树与 Context，也让逐层遍历越来越长）。
+         * 多层置顶与还原失败重建的 removeView+addView 只是一次原地重排，本回调随之重新登记到表尾，
+         * 仍保持「末尾 = 最上层」语义，不改变弹窗自身的显示状态。
+         */
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            ACTIVE_LAYERS.remove(this);
+        }
+
+        /**
          * 输入法弹出/收起使本全窗口包装层高度变化（PopupWindow ADJUST_RESIZE 下窗口被 IME 压缩/还原）：
          * 按当前几何重新解算区域定位——弹出时内容随可见区域上移、露出被键盘遮挡的输入框，收起时窗口
          * 还原并重新贴回区域中心，杜绝「输入法把 dialog 顶起后不回位」。区域锚定与贴左缘各自的重算与
