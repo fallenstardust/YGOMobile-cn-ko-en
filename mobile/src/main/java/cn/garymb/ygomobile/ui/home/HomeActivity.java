@@ -67,6 +67,7 @@ import cn.garymb.ygomobile.utils.ScreenUtil;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
+import cn.hutool.core.util.StrUtil;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
 import ocgcore.StringManager;
@@ -501,7 +502,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     private void parseVersionJson(String jsonStr) {
         try {
             JSONObject json = new JSONObject(jsonStr);
-            Version = json.optString("versionname");
+            Version = json.optString("versionname").trim();
             Update_time = json.optString("update_time");
             JSONArray downloadLink = json.optJSONArray("download_link");
             if (downloadLink != null && downloadLink.length() > 0) {
@@ -523,7 +524,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
                 arrangeCodeList(Cache_pre_release_code);
             }
             if (!TextUtils.isEmpty(Version) && !TextUtils.isEmpty(Cache_link)
-                    && Version.compareTo(BuildConfig.VERSION_NAME) > 0) {
+                    && StrUtil.compareVersion(Version, BuildConfig.VERSION_NAME) > 0) {
                 AppSelfUpdateDialog.offer(getActivity(), Version, Cache_link, json.optString("sha256"));
             } else {
                 AppSelfUpdate.pruneCache(getActivity(), null);
