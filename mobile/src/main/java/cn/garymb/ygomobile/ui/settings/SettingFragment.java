@@ -103,6 +103,7 @@ import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.SystemUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
+import cn.hutool.core.util.StrUtil;
 import ocgcore.DataManager;
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -694,7 +695,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
     protected void parseVersionJson(String jsonStr) {
         try {
             JSONObject json = new JSONObject(jsonStr);
-            Version = json.optString("versionname");
+            Version = json.optString("versionname").trim();
             HomeActivity.Update_time = json.optString("update_time");
             JSONArray downloadLink = json.optJSONArray("download_link");
             if (downloadLink != null && downloadLink.length() > 0) {
@@ -716,7 +717,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 arrangeCodeList(activity.Cache_pre_release_code);
             }
             if (Version != null && !Version.isEmpty() && Cache_link != null && !Cache_link.isEmpty()
-                    && Version.compareTo(BuildConfig.VERSION_NAME) > 0) {
+                    && StrUtil.compareVersion(Version, BuildConfig.VERSION_NAME) > 0) {
                 AppSelfUpdateDialog.offer(getContext(), Version, Cache_link, json.optString("sha256"));
             } else {
                 AppSelfUpdate.pruneCache(getContext(), null);
