@@ -123,6 +123,8 @@ public class SingleModeDialog {
     private View tagBotDeckCell;
     /** 人机列表当前是否处于 TAG 复选态 */
     private boolean tagListMode;
+    /** P2 卡组按钮打开的卡组选择子窗：它是独立 PopupWindow，不随本弹窗关闭/切页自动收起，须由本引用主动关闭 */
+    private DeckSelectorDialog botDeckSelectorDialog;
 
     public SingleModeDialog(Context context, OnSingleModeListener listener) {
         this.context = context;
@@ -329,7 +331,9 @@ public class SingleModeDialog {
             if (slots.isEmpty()) {
                 return;
             }
+            dismissBotDeckSelector();
             DeckSelectorDialog deckDialog = new DeckSelectorDialog(context);
+            botDeckSelectorDialog = deckDialog;
             deckDialog.setDisableOperationButtons(true);
             if (tagListMode) {
                 // TAG（含 P2 只占 1 席的情形）：对话框逐席选择，分类/卡组条目尾部标出席位号；
@@ -441,6 +445,8 @@ public class SingleModeDialog {
             @Override
             public void onTabSelected(TabLayout.Tab tab) {
                 int position = tab.getPosition();
+                // 切页（含切到残局/纯单人）先收起卡组选择子窗，否则会留在新区块上层
+                dismissBotDeckSelector();
                 // 第三页（纯单人模式）切换到独立整页布局，人机/残局共享区整体隐藏
                 if (position == 2) {
                     layoutSolo.setVisibility(View.VISIBLE);
@@ -648,8 +654,14 @@ public class SingleModeDialog {
             }
         });
 
-        btnExitBot.setOnClickListener(v -> popupWindow.dismiss());
-        soloBtnCancel.setOnClickListener(v -> popupWindow.dismiss());
+        btnExitBot.setOnClickListener(v -> {
+            dismissBotDeckSelector();
+            popupWindow.dismiss();
+        });
+        soloBtnCancel.setOnClickListener(v -> {
+            dismissBotDeckSelector();
+            popupWindow.dismiss();
+        });
 
         anchorView.setVisibility(View.GONE);
         draggableHelper.showPopup(popupWindow, anchorView);
@@ -943,7 +955,16 @@ public class SingleModeDialog {
         selectedDeckPath = settings.getLastDeckPath();
     }
 
+    /** 收起 P2 卡组选择子窗：子窗与本弹窗是各自独立的 PopupWindow，父窗关闭或切页都不会带着它一起消失 */
+    private void dismissBotDeckSelector() {
+        if (botDeckSelectorDialog != null) {
+            botDeckSelectorDialog.dismiss();
+            botDeckSelectorDialog = null;
+        }
+    }
+
     public void dismiss() {
+        dismissBotDeckSelector();
         if (popupWindow != null && popupWindow.isShowing()) {
             popupWindow.dismiss();
         }
@@ -976,6 +997,7 @@ public class SingleModeDialog {
     /** 内部跳转（人机对战建主进入玩家等待界面）：抑制外部 dismiss 回调后关闭，
      * 避免误触发 restoreMainMenu 在等待界面上层弹出主菜单 */
     public void hideForNavigation() {
+        dismissBotDeckSelector();
         if (popupWindow == null || !popupWindow.isShowing()) return;
         suppressDismiss = true;
         popupWindow.dismiss();
