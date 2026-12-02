@@ -32,6 +32,10 @@ import cn.garymb.ygomobile.network.YGOProtocol;
  * </ol>
  * 全部包只经该连接自己的 {@link ServerConnection#send} 出网，不接 {@code DuelViewBroadcaster}：
  * 因此既不会打扰已在对局中的席位（他们收到 reload 会被清场重建、回合数归零），也天然不写录像。
+ * <p>两类窗口分别处理：{@code DUELING}（引擎在跑）发上述完整批次；{@code SIDING / FINGER / FIRSTGO}
+ *（上一局引擎已 end_duel、下一局还没装载）只发 {@code STOC_DECK_COUNT}，按 {@code room.decks[]}
+ * 给出下一局将要装载的卡组尺寸——否则在这段窗口进场的观战整段既无 reload 也无开局帧，
+ * 场地上连卡组与额外堆叠都没有（用户反馈：中途进入正在换副卡组的当口，依旧看不到双方卡组）。
  */
 final class SpectatorSnapshot implements YGOProtocol {
 
@@ -44,13 +48,27 @@ final class SpectatorSnapshot implements YGOProtocol {
         this.analyzer = analyzer;
     }
 
-    /** 只在“引擎正在跑这一局”时补发：猜拳/选先攻阶段场上还没建区，换 side 与收尾阶段也不该插快照。 */
+    /**
+     * 只在“引擎正在跑这一局”时补发全量快照；引擎尚未装载的当口（换 side / 猜拳 / 选先攻）
+     * 退而补一份卡组与额外的张数包；未开局与已收尾阶段不发。
+     */
     void sendTo(ServerConnection sink) {
-        if (sink == null || analyzer.room.duelStage != DUEL_STAGE_DUELING) {
+        if (sink == null) {
             return;
         }
+        GameRoom room = analyzer.room;
         long pduel = analyzer.pduel();
         if (pduel == 0L) {
+            // 换 side 当口进场的观战：上一局的引擎已随 endDuel 销毁，而下一局还没装载，既没有
+            // reload 也没有开局帧可建堆（旧闸门只在 DUELING 才补发，于是这一整段场地上连卡组与
+            // 额外都没有）——先按房间已装载的卡组给一份张数包，真正的场面由新一局的开局帧覆盖重建
+            if (room.duelStage == DUEL_STAGE_SIDING || room.duelStage == DUEL_STAGE_FINGER
+                    || room.duelStage == DUEL_STAGE_FIRSTGO) {
+                sink.send(STOC_DECK_COUNT, pendingDeckCountPayload(room));
+            }
+            return;
+        }
+        if (room.duelStage != DUEL_STAGE_DUELING) {
             return;
         }
         byte[] reload = OcgDuelEngine.queryFieldInfo(pduel);
@@ -108,6 +126,25 @@ final class SpectatorSnapshot implements YGOProtocol {
             b.putShort((short) OcgDuelEngine.queryFieldCount(pduel, p, OcgDuelEngine.LOCATION_EXTRA));
             b.putShort((short) 0);
         }
+        return b.array();
+    }
+
+    /**
+     * 引擎未跑时的堆叠张数（换 side / 猜拳 / 选先攻窗口）：口径与 {@code ServerDuelBase.startDuel}
+     * 的装载顺序一致——非 TAG 为 decks[0]/decks[1]，TAG 的引擎 p0=decks[0]、p1=decks[3]
+     *（队友卡组走 new_tag_card 不进 list_main，因此不计入），sidec 恒 0。
+     * 换 side 还没提交的席位读到的是上一局的卡组，尺寸可能不同，由新一局开局帧自行纠正。
+     */
+    private static byte[] pendingDeckCountPayload(GameRoom room) {
+        PlayerDeck d0 = room.decks[0];
+        PlayerDeck d1 = room.decks[room.tagMode ? 3 : 1];
+        ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) d0.mainCount());
+        b.putShort((short) d0.extraCount());
+        b.putShort((short) 0);
+        b.putShort((short) d1.mainCount());
+        b.putShort((short) d1.extraCount());
+        b.putShort((short) 0);
         return b.array();
     }
 

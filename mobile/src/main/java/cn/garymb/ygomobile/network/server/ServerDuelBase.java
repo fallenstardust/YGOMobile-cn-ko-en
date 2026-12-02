@@ -451,11 +451,12 @@ abstract class ServerDuelBase implements YGOProtocol {
 
     /**
      * 决斗中途连入的观战席位索取当前局面（{@code CTOS_REQUEST_FIELD}，或 {@code joinGame} 落观战席时
-     * 服务端主动补发）：转交 {@link DuelAnalyzer#sendSpectatorSnapshot} 按观战遮蔽口径定向下发一批
-     * 快照；不在本局引擎运行时（{@code pduel==0}，如 match 局间换 side 的空白窗口）空操作。
+     * 服务端主动补发）：转交 {@link DuelAnalyzer#sendSpectatorSnapshot} 按观战遮蔽口径定向下发。
+     * <p>本处不再预先判 {@code pduel}：引擎还没装载的窗口（换 side / 猜拳 / 选先攻）也要能把
+     * 下一局的卡组与额外张数递过去，具体发哪几包由 {@link SpectatorSnapshot#sendTo} 按阶段定。
      */
     void sendSpectatorSnapshot(ServerConnection sink) {
-        if (pduel == 0L || analyzer == null) {
+        if (analyzer == null) {
             return;
         }
         analyzer.sendSpectatorSnapshot(sink);

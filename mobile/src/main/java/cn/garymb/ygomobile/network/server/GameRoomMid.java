@@ -167,10 +167,26 @@ abstract class GameRoomMid extends GameRoomBase {
         }
         // 决斗中途才连入的观战：开局帧（MSG_START / STOC_DECK_COUNT）早已发完，它手上只有从今往后
         // 的消息流，场上会一直是「没有卡组也没有额外」的空堆——在入位回执之后单独给它补一份
-        // 当前局面快照（张数 + reload + 各区遮蔽刷新 + FIELD_FINISH，见 SpectatorSnapshot）。
+        // 当前局面（引擎在跑时是张数 + reload + 各区遮蔽刷新 + FIELD_FINISH 的完整批次，换 side
+        // 等引擎未装载的窗口只补张数，见 SpectatorSnapshot）。
         // 排在最后是为了让 JOIN_GAME/TYPE_CHANGE 先落地，客户端据 selftype 才认得出自己是观战。
-        if (dp.type == NETPLAYER_TYPE_OBSERVER && duelStage == DUEL_STAGE_DUELING && duel != null) {
+        if (dp.type == NETPLAYER_TYPE_OBSERVER && duelInProgress() && duel != null) {
             duel.sendSpectatorSnapshot(dp);
+        }
+    }
+
+    /**
+     * 新一局开始前给观战席位发 STOC_DUEL_START（与 {@link #startDuel} 里的 observers 循环同形）：
+     * 客户端的 onDuelStart 是它丢弃上一局遗留消息、重开动画/持闸、重置 tag 行动位并按席位
+     * 重绑昵称的唯一硬复位点，观战若错过这一步，新一局的开局帧可能整批压在派发链上不落地
+     *（用户反馈：换 side 当口才接入的观战，从这一局起就拿不到双方卡组与额外）。
+     */
+    private void sendDuelStartToObservers() {
+        for (ServerConnection o : observers) {
+            // 对齐 C++ 的 (*oit)->state = CTOS_LEAVE_GAME：观战不承担对局应答，
+            // 之后它发来的操作类包一律被状态门丢弃
+            o.state = CTOS_LEAVE_GAME;
+            o.send(STOC_DUEL_START, null);
         }
     }
 
@@ -531,6 +547,8 @@ abstract class GameRoomMid extends GameRoomBase {
                     ready[0] = true;
                     ready[1] = true;
                     dp.send(STOC_DUEL_START, null);
+                    // 观战同样要收到新一局的开局硬复位（否则局间才接入的观战整段没有场面）
+                    sendDuelStartToObservers();
                     if (duel != null) {
                         duel.startNextDuelFromSide();
                     }
@@ -545,6 +563,8 @@ abstract class GameRoomMid extends GameRoomBase {
             ready[targetSlot] = true;
             dp.send(STOC_DUEL_START, null);
             if (allSeatsReady() && duel != null) {
+                // 先给观战补上开局硬复位，再进选先攻（紧接的 MSG_START 才能落在干净队列上）
+                sendDuelStartToObservers();
                 duel.startNextDuelFromSide();
             }
             return;
@@ -627,10 +647,7 @@ abstract class GameRoomMid extends GameRoomBase {
                 players[i].send(STOC_DUEL_START, null);
             }
         }
-        for (ServerConnection o : observers) {
-            o.state = CTOS_LEAVE_GAME;
-            o.send(STOC_DUEL_START, null);
-        }
+        sendDuelStartToObservers();
         if (tagMode) {
             // TAG：卡组堆叠按队下发（对齐 tag_duel.cpp L303-310）——本队主位 decks[0]/decks[2] 在前，
             // 同队两席位收到同一份，另一队两席位收到前后半交换的那一份。
