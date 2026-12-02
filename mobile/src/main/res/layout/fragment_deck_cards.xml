@@ -423,9 +423,13 @@
                             android:layout_margin="2dp"
                             android:orientation="vertical">
 
+                            <!-- 宽固定 48dp 与同行两图标格同宽，并关阴影效果：BoomMenuButton 内部的
+                                 BMBShadow 每次 onLayout 都按自身当前尺寸生成位图再设回自己的背景，
+                                 wrap_content 下「背景固有宽 + 两侧阴影 padding」会逐轮叠加变宽，
+                                 把功能菜单一格越撑越长、挤掉搜索与结果列表按钮的位置 -->
                             <com.nightonke.boommenu.BoomMenuButton
                                 android:id="@+id/bmb"
-                                android:layout_width="wrap_content"
+                                android:layout_width="48dp"
                                 android:layout_height="48dp"
                                 android:layout_gravity="center_vertical"
                                 android:background="@drawable/buttonfunction"
@@ -433,7 +437,8 @@
                                 app:bmb_buttonPlaceEnum="buttonPlace_sc_9_1"
                                 app:bmb_dimColor="#80000000"
                                 app:bmb_normalColor="@android:color/transparent"
-                                app:bmb_piecePlaceEnum="piecePlace_dot_9_1">
+                                app:bmb_piecePlaceEnum="piecePlace_dot_9_1"
+                                app:bmb_shadowEffect="false">
 
                                 <ImageView
                                     android:id="@+id/cube2"
