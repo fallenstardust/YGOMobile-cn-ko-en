@@ -964,6 +964,21 @@ public class GameEngine {
         viewpoint.applySpectatorViewNames();
     }
 
+    /**
+     * 观战中途接入且服务端已把当前局面补发到本端：补齐对局语境并切进决斗界面
+     *（实现在 DuelViewpointManager，不在观战席位或已在对局中时空转）。
+     */
+    public void enterSpectatorDuelFromSnapshot() {
+        viewpoint.enterSpectatorDuelFromSnapshot();
+    }
+
+    /** 请服务端补发当前局面（{@code CTOS_REQUEST_FIELD}，观战中途入房时用）：服务端未实现时本包被丢弃。 */
+    public void requestField() {
+        if (client != null) {
+            client.sendRequestField();
+        }
+    }
+
     /** 给定协议侧玩家索引（0/1）是否代表我方（2=平局返回 false）；单人模式下双方均为我方 */
     public boolean isSelfSide(int player) {
         if (soloMode) return player != 2;

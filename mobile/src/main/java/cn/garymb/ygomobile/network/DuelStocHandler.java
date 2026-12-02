@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.game.engine.GameEngine;
+import cn.garymb.ygomobile.game.gamefield.GameField;
 
 /**
  * STOC 通讯回调处理（自 DuelClient.StocHandler 平移为顶层类，逻辑零改；
@@ -405,10 +406,53 @@ public class DuelStocHandler implements DuelClient.ClientListener {
     @Override
     public void onTypeChange(int type) {
         Log.i(TAG, "Type changed to: " + type);
+        // 决斗中途才连入的观战：开局帧早已发完，本端手上只有往后的消息流，场上会是空堆——
+        // 主动向服务端索取一份当前局面快照（张数 + reload + 各区遮蔽刷新 + FIELD_FINISH）。
+        // 内置服务端在 joinGame 落观战席时也会推一次，重复只导致同值重建一次；不实现该包号的
+        // 第三方服务器直接丢弃本包，无副作用。席位阀值按房间模式：TAG 席位 0..3、其余 0..1。
+        if (engine.client.selfType > (engine.gameMode == 2 ? 3 : 1)) {
+            engine.requestField();
+        }
         engine.mainHandler.post(() -> {
             if (engine.listener != null) engine.listener.onTypeChange(type);
         });
         engine.setEngineState(GameEngine.GameState.LOBBY);
+    }
+
+    /**
+     * STOC_FIELD_FINISH：服务端给本连接的定向局面快照批次已发完（观战中途接入）。
+     * 本包在主线程即时到达，而它前面那批 {@code MSG_RELOAD_FIELD}/各区刷新还排在通讯串行
+     * 队列里，直接回填会被随后落地的 reload 把回合数归零——故同样排到队列尾部，
+     * 与快照同序生效（同 {@link #clearFieldAfterPendingMsgs()} 的理由）。
+     */
+    @Override
+    public void onFieldFinish(int turn, int currentPlayer, int phase) {
+        engine.postOnMsgQueue(() -> applySpectatorSnapshot(turn, currentPlayer, phase));
+    }
+
+    /** {@link #onFieldFinish} 的队列内落地：补对局语境，并回填 reload 帧不携的回合数/回合方/阶段。 */
+    private void applySpectatorSnapshot(int turn, int currentPlayer, int phase) {
+        // 只处理观战席位收到的补发（内置服务端也只对观战下发本批）：TAG 席位 0..3、其余 0..1
+        if (engine.client.selfType <= (engine.gameMode == 2 ? 3 : 1)) {
+            return;
+        }
+        GameField field = engine.field;
+        if (turn >= 0) {
+            field.turnCount = turn;
+        }
+        if (currentPlayer >= 0 && currentPlayer < 2) {
+            // 载荷是协议侧索引：统一转本地视角后再写，与 reload 落地的两侧归属同口径
+            field.currentPlayer = engine.localPlayer(currentPlayer);
+        }
+        if (phase >= 0) {
+            field.currentPhase = phase;
+        }
+        engine.enterSpectatorDuelFromSnapshot();
+        if (engine.listener != null) {
+            engine.listener.onFieldChanged();
+            engine.listener.onTurnStarted(field.currentPlayer);
+            engine.listener.onPhaseChanged(field.currentPhase);
+        }
     }
 
     @Override

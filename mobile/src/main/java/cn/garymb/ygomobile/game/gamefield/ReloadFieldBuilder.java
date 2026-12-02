@@ -187,6 +187,10 @@ public class ReloadFieldBuilder {
                 field.restoreDisabledMarks(prevMarks, kept);
             }
         }
+        // 为本端补发全场快照的客户端如果不是对局参与者（决斗中途才接入的观战），它从未收过
+        // STOC_DUEL_START/MSG_START，不在此补齐语境就会一直停在等待界面（方法内部按席位与
+        // duelStarted 自行闸门，正常对局的 reload 走到这里是空操作）。
+        engine.enterSpectatorDuelFromSnapshot();
         engine.mainHandler.post(() -> {
             if (engine.listener != null) {
                 engine.listener.onFieldChanged();

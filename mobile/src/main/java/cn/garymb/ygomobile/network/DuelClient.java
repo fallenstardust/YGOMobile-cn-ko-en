@@ -84,6 +84,13 @@ public class DuelClient implements YGOProtocol {
          * {@code YGOProtocol.LINK_STATE_*}（0=掉线重连中、1=已重连、2=宽限耗尽已离开）。
          */
         default void onPeerLinkState(int seat, int state) {}
+        /**
+         * STOC_FIELD_FINISH：服务端给本连接的面向局面快照批次已发完（紧接
+         * {@code STOC_DECK_COUNT + MSG_RELOAD_FIELD + 各区刷新} 之后）。中途才接入的观战手上没有
+         * 开局帧，据本包判定“局面已齐”，切进决斗界面并回填回合态。
+         * turn/currentPlayer（协议侧 0/1）/phase 为服务端真值，旧实现不带载荷时均为 -1。
+         */
+        default void onFieldFinish(int turn, int currentPlayer, int phase) {}
         void onJoinGame(int lflist, int rule, int mode, int duelRule,
                         int noCheckDeck, int noShuffleDeck,
                         int startLp, int startHand, int drawCount, int timeLimit,
@@ -360,7 +367,9 @@ public class DuelClient implements YGOProtocol {
                     break;
                 case STOC_TP_RESULT:
                 case STOC_LEAVE_GAME:
+                    break;
                 case STOC_FIELD_FINISH:
+                    handleFieldFinish(buf);
                     break;
                 default:
                     listener.onPacketReceived(proto, buf);
@@ -428,6 +437,21 @@ public class DuelClient implements YGOProtocol {
         int leftTime = buf.getShort() & 0xFFFF;
         if (listener != null) {
             listener.onTimeLimit(player, leftTime);
+        }
+    }
+
+    /** STOC_FIELD_FINISH 载荷：{@code [turn(1B)][currentPlayer(1B)][phase(u16 LE)]}，不带载荷时三项均为 -1。 */
+    private void handleFieldFinish(ByteBuffer buf) {
+        int turn = -1;
+        int currentPlayer = -1;
+        int phase = -1;
+        if (buf.remaining() >= 4) {
+            turn = buf.get() & 0xFF;
+            currentPlayer = buf.get() & 0xFF;
+            phase = buf.getShort() & 0xFFFF;
+        }
+        if (listener != null) {
+            listener.onFieldFinish(turn, currentPlayer, phase);
         }
     }
 
@@ -634,6 +658,16 @@ public class DuelClient implements YGOProtocol {
     }
 
     /**
+     * CTOS_REQUEST_FIELD（gframe 保留包号，本工程启用）：观战席位在决斗中途入房时请服务端把
+     * 当前局面定向补发一份（张数 + reload + 各区遮蔽刷新，以 STOC_FIELD_FINISH 收尾）。
+     * 无载荷；不实现该包的服务端（如第三方 gframe 主机）会直接丢弃，无副作用。
+     */
+    public void sendRequestField() {
+        ByteBuffer buf = BufferIO.createPacket(CTOS_REQUEST_FIELD);
+        sendRaw(BufferIO.finalizePacket(buf));
+    }
+
+    /**
      * CTOS_ASK_RESEND：请服务端重发它此刻挂在本席位上的那条询问（询问丢失自愈）。
      * 无载荷；只在服务端声明 {@code HOST_CAP_ASK_RESEND} 且本机确实「答完之后什么也没收到」时
      * 由 {@code GameEngine} 的看门狗发出，服务端只会原样重发当前询问，不改引擎、不写录像。
@@ -753,6 +787,7 @@ public class DuelClient implements YGOProtocol {
             case STOC_UNDO_STATE: return "STOC_UNDO_STATE";
             case STOC_RESUME_ACK: return "STOC_RESUME_ACK";
             case STOC_PEER_LINK_STATE: return "STOC_PEER_LINK_STATE";
+            case STOC_FIELD_FINISH: return "STOC_FIELD_FINISH";
             default: return "UNKNOWN_STOC";
         }
     }
@@ -779,6 +814,7 @@ public class DuelClient implements YGOProtocol {
             case CTOS_HS_START: return "CTOS_HS_START";
             case CTOS_UNDO: return "CTOS_UNDO";
             case CTOS_ASK_RESEND: return "CTOS_ASK_RESEND";
+            case CTOS_REQUEST_FIELD: return "CTOS_REQUEST_FIELD";
             default: return "UNKNOWN_CTOS";
         }
     }

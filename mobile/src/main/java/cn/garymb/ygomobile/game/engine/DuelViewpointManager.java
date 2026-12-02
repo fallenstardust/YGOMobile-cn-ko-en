@@ -2,6 +2,7 @@ package cn.garymb.ygomobile.game.engine;
 
 import android.util.Log;
 
+import cn.garymb.ygomobile.network.YGOProtocol;
 import cn.garymb.ygomobile.render.card.CardDetailPanel;
 
 /** 对局视角管理（自 GameEngine 拆出）：本地视角显示名/座位昵称绑定、观战判定与切视角；状态（playerInfos/seatNames/tagPlayer/duelIsFirst/pendingSpectatorSwap）仍留在引擎，构造注入引擎引用。 */
@@ -150,6 +151,38 @@ public class DuelViewpointManager {
         String tmpNameTag = a.nameTag;
         a.nameTag = b.nameTag;
         b.nameTag = tmpNameTag;
+    }
+
+    /**
+     * 观战中途接入后的对局语境引导：服务端已把当前局面定向补发给本端（reload + 各区刷新，由
+     * {@code STOC_FIELD_FINISH} 或落地的 {@code MSG_RELOAD_FIELD} 触发本方法），而本端从未收过
+     * {@code STOC_DUEL_START}：{@code duelStarted}/{@code inDuel} 仍为假、决斗界面也没显示，
+     * 补发的场面只能积在数据层。本方法补齐语境并切进决斗界面。
+     * <p>观战身份按房间模式与 selfType 直接判定，不走 {@link #isSpectator()}：后者读
+     * {@code field.isTag}，而该赋值在从未收过的 STOC_DUEL_START 里，中途接入时还是上一场的残留值。
+     * <p>已在对局语境（{@code duelStarted}）时整体空转：快照对老席位只是场面重建，不该再把
+     * tag 行动位与昵称绑定回退到开局态。
+     */
+    public void enterSpectatorDuelFromSnapshot() {
+        int st = engine.client.selfType;
+        if (engine.duelStarted || engine.replayMode || engine.isSingleMode
+                || st <= (engine.gameMode == 2 ? 3 : 1)) {
+            return;
+        }
+        engine.duelStarted = true;
+        // 没有开局帧可置 inDuel，只能在此补：堆叠自愈（restoreStartPilesIfPending）与观战
+        // 切视角的前置判据都看它，不补则中途接入的观战一切界面就丢回空堆
+        engine.inDuel = true;
+        engine.siding = false;
+        engine.duelStage = YGOProtocol.DUEL_STAGE_DUELING;
+        engine.field.isTag = engine.gameMode == 2;
+        engine.tagPlayer[0] = false;
+        engine.tagPlayer[1] = false;
+        // 未收 STOC_DUEL_START 就没有昵称绑定点，按大厅座位补一次（reload 落地的 LP/张数
+        // 已按本地视角写入，两边不会错位）
+        engine.bindViewNames();
+        engine.applySpectatorViewNames();
+        engine.setEngineState(GameEngine.GameState.DUELING);
     }
 
     /** 观战视角交换（client_field.cpp ReplaySwap 实况版，与 ReplayPlayer.performSwapField 同构）：duelIsFirst 翻转 + field.swapField() + 昵称/LP 对调；仅在主线程派发链内调用 */
