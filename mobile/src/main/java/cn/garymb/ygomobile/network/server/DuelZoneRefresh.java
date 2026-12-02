@@ -1,5 +1,7 @@
 package cn.garymb.ygomobile.network.server;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -35,6 +37,18 @@ final class DuelZoneRefresh {
 
     /** Mzone/Szone 通用：遍历收集暗置段→先发本人→清零暗置段→发对手+观战。 */
     private void refreshMaskedZone(int player, int location, int flag, int useCache) {
+        byte[][] pair = fullAndMaskedZone(player, location, flag, useCache);
+        // Mzone/Szone 属队级公开信息：真 TAG 下本队两席位都收全量
+        //（对齐 tag_duel.cpp RefreshMzone/RefreshSzone 的 players[pid] 与 players[pid+1]）。
+        analyzer.broadcaster.sendTeamPairViewAndRecord(player, pair[0], pair[1]);
+    }
+
+    /**
+     * 一次查询算出同一区的 [全量, 遮蔽] 两份 MSG_UPDATE_DATA（遮蔽版把应隐去卡码的段整段清零）。
+     * 拆出来是给「只发给单条连接」的观战快照复用（见 {@link SpectatorSnapshot}），
+     * 实况广播路径与本方法的遮蔽判据、剥除揭示位的位置完全一致。
+     */
+    byte[][] fullAndMaskedZone(int player, int location, int flag, int useCache) {
         byte[] blocks = OcgDuelEngine.queryFieldCard(analyzer.pduel(), player, location, flag, useCache);
         int len = blocks.length;
         List<int[]> hidden = new ArrayList<>();
@@ -59,10 +73,7 @@ final class DuelZoneRefresh {
         for (int[] seg : hidden) {
             DuelAnalyzer.zeroRange(blocks, seg[0], seg[1] - 4);
         }
-        byte[] masked = updateDataPayload(player, location, blocks, len);
-        // Mzone/Szone 属队级公开信息：真 TAG 下本队两席位都收全量
-        //（对齐 tag_duel.cpp RefreshMzone/RefreshSzone 的 players[pid] 与 players[pid+1]）。
-        analyzer.broadcaster.sendTeamPairViewAndRecord(player, full, masked);
+        return new byte[][]{full, updateDataPayload(player, location, blocks, len)};
     }
 
     void refreshHand(int player) {
@@ -70,6 +81,12 @@ final class DuelZoneRefresh {
     }
 
     void refreshHand(int player, int flag, int useCache) {
+        byte[][] pair = fullAndMaskedHand(player, flag, useCache);
+        analyzer.broadcaster.sendDualViewAndRecord(player, pair[0], pair[1]);
+    }
+
+    /** 手卡的 [全量, 遮蔽] 两份载荷：里侧表示的手卡段整块清零（观战与对手只能看到张数） */
+    byte[][] fullAndMaskedHand(int player, int flag, int useCache) {
         byte[] blocks = OcgDuelEngine.queryFieldCard(analyzer.pduel(), player, OcgDuelEngine.LOCATION_HAND, flag, useCache);
         int len = blocks.length;
         byte[] full = updateDataPayload(player, OcgDuelEngine.LOCATION_HAND, blocks, len);
@@ -88,8 +105,7 @@ final class DuelZoneRefresh {
             }
             qpos += slen - 4;
         }
-        byte[] masked = updateDataPayload(player, OcgDuelEngine.LOCATION_HAND, blocks, len);
-        analyzer.broadcaster.sendDualViewAndRecord(player, full, masked);
+        return new byte[][]{full, updateDataPayload(player, OcgDuelEngine.LOCATION_HAND, blocks, len)};
     }
 
     void refreshGrave(int player) {
@@ -97,8 +113,13 @@ final class DuelZoneRefresh {
     }
 
     void refreshGrave(int player, int flag, int useCache) {
+        analyzer.broadcastMsg(gravePayload(player, flag, useCache));
+    }
+
+    /** 墓地整区载荷（公开信息，无双视角） */
+    byte[] gravePayload(int player, int flag, int useCache) {
         byte[] blocks = OcgDuelEngine.queryFieldCard(analyzer.pduel(), player, OcgDuelEngine.LOCATION_GRAVE, flag, useCache);
-        analyzer.broadcastMsg(updateDataPayload(player, OcgDuelEngine.LOCATION_GRAVE, blocks, blocks.length));
+        return updateDataPayload(player, OcgDuelEngine.LOCATION_GRAVE, blocks, blocks.length);
     }
 
     void refreshExtra(int player) {
@@ -197,5 +218,45 @@ final class DuelZoneRefresh {
         d[3] = (byte) sequence;
         System.arraycopy(blocks, 0, d, DuelAnalyzer.CARD_HEADER_LEN, len);
         return d;
+    }
+
+    /**
+     * 合成一条 MSG_DECK_TOP（player(1) seq(1)=0 code(4)）：code 取卡组顶（sequence = 张数-1）卡码，
+     * 高位置口径与 {@code processor.cpp} case 13 一致——顶卡姿态为 POS_FACEUP_DEFENSE（以里侧守备
+     * 表示回到卡组、翻转后仍该朝下）时置 bit31，其余情形清 bit31。卡组为空或查询失败返回 null。
+     * <p>撤回重同步（{@link UndoQuestionGuard}）与观战中途接入快照（{@link SpectatorSnapshot}）共用。
+     */
+    static byte[] deckTopPayload(long pduel, int player) {
+        int count = OcgDuelEngine.queryFieldCount(pduel, player, OcgDuelEngine.LOCATION_DECK);
+        if (count <= 0) {
+            return null;
+        }
+        byte[] blocks = OcgDuelEngine.queryCard(pduel, player, OcgDuelEngine.LOCATION_DECK,
+                count - 1, DuelAnalyzer.QUERY_CODE_POSITION, 0);
+        // 块布局 [clen(4)][flag(4)][code(4)][position(4)]，与 refreshSingle 同一口径
+        if (blocks.length < 16) {
+            return null;
+        }
+        int code = DuelAnalyzer.readInt32(blocks, 8) & 0x7fffffff;
+        if (EngineMessage.getPosition(blocks, 12) == OcgDuelEngine.POS_FACEUP_DEFENSE) {
+            code |= 0x80000000;
+        }
+        return ByteBuffer.allocate(7).order(ByteOrder.LITTLE_ENDIAN)
+                .put((byte) EngineMessage.MSG_DECK_TOP)
+                .put((byte) player)
+                .put((byte) 0)
+                .putInt(code)
+                .array();
+    }
+
+    /**
+     * 合成一条 MSG_FIELD_DISABLED（{@code type(1B) + 完整封锁掩码(int32 LE)}）：引擎只在
+     * disabled_location 变化时下发且携的是累计整值，重同步/快照末尾重发真值即可让客户端整值落位。
+     */
+    static byte[] disabledFieldPayload(int mask) {
+        return ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
+                .put((byte) EngineMessage.MSG_FIELD_DISABLED)
+                .putInt(mask)
+                .array();
     }
 }

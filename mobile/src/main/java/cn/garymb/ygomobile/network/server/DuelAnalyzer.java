@@ -19,6 +19,7 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
         this.broadcaster = new DuelViewBroadcaster(this);
         this.zoneRefresh = new DuelZoneRefresh(this);
         this.undoGuard = new UndoQuestionGuard(this);
+        this.spectatorSnapshot = new SpectatorSnapshot(this);
     }
 
     // 引擎消息解析主循环

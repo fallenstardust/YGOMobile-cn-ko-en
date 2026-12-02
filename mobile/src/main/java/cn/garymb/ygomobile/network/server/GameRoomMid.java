@@ -100,6 +100,13 @@ abstract class GameRoomMid extends GameRoomBase {
         int typeChange = (hostPlayer == dp) ? 0x10 : 0;
         int seats = seatCount();
         int pos = firstFreeSeat();
+        // 本局已经开始（猜拳/选先攻/决斗中/局间换 side）：不再放人占用空闲决斗位——开局时席位与
+        // 卡组已定档，中途插进来只会让引擎少一份卡组；新连入的一律落观战席。
+        // 旧实现靠开局时的 stopListen 把这一类连接堵在 TCP 外，现改为只停 UDP 发现（stopDiscovery），
+        // 否则观战中途接入与断线重连都无从发生。
+        if (duelInProgress()) {
+            pos = -1;
+        }
         if (pos >= 0) {
             // 通知已在房间的玩家与观战：新人进入
             byte[] enter = playerEnterPayload(dp.name, pos);
@@ -154,6 +161,13 @@ abstract class GameRoomMid extends GameRoomBase {
         }
         if (!observers.isEmpty()) {
             dp.send(STOC_HS_WATCH_CHANGE, watchChangePayload(observers.size()));
+        }
+        // 决斗中途才连入的观战：开局帧（MSG_START / STOC_DECK_COUNT）早已发完，它手上只有从今往后
+        // 的消息流，场上会一直是「没有卡组也没有额外」的空堆——在入位回执之后单独给它补一份
+        // 当前局面快照（张数 + reload + 各区遮蔽刷新 + FIELD_FINISH，见 SpectatorSnapshot）。
+        // 排在最后是为了让 JOIN_GAME/TYPE_CHANGE 先落地，客户端据 selftype 才认得出自己是观战。
+        if (dp.type == NETPLAYER_TYPE_OBSERVER && duelStage == DUEL_STAGE_DUELING && duel != null) {
+            duel.sendSpectatorSnapshot(dp);
         }
     }
 
@@ -597,9 +611,11 @@ abstract class GameRoomMid extends GameRoomBase {
                 return;
             }
         }
-        // 对齐 single_duel.cpp / tag_duel.cpp StartDuel 的 NetServer::StopListen()：开局即停监听，
-        // 决斗进行中不接受任何新连接（观战也只在开局前入座，本局中途接入无通讯可补）。
-        server.stopListen();
+        // 开局只停 UDP 发现（局域网列表不再播报正在决斗的房间），保留 TCP 接入：决斗中途连入的
+        // 客户端一律落观战席并由服务端定向补发局面快照，同时让掉线席位的 CTOS_RESUME_GAME
+        // 真能连回来（对齐 C++ single_duel.cpp/tag_duel.cpp StartDuel 的 StopListen 差异属有意扩展，
+        // 决斗位仍被 joinGame 的 duelInProgress 闸门拒绝，不会中途插席位）
+        server.stopDiscovery();
         int seats = seatCount();
         ServerConnection seat0 = players[0];
         for (int i = 0; i < seats; i++) {

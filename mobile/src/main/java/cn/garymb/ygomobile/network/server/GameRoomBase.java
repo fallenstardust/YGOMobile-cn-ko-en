@@ -184,6 +184,15 @@ abstract class GameRoomBase implements YGOProtocol {
     ServerDuel duel;
 
     /**
+     * 本局是否已经开始且尚未收尾：猜拳、选先攻、决斗中与局间换 side。用于拒绝对局中占用
+     * 空闲决斗位（中途连入的一律落观战席），也用作定向补发局面快照的前置判定。
+     */
+    boolean duelInProgress() {
+        return duelStage == DUEL_STAGE_FINGER || duelStage == DUEL_STAGE_FIRSTGO
+                || duelStage == DUEL_STAGE_DUELING || duelStage == DUEL_STAGE_SIDING;
+    }
+
+    /**
      * 最近一次「某席位正在行动」的落点与时刻（挂出询问或收到应答时刷新）。仅供人机聊天闸门使用：
      * 人机在别人回合发动卡片效果（连锁/手坑等）属于「正在行动」，其操作播报应放行；带时间窗，
      * 避免长时间放行导致回刷屏。非人机房间不读这两个字段。

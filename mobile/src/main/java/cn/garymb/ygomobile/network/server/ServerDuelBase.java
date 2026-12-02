@@ -449,6 +449,18 @@ abstract class ServerDuelBase implements YGOProtocol {
         room.duelStage = DUEL_STAGE_FIRSTGO;
     }
 
+    /**
+     * 决斗中途连入的观战席位索取当前局面（{@code CTOS_REQUEST_FIELD}，或 {@code joinGame} 落观战席时
+     * 服务端主动补发）：转交 {@link DuelAnalyzer#sendSpectatorSnapshot} 按观战遮蔽口径定向下发一批
+     * 快照；不在本局引擎运行时（{@code pduel==0}，如 match 局间换 side 的空白窗口）空操作。
+     */
+    void sendSpectatorSnapshot(ServerConnection sink) {
+        if (pduel == 0L || analyzer == null) {
+            return;
+        }
+        analyzer.sendSpectatorSnapshot(sink);
+    }
+
     // ==================================================================
     // 玩家应答 / 计时 / 投降 / 结束
     // ==================================================================

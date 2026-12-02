@@ -175,6 +175,13 @@ abstract class DuelAnalyzerBase implements YGOProtocol {
     DuelViewBroadcaster broadcaster;
     DuelZoneRefresh zoneRefresh;
     UndoQuestionGuard undoGuard;
+    SpectatorSnapshot spectatorSnapshot;
+
+    /**
+     * 决斗中途接入的观战席位：定向补发当前局面快照（张数 + reload + 各区遮蔽刷新 +
+     * STOC_FIELD_FINISH），实现见 {@link SpectatorSnapshot}；不在对局中时为空操作。
+     */
+    void sendSpectatorSnapshot(ServerConnection sink) { spectatorSnapshot.sendTo(sink); }
 
     /** 进入/退出静默重放：清零捕获槽，后续 analyze 只录不发（实现见 UndoQuestionGuard）。 */
     void beginSilentReplay() { undoGuard.beginSilentReplay(); }

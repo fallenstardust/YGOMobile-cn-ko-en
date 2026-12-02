@@ -51,6 +51,13 @@ public interface YGOProtocol {
      * 其中原本恒为 0 的 gameid 位置改填请求恢复的席位号。
      */
     int CTOS_RESUME_GAME = 0x28;
+    /**
+     * 索取当前局面（gframe 已定义但双方从未实现过的保留包号，本工程启用）：观战席位在决斗中途
+     * 入房时手上没有开局帧（{@code MSG_START} / {@code STOC_DECK_COUNT} 都不会再发一次），卡组与额外
+     * 堆叠无从建立。本端入座为观战后即发本包，实现方服务端回一整批定向快照并以
+     * {@link #STOC_FIELD_FINISH} 收尾；不了解该包号的第三方服务器直接丢弃，无副作用。
+     */
+    int CTOS_REQUEST_FIELD = 0x30;
 
     int STOC_GAME_MSG = 0x1;
     int STOC_ERROR_MSG = 0x2;
@@ -74,6 +81,13 @@ public interface YGOProtocol {
     int STOC_HS_PLAYER_CHANGE = 0x21;
     int STOC_HS_WATCH_CHANGE = 0x22;
     int STOC_TEAMMATE_SURRENDER = 0x23;
+    /**
+     * 局面快照批次结束（gframe 保留包号，本工程启用）：紧跟在定向补发的
+     * {@code STOC_DECK_COUNT + MSG_RELOAD_FIELD + 各区刷新} 批次末尾下发给那一条连接，
+     * 客户端据它判定“中途接入的观战已拿到完整局面”，切进决斗界面并回填回合态。
+     * 载荷 {@code [turn(1B)][currentPlayer(1B)][phase(u16 LE)]}（reload 帧不携这三项），
+     * 旧实现或不带载荷时客户端按 -1 跳过回填。
+     */
     int STOC_FIELD_FINISH = 0x30;
     /** 撤回结果（本工程扩展包号）：载荷 [result(1B)][turn(1B)][currentPlayer(1B)][phase(u16 LE)]，
      *  result 为 UNDO_ACK_* 之一；除拒绝外，每种结果之后紧跟一条 MSG_RELOAD_FIELD 全量重同步。 */

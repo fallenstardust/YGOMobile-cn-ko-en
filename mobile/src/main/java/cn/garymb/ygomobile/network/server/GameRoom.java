@@ -98,6 +98,14 @@ public final class GameRoom extends GameRoomMid {
                 }
                 break;
             }
+            case CTOS_REQUEST_FIELD: {
+                // 观战索取当前局面（gframe 保留包号，本工程启用）：只对观战席位有意义——决斗位自己
+                // 那份开局帧已经发过，重复补一份 reload 只会把它刚建好的场面重刷一次并归零回合数
+                if (duel != null && conn.type == NETPLAYER_TYPE_OBSERVER) {
+                    duel.sendSpectatorSnapshot(conn);
+                }
+                break;
+            }
             case CTOS_TIME_CONFIRM: {
                 if (duel != null) {
                     duel.timeConfirm(conn);

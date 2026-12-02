@@ -355,6 +355,19 @@ public final class LanGameServer implements YGOProtocol {
         closeQuietly(udpSocket);
     }
 
+    /**
+     * 开局后只停「发现」不停「接入」：关闭 UDP 广播（局域网房间列表不再播报正在决斗的房间），
+     * 保留 TCP 监听，让决斗中途连入的客户端能坐进观战席（入座后由服务端定向补发局面快照，
+     * 见 {@code GameRoomMid#joinGame} 与 {@code SpectatorSnapshot}）。
+     * <p>旧实现在开局即 {@link #stopListen()} 把 TCP 也关掉，中途观战与断线重连都接不进来
+     *（{@code CTOS_RESUME_GAME} 的处理因此永远走不到），与 C++ {@code NetServer::StopListen} 同形；
+     * 本方法是有意偏离该形态的功能扩展，非观战席位在对局中仍会被拒（见 {@code joinGame}）。
+     */
+    public void stopDiscovery() {
+        closeQuietly(udpSocket);
+        udpSocket = null;
+    }
+
     /** 完全停止服务器：结束在跑的对局、关闭全部连接与线程、停止执行器。对齐 {@code NETServer::StopServer}。 */
     public void stopServer() {
         synchronized (lifecycleLock) {

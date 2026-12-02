@@ -2,11 +2,8 @@ package cn.garymb.ygomobile.network.server;
 
 import android.util.Log;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.Arrays;
 
-import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.network.YGOProtocol;
 
 /**
@@ -73,7 +70,7 @@ final class UndoQuestionGuard implements YGOProtocol {
             if (analyzer.liveDeckReversed) {
                 analyzer.broadcastMsg(new byte[]{(byte) EngineMessage.MSG_REVERSE_DECK});
                 for (int p = 0; p < 2; p++) {
-                    byte[] top = deckTopPayload(p);
+                    byte[] top = DuelZoneRefresh.deckTopPayload(analyzer.pduel(), p);
                     if (top != null) {
                         analyzer.broadcastMsg(top);
                     }
@@ -85,7 +82,7 @@ final class UndoQuestionGuard implements YGOProtocol {
             //（召唤/入场即封、不进连锁）落戳为 0，剪除判据永不成立。这里按静默重放导出的引擎真值
             // 无条件补发一条完整掩码（与实况同一条 applyFieldDisabled 路径）：仍在封的格保留、
             // 已解禁的格即时清掉。整局重放自行回到回退点的席位经 undoResyncBurst 闸门跳过。
-            analyzer.broadcastMsg(disabledFieldPayload(analyzer.liveDisabledField));
+            analyzer.broadcastMsg(DuelZoneRefresh.disabledFieldPayload(analyzer.liveDisabledField));
             int responder = analyzer.room.lastResponse;
             byte[] terminal = analyzer.silentTerminal;
             // 状态门复位无条件先做（旧实现把它排在重挂可行性判定之后，一旦早退就连复位一起跳过）：
@@ -120,46 +117,6 @@ final class UndoQuestionGuard implements YGOProtocol {
             analyzer.undoResyncBurst = false;
             analyzer.recordSuppressed = false;
         }
-    }
-
-    /**
-     * 合成一条 MSG_DECK_TOP（player(1) seq(1)=0 code(4)）：code 取卡组顶（sequence = 张数-1）卡码，
-     * 高位置口径与 {@code processor.cpp} case 13 一致——顶卡姿态为 POS_FACEUP_DEFENSE（以里侧守备
-     * 表示回到卡组、翻转后仍该朝下）时置 bit31，其余情形清 bit31。卡组为空或查询失败返回 null。
-     */
-    private byte[] deckTopPayload(int player) {
-        int count = OcgDuelEngine.queryFieldCount(analyzer.pduel(), player, OcgDuelEngine.LOCATION_DECK);
-        if (count <= 0) {
-            return null;
-        }
-        byte[] blocks = OcgDuelEngine.queryCard(analyzer.pduel(), player, OcgDuelEngine.LOCATION_DECK,
-                count - 1, DuelAnalyzer.QUERY_CODE_POSITION, 0);
-        // 块布局 [clen(4)][flag(4)][code(4)][position(4)]，与 DuelZoneRefresh.refreshSingle 同一口径
-        if (blocks.length < 16) {
-            return null;
-        }
-        int code = DuelAnalyzer.readInt32(blocks, 8) & 0x7fffffff;
-        if (EngineMessage.getPosition(blocks, 12) == OcgDuelEngine.POS_FACEUP_DEFENSE) {
-            code |= 0x80000000;
-        }
-        return ByteBuffer.allocate(7).order(ByteOrder.LITTLE_ENDIAN)
-                .put((byte) EngineMessage.MSG_DECK_TOP)
-                .put((byte) player)
-                .put((byte) 0)
-                .putInt(code)
-                .array();
-    }
-
-    /**
-     * 合成一条 MSG_FIELD_DISABLED（{@code type(1B) + 完整封锁掩码(int32 LE)}，协议侧位布局）：
-     * 引擎只在 disabled_location 变化时下发该消息且携的是累计整值（processor.cpp
-     * refresh_location_info），故重同步批末尾直接重发重放导出的真值即可让客户端整值落位。
-     */
-    private static byte[] disabledFieldPayload(int mask) {
-        return ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
-                .put((byte) EngineMessage.MSG_FIELD_DISABLED)
-                .putInt(mask)
-                .array();
     }
 
     /**
