@@ -242,11 +242,14 @@ public final class ExCardIncrementalUpdate {
                         + versionHash.substring(0, 12) + "..，本次检查到的 version.txt 是 \"" + dataVersion + "\"");
             }
 
-            //ypk 里应有的条目：expansions/ 下的文件，去掉顶层 .json/.txt（版本与列表文件，完整 ypk 里也没有）
+            //ypk 里应有的条目：expansions/ 下的文件，去掉顶层 .json/.txt（版本与列表文件，完整 ypk 里也没有），
+            //也去掉顶层 lflist.conf：先行卡发版时 ypk 先打好，服务器禁限卡表比 master 新时才在之后放进
+            //MyCard 的包，完整 ypk 里没有。合成进 ypk 的话 LimitManager 会先读它再读内置表，表名列表重复
             Map<String, String> target = new LinkedHashMap<>();
             for (Map.Entry<String, String> e : checksums.entrySet()) {
                 String name = e.getKey().startsWith(ROOT) ? e.getKey().substring(ROOT.length()) : "";
-                if (!name.isEmpty() && !(name.indexOf('/') < 0 && (name.endsWith(".json") || name.endsWith(".txt")))) {
+                if (!name.isEmpty() && !name.equals("lflist.conf")
+                        && !(name.indexOf('/') < 0 && (name.endsWith(".json") || name.endsWith(".txt")))) {
                     target.put(name, e.getValue());
                 }
             }
