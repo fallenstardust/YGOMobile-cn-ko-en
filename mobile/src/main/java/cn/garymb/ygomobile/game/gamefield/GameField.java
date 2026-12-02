@@ -725,16 +725,21 @@ public class GameField {
      * 只在 Clear 之后调用 Initial 的口径等价，且重复调用不会叠卡），容量不足时自动补长。
      */
     public void initial(int player, int deckc, int extrac, int sidec) {
-        buildPile(players[player].deck, player, CardLocation.Deck.value(), deckc);
-        buildPile(players[player].extra, player, CardLocation.Extra.value(), extrac);
-        buildPile(players[player].removed, player, CardLocation.Removed.value(), sidec);
+        buildPile(players[player].deck, player, CardLocation.Deck.value(), deckc, MAX_DECK);
+        buildPile(players[player].extra, player, CardLocation.Extra.value(), extrac, MAX_EXTRA);
+        buildPile(players[player].removed, player, CardLocation.Removed.value(), sidec, MAX_REMOVED);
         noteStartPiles(player, deckc, extrac);
     }
 
-    /** 按张数重建单个堆区（定长 null 填充列表内覆盖，容量不够则增长） */
-    private void buildPile(List<ClientCard> list, int player, int location, int count) {
+    /**
+     * 按张数重建单个堆区（定长 null 填充列表内覆盖，容量不够则增长）。
+     * 张数按堆区上限封顶：帧内值只到 uint16，脏报文或异构服务端可能给出离谱张数，
+     * 不封顶就会一次性建出数万张占位卡（旧写法被定长容量意外挡住）。
+     */
+    private void buildPile(List<ClientCard> list, int player, int location, int count, int cap) {
         for (int i = 0; i < list.size(); i++) list.set(i, null);
-        for (int i = 0; i < count; i++) {
+        int total = Math.min(count, cap);
+        for (int i = 0; i < total; i++) {
             while (list.size() <= i) list.add(null);
             ClientCard pcard = new ClientCard();
             pcard.owner = player;
@@ -798,8 +803,8 @@ public class GameField {
         int deckLoc = CardLocation.Deck.value();
         int extraLoc = CardLocation.Extra.value();
         for (int p = 0; p < 2; p++) {
-            buildPile(players[p].deck, p, deckLoc, keepDeck[p]);
-            buildPile(players[p].extra, p, extraLoc, keepExtra[p]);
+            buildPile(players[p].deck, p, deckLoc, keepDeck[p], MAX_DECK);
+            buildPile(players[p].extra, p, extraLoc, keepExtra[p], MAX_EXTRA);
         }
         return keepDeck[0] + keepExtra[0] + keepDeck[1] + keepExtra[1] > 0;
     }
