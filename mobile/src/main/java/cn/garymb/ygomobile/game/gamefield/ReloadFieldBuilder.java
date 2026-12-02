@@ -129,6 +129,9 @@ public class ReloadFieldBuilder {
         }
         // C++ L4378：RefreshAllCards 重算全场落点（场上/手卡/墓地/除外/额外摆放位置即此恢复）
         field.refreshAllCards();
+        // 堆叠已按快照张数全量重建：刷新自愈留存，否则上面 clear() 登记的待自愈标记
+        // 会在下一次场景变更时把刚重建好的卡组/额外再按重载前的旧张数抹平重建一次
+        field.syncStartPiles();
         // 链信息：cnt(1) + cnt×[code(4) pcc pcl pcs subs cc cl cs(各1) desc(4)]
         int chainCnt = 0;
         if (data.remaining() >= 1) {

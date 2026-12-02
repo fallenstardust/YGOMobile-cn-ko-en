@@ -202,6 +202,9 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
 
     @Override
     public void onFieldChanged() {
+        // 堆叠自愈先于重绘：对局内任何一次场景变更都可能刚被 UI 切换清过场，
+        // 按留存张数把卡组/额外堆叠补回来（与「谁清的场」解耦，见 GameEngine）
+        if (activity.engine != null) activity.engine.restoreStartPilesIfPending();
         activity.fieldCtl.invalidate();
         activity.runOnUiThread(() -> {
             activity.topInfoManager.updateCardCountDisplay(activity.engine.getField());

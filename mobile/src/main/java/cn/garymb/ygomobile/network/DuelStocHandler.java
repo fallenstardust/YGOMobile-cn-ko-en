@@ -140,7 +140,8 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         // STOC_DECK_COUNT 在 STOC_DUEL_START 之后、MSG_START 之前下发双方卡组/额外/副卡组数量，
         // 供猜拳阶段在场地展示「卡组堆叠 / 额外卡组堆叠 / 除外区堆叠(显示副卡组数量)」。
         // 对齐 duelclient.cpp STOC_DECK_COUNT L584-598：C++ 用字面量 Initial(0)/Initial(1)（本地视角），
-        // 故此处不经 localPlayer 映射；field 已由 onDuelStart 清空，这里只填充不重复 clear。
+        // 故此处不经 localPlayer 映射；initial 自身就是把三个堆区按声明张数重建（不累加），
+        // 并把张数记入 GameField 自愈留存。
         engine.field.initial(0, deck0, extra0, side0);
         engine.field.initial(1, deck1, extra1, side1);
         engine.mainHandler.post(() -> {
@@ -150,6 +151,11 @@ public class DuelStocHandler implements DuelClient.ClientListener {
 
     @Override
     public void onDuelStart() {
+        // 先落 inDuel 再硬清场：prepareNewDuel 把 field.clear() 作为队列首条动作同步排空，
+        // 排空尾又回调 onFieldChanged，而堆叠自愈只在真正对局中回填（见
+        // GameEngine.restoreStartPilesIfPending）——不先置假就会把上一局的卡组/额外堆叠
+        // 原地复活一次，新一局的 MSG_START 尚未落地时看上去就是残留旧局面
+        engine.inDuel = false;
         // 新一局开场硬复位（对齐 C++ STOC_DUEL_START 的 dField.Clear()）：同步丢弃上一局遗留的
         // 待派发消息与动画/持闸状态，并把清场作为新一局的第一条串行动作——旧实现把清场排到队列
         // 尾，若上一局在对方动画播完前投降，会先把旧动画（含投降演出）全部播完才开始新一局。
@@ -174,7 +180,6 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         engine.soloSideSession = 0;
         engine.bindViewNames();
         engine.duelStarted = true;
-        engine.inDuel = false;
         engine.siding = false;
         // 新一局开球前重置先攻交换标志，避免上一局的交换状态泄漏到本局“等待先攻结果”窗口
         // 使同阵营聊天错分到右侧。

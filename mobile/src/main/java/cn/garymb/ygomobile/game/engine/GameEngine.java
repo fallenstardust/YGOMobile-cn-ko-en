@@ -808,6 +808,19 @@ public class GameEngine {
     public void prepareNewDuel() { gate.prepareNewDuel(); }
 
     /**
+     * 对局内堆叠自愈：场地被清（决斗中切卡组编辑、界面切换触达 hideGameUI 等）抹掉卡组与额外
+     * 堆叠后，按 {@code GameField} 在抹除前留存的张数重建一次。
+     * <p>为何必须与「谁清的场」解耦：开局堆叠只由那一条 {@code MSG_START}（观战席位不收
+     * {@code STOC_DECK_COUNT}）建立，消息流不会重发，清掉就再也建不回来，表现为双方卡组/额外
+     * 不显示或打开卡组编辑返回后消失。只在真正对局中回填：局间清场与新一局的
+     * {@code MSG_START} 各自会重建，抢先回填只会多一次无效建堆。回放由 ReplayPlayer 自建初始场。
+     */
+    public void restoreStartPilesIfPending() {
+        if (replayMode || !inDuel || field == null) return;
+        field.repairWipedPiles();
+    }
+
+    /**
      * 把一次性动作排到通讯队列尾部执行，使其与 {@code MSG_*} 同序（对齐 C++ ClientAnalyze 的单条串行链）。
      * 供会清空/重建场地的 {@code STOC_*}（STOC_DUEL_START / STOC_CHANGE_SIDE / STOC_WAITING_SIDE）使用，
      * 避免观战积压时清场插到「下一局 MSG_START 已建好的堆叠」之后；实现见 MsgDispatchGate。

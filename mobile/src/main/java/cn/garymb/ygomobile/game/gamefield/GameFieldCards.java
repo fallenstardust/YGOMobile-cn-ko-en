@@ -533,6 +533,8 @@ public class GameFieldCards {
         int tmpExtraP = field.extraPCount[0];
         field.extraPCount[0] = field.extraPCount[1];
         field.extraPCount[1] = tmpExtraP;
+        // 堆叠自愈留存同为本地视角索引，随两席列表一并换位，否则清场后按另一侧的张数建堆
+        field.swapStartPiles();
         for (ClientCard card : field.overlayCards) {
             if (card != null) card.controler = 1 - card.controler;
         }

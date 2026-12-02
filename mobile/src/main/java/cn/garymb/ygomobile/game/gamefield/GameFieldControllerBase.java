@@ -276,6 +276,9 @@ abstract class GameFieldControllerBase implements GameFieldView.OnCardClickListe
     }
 
     public void show() {
+        // 回到决斗场先补回被离场清掉的卡组/额外堆叠：hideGameUI→hide() 会 clear() 场面
+        //（决斗中打开卡组编辑即此路），而消息流不会重发开局帧，不在此自愈就是永久空堆
+        if (engine != null) engine.restoreStartPilesIfPending();
         if (viewController != null) viewController.show();
         if (topInfoManager != null) topInfoManager.show();
         // 离场 hide() 把聊天/提示容器置 GONE，进入决斗必须恢复：提示栏 tv_hint_message
