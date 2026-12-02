@@ -196,9 +196,10 @@ public class MessageUIHandler {
         engine.field.dInfo.lp[p0] = lp0;
         engine.field.dInfo.lp[p1] = lp1;
         // ClientField::Initial（duelclient.cpp L1644-1652）：帧内 deckc/extrac 直接用，为双方卡组/
-        // 额外创建全部 ClientCard（背面朝下、带堆叠高度）。与 C++ 一致，本端不留任何张数缓存、
-        // 不做回退：服务端把帧内张数留 0 时就同样不建堆叠。观战席位也不补建手卡——开局发牌属隐私，
+        // 额外创建全部 ClientCard（背面朝下、带堆叠高度）。张数恒以帧内值为准，不做估算回退：
+        // 服务端把帧内张数留 0 时就同样不建堆叠。观战席位也不补建手卡——开局发牌属隐私，
         // 引擎不给观战下发手卡的 MSG_MOVE，桌面 gframe 同样不显示双方手卡。
+        // 本次建堆的张数同时进了 GameField 的自愈留存：之后若被切界面清过场，按它回填。
         engine.field.initial(p0, deck0, extra0, 0);
         engine.field.initial(p1, deck1, extra1, 0);
         // 回放（含带消息流录像 MSG_START）不切 DUELING 状态：该状态会经 EngineCallbackDelegate 弹底部行动区，回放左侧面板只应显示录像控制条

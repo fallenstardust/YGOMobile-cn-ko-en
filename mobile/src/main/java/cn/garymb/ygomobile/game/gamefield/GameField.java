@@ -109,6 +109,14 @@ public class GameField {
 
         public void clear() {
             lp = 8000;
+            // 堆区列表是「定长 null 填充、头部压实」结构：size() 是容量不是张数。曾被按张数
+            // 裁短列表的操作（TAG 换人）削掉的容量必须在此补回，否则下一局 initial 建堆会被
+            // 容量静默截断，表现为卡组/额外张数不是 0 但少于服务端声明的实际张数
+            restoreCapacity(deck, MAX_DECK);
+            restoreCapacity(hand, MAX_HAND);
+            restoreCapacity(grave, MAX_GRAVE);
+            restoreCapacity(removed, MAX_REMOVED);
+            restoreCapacity(extra, MAX_EXTRA);
             for (int i = 0; i < deck.size(); i++) deck.set(i, null);
             for (int i = 0; i < hand.size(); i++) hand.set(i, null);
             for (int i = 0; i < monsterZone.size(); i++) monsterZone.set(i, null);
@@ -117,6 +125,11 @@ public class GameField {
             for (int i = 0; i < removed.size(); i++) removed.set(i, null);
             for (int i = 0; i < extra.size(); i++) extra.set(i, null);
             fieldSpell = null;
+        }
+
+        /** 把定长堆区列表补回应有容量（只增不减，多出的容量原样保留） */
+        private static void restoreCapacity(List<ClientCard> list, int capacity) {
+            while (list.size() < capacity) list.add(null);
         }
 
         public List<ClientCard> getLocationList(int loc) {
@@ -199,6 +212,9 @@ public class GameField {
     /** C++ duelclient.cpp L2958 appear = quick_animation ? 12 : 20（本工程无快动画开关，取 20）：MSG_MOVE pl==0 / cl==0 出现与消失卡片的淡入淡出帧数 */
     public static final int APPEAR_FRAME = 20;
     final List<PendingOverlay> pendingOverlays = new ArrayList<>();
+    final int[] keepDeck = new int[2];
+    final int[] keepExtra = new int[2];
+    boolean pilesWiped;
     public int[] extraPCount = new int[2];
     public long disabledField;
     /** 待落地的「禁用区域」选择结果（本地视角，位布局同 disabledField）：
@@ -388,6 +404,10 @@ public class GameField {
     }
 
     public void clear() {
+        // 抹除前先留存双方卡组/额外当时的真实张数并登记待自愈：对局内的清场（切卡组编辑、
+        // 局间切换、断开前后）会把 MSG_START 建好的堆叠一并抹掉，而消息流不会重发开局帧，
+        // 无留存就再也建不回来（观战席位唯一来源就是那一条 MSG_START，表现为堆叠不显示或消失）
+        capturePiles();
         for (int i = 0; i < 2; i++) {
             players[i].clear();
             deckAct[i] = false;
@@ -698,37 +718,90 @@ public class GameField {
         }
     }
 
+    /**
+     * 开局堆叠建立（对齐 ClientField::Initial）：服务端声明多少张就建多少张背面占位卡。
+     * <p>旧实现以 {@code i < 列表.size()} 为上限追加，而定长列表的 size() 是容量不是张数，
+     * 容量一旦被 TAG 换人裁短就静默截断；本方法改为先腾空该三个堆区再按张数重建（与 C++
+     * 只在 Clear 之后调用 Initial 的口径等价，且重复调用不会叠卡），容量不足时自动补长。
+     */
     public void initial(int player, int deckc, int extrac, int sidec) {
-        for (int i = 0; i < deckc && i < players[player].deck.size(); i++) {
+        buildPile(players[player].deck, player, CardLocation.Deck.value(), deckc);
+        buildPile(players[player].extra, player, CardLocation.Extra.value(), extrac);
+        buildPile(players[player].removed, player, CardLocation.Removed.value(), sidec);
+        noteStartPiles(player, deckc, extrac);
+    }
+
+    /** 按张数重建单个堆区（定长 null 填充列表内覆盖，容量不够则增长） */
+    private void buildPile(List<ClientCard> list, int player, int location, int count) {
+        for (int i = 0; i < list.size(); i++) list.set(i, null);
+        for (int i = 0; i < count; i++) {
+            while (list.size() <= i) list.add(null);
             ClientCard pcard = new ClientCard();
             pcard.owner = player;
             pcard.controler = player;
-            pcard.location = CardLocation.Deck.value();
+            pcard.location = location;
             pcard.sequence = i;
             pcard.position = CardPosition.FaceDownDefence.value();
-            players[player].deck.set(i, pcard);
+            list.set(i, pcard);
             setCardPos(pcard);
         }
-        for (int i = 0; i < extrac && i < players[player].extra.size(); i++) {
-            ClientCard pcard = new ClientCard();
-            pcard.owner = player;
-            pcard.controler = player;
-            pcard.location = CardLocation.Extra.value();
-            pcard.sequence = i;
-            pcard.position = CardPosition.FaceDownDefence.value();
-            players[player].extra.set(i, pcard);
-            setCardPos(pcard);
+    }
+
+    /** 抹除前留存双方卡组/额外当时的真实张数，并只在确有待回填的堆叠时登记待自愈 */
+    private void capturePiles() {
+        int deckLoc = CardLocation.Deck.value();
+        int extraLoc = CardLocation.Extra.value();
+        keepDeck[0] = getCardCount(0, deckLoc);
+        keepExtra[0] = getCardCount(0, extraLoc);
+        keepDeck[1] = getCardCount(1, deckLoc);
+        keepExtra[1] = getCardCount(1, extraLoc);
+        pilesWiped = keepDeck[0] + keepExtra[0] + keepDeck[1] + keepExtra[1] > 0;
+    }
+
+    /** 开局帧按张数建好堆叠（MSG_START / STOC_DECK_COUNT）：刷新留存并撤销待自愈登记 */
+    private void noteStartPiles(int player, int deckc, int extrac) {
+        keepDeck[player] = deckc;
+        keepExtra[player] = extrac;
+        pilesWiped = false;
+    }
+
+    /** 堆叠已由消息流自行重建（MSG_RELOAD_FIELD 全量重载、TAG 换人）：按场上真实张数刷新留存 */
+    public void syncStartPiles() {
+        int deckLoc = CardLocation.Deck.value();
+        int extraLoc = CardLocation.Extra.value();
+        for (int p = 0; p < 2; p++) {
+            keepDeck[p] = getCardCount(p, deckLoc);
+            keepExtra[p] = getCardCount(p, extraLoc);
         }
-        for (int i = 0; i < sidec && i < players[player].removed.size(); i++) {
-            ClientCard pcard = new ClientCard();
-            pcard.owner = player;
-            pcard.controler = player;
-            pcard.location = CardLocation.Removed.value();
-            pcard.sequence = i;
-            pcard.position = CardPosition.FaceDownDefence.value();
-            players[player].removed.set(i, pcard);
-            setCardPos(pcard);
+        pilesWiped = false;
+    }
+
+    /** 视角互换：留存按本地视角索引存放，随 players 两席一并换位 */
+    public void swapStartPiles() {
+        int t = keepDeck[0];
+        keepDeck[0] = keepDeck[1];
+        keepDeck[1] = t;
+        t = keepExtra[0];
+        keepExtra[0] = keepExtra[1];
+        keepExtra[1] = t;
+    }
+
+    /**
+     * 清场后堆叠自愈：把被抹掉的卡组/额外堆叠按留存张数重建，回填一次即撤销登记。
+     * 只重建卡组与额外两区——除外区可能正放着本局真实的除外卡，开局副卡组占位不参与自愈。
+     *
+     * @return true 表示确实重建了堆叠（调用方需重刷场景）
+     */
+    public boolean repairWipedPiles() {
+        if (!pilesWiped) return false;
+        pilesWiped = false;
+        int deckLoc = CardLocation.Deck.value();
+        int extraLoc = CardLocation.Extra.value();
+        for (int p = 0; p < 2; p++) {
+            buildPile(players[p].deck, p, deckLoc, keepDeck[p]);
+            buildPile(players[p].extra, p, extraLoc, keepExtra[p]);
         }
+        return keepDeck[0] + keepExtra[0] + keepDeck[1] + keepExtra[1] > 0;
     }
 
     /**

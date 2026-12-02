@@ -258,7 +258,8 @@ public class DeckHandMotionManager {
         // duelclient.cpp MSG_SHUFFLE_DECK L2620-2657：卡组不足 2 张直接返回（无声无动画）
         final int p = engine.localPlayer(data.get() & 1);
         final List<ClientCard> deck = engine.field.players[p].deck;
-        if (deck.size() < 2) return;
+        // 不足 2 张直接返回：定长列表的 size() 是容量，判据必须取实际张数
+        if (engine.field.getCardCount(p, CardLocation.Deck.value()) < 2) return;
         final boolean rev = engine.field.deckReversed;
         if (rev) {
             // L2626-2631：先置 deck_reversed=false 使正向排布为新落点，逐张 10 帧移过去，

@@ -78,8 +78,10 @@ public class TagSwapApplier {
         resizeTagPile(field, p, CardLocation.Extra.value(), extraCodes.length, extraCodes, true);
         field.extraPCount[p] = pcount;
         List<ClientCard> deck = field.players[p].deck;
-        if (!deck.isEmpty() && topcode != 0) {
-            ClientCard top = deck.get(deck.size() - 1);
+        int deckCount = field.getCardCount(p, CardLocation.Deck.value());
+        if (deckCount > 0 && topcode != 0) {
+            // 顶卡是实际张数的最后一张：定长列表的 size()-1 是尾部空位（取到 null 就静默丢掉顶卡卡码）
+            ClientCard top = deck.get(deckCount - 1);
             // C++ L4266-4267 直接赋值 code（不走 SetCode）：卡组顶卡码仅供堆叠区查看，
             // 无旧卡码进 chain_code 的飞行展示需求
             if (top != null) top.code = topcode;
@@ -88,16 +90,25 @@ public class TagSwapApplier {
         field.updateHandLayout(0, 8);
         field.updateHandLayout(1, 8);
         field.refreshCardCountDisplay();
+        // 换人后两区的张数已变：同步刷新自愈留存，后续若被清场不会按开局数回建
+        field.syncStartPiles();
     }
 
     private void resizeTagPile(GameField field, int p, int loc, int count, int[] codes, boolean animate) {
         List<ClientCard> list = field.players[p].getLocationList(loc);
         if (list == null) return;
-        // Java 堆区列表为 null 填充定长（removeCard 置尾 null 不缩表），C++ 为 vector
-        // pop_back/push_back：先压实尾部空位，再以实际长度语义增删
-        while (!list.isEmpty() && list.get(list.size() - 1) == null) list.remove(list.size() - 1);
-        while (list.size() > count) {
-            ClientCard c = list.remove(list.size() - 1);
+        // Java 堆区列表是「定长 null 填充、头部压实」结构（size() 是容量不是张数，C++ 为可变 vector）：
+        // 增删一律在列表内部 set(null)/set(card) 完成，绝不调用 List.remove 裁短容量。
+        // 旧实现先把尾部空位 pop 掉再把长度当张数用，容量被永久削短，下一局 MSG_START 的
+        // initial 建堆就被截断（TAG 与观战再开局时卡组/额外张数不是 0 但少于实际，甚至为 0）
+        int real = 0;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i) != null) real++;
+        }
+        while (real > count) {
+            real--;
+            ClientCard c = list.get(real);
+            list.set(real, null);
             if (c == null) continue;
             if (loc == CardLocation.Extra.value() && c.isFaceUp()) field.extraPCount[p]--;
             // 淡出期间渲染层按离场前的堆区回退取绘制分支与卡背（同 MoveEventApplier cl==0 分支）
@@ -109,13 +120,15 @@ public class TagSwapApplier {
             field.fadeCard(c, 5, GameField.APPEAR_FRAME);
             field.fadingCards.add(c);
         }
-        while (list.size() < count) {
+        while (real < count) {
+            while (list.size() <= real) list.add(null);
             ClientCard c = new ClientCard();
             c.owner = p;
             c.controler = p;
             c.location = loc;
-            c.sequence = list.size();
-            list.add(c);
+            c.sequence = real;
+            list.set(real, c);
+            real++;
         }
         for (int i = 0; i < list.size(); i++) {
             ClientCard c = list.get(i);
