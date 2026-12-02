@@ -225,7 +225,8 @@ abstract class DragFrameLayoutBase extends FrameLayout {
             // 点横条手动恢复：键盘抬起期间一律不响应（用户规格）——此刻展开会让铺满窗口
             // 的弹窗重新盖住键盘区吞掉输入法触摸（真机结论），且键盘收起时还原序列本就会
             // 自动展开输入法接管的收缩并复原窗口，抬起期间点击既失效又无必要；
-            // 输入法收起（ImePopupAdjuster.isImeUp()==false）后横条恢复可点
+            // 输入法收起（ImePopupAdjuster.isImeUp()==false）后横条恢复可点；该判定已改为实测优先
+            // 并自带滞留校正，否则漏收一次“键盘收起”事件就会让本 dialog 永久点不开
             collapseBar.setOnClickListener(v -> {
                 if (ImePopupAdjuster.isImeUp()) return;
                 setCollapsed(false);

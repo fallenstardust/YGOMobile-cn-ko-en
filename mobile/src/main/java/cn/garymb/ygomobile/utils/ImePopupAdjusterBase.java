@@ -1,12 +1,15 @@
 package cn.garymb.ygomobile.utils;
 
 import android.content.Context;
+import android.graphics.Rect;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -364,6 +367,27 @@ abstract class ImePopupAdjusterBase {
         int[] loc = new int[2];
         chat.getLocationOnScreen(loc);
         return loc[1] > 0 ? loc[1] : -1;
+    }
+
+    /**
+     * 实测输入法此刻是否在屏：1=显示、0=未显示、-1=无参照物不可判（调用方退回事件锁存态）。
+     * API 30+ 取窗口 insets 的 IME 可见性（权威值）；更早版本退回「窗口高 − 可见帧底边」
+     * 经验判定，阈值与 {@code ChatInputUI.isImeVisible} 同口径，保证与驱动 {@code sImeUp}
+     * 的看门狗用同一把尺子量，不会因判据不同而互相否证。
+     */
+    protected static int measureImeShowing() {
+        View chat = sChatInput != null ? sChatInput.get() : null;
+        View root = chat != null ? chat.getRootView() : null;
+        if (root == null || !root.isAttachedToWindow()) return -1;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsets insets = root.getRootWindowInsets();
+            if (insets != null) return insets.isVisible(WindowInsets.Type.ime()) ? 1 : 0;
+        }
+        int total = root.getHeight();
+        if (total <= 0) return -1;
+        Rect frame = new Rect();
+        root.getWindowVisibleDisplayFrame(frame);
+        return total - frame.bottom > total * 0.15f ? 1 : 0;
     }
 
     /**

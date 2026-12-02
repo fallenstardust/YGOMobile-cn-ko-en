@@ -265,8 +265,22 @@ public final class ImePopupAdjuster extends ImePopupAdjusterMid {
         schedule(0L);
     }
 
-    /** 当前输入法态（dialog 需要在显示时判断是否立即抬升时可用） */
+    /**
+     * 当前输入法态（dialog 需要在显示时判断是否立即抬升、收缩横条需要判断键盘是否抬起时可用）：
+     * <b>一律先实测再读锁存</b>。锁存态 {@code sImeUp} 只由聊天输入框所在窗口的全局布局回调翻转，
+     * 键盘经输入法自带收起键、被其他窗口顶替、失去焦点等方式收起而未回调时就会滞留为真（用户
+     * 反馈：竖屏把 dialog 最小化后点横条毫无反应，转屏经 notifyImeHidden 复位即恢复），而横条
+     * 「键盘抬起期间不响应」的守卫一旦被滞留态卡住，该 dialog 就永久失去展开能力。故实测与锁存
+     * 不一致时按同一条事件路径补发（同时唤醒解算，停在抬升/自动最小化态的弹窗一并收敛）；
+     * 无参照物不可判时退回锁存态，行为与实测前一致。
+     */
     public static boolean isImeUp() {
+        int measured = measureImeShowing();
+        if (measured >= 0 && (measured == 1) != sImeUp) {
+            View chat = sChatInput != null ? sChatInput.get() : null;
+            if (measured == 1) notifyImeShown(chat);
+            else notifyImeHidden();
+        }
         return sImeUp;
     }
 
