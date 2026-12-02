@@ -137,7 +137,7 @@ abstract class SettingFragmentBase extends BaseFragemnt {
 
     protected View rootView;
     protected View llYgoproJniSettings;
-    protected Switch swReadEx, swDuelAssistant, swImmersive, swLockScreen, swAntiAlias, swPendulum, swNativeGame;
+    protected Switch swReadEx, swDuelAssistant, swImmersive, swLockScreen, swAntiAlias, swPendulum, swNativeGame, swSelfUpdate;
     protected TextView tvVersionInfo, tvOpenGLValue, tvPaddingValue;
     protected TextView btnQualityLow, btnQualityHigh;
     protected final TextView[] langViews = new TextView[6];
@@ -165,6 +165,7 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         setSwitch(swAntiAlias, mSettings.isFontAntiAlias());
         setSwitch(swPendulum, mSettings.isPendulumScale());
         setSwitch(swNativeGame, mSettings.isNativeGameMode());
+        setSwitch(swSelfUpdate, mSettings.isSelfUpdate());
         updateJniSettingsVisibility();
         //OpenGL 与瀑布屏边距
         String[] oglEntries = getResources().getStringArray(R.array.opengl_version);

@@ -109,4 +109,18 @@ public class MD5Util {
     public static String getStringSHA256(String source) {
         return toHexString(newSHA256().digest(source.getBytes(StandardCharsets.UTF_8)));
     }
+
+    /** 是 64 位小写十六进制（与 {@link #toHexString} 输出的 SHA-256 同一写法） */
+    public static boolean isSHA256Hex(String s) {
+        if (s == null || s.length() != 64) {
+            return false;
+        }
+        for (int i = 0; i < 64; i++) {
+            char c = s.charAt(i);
+            if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) {
+                return false;
+            }
+        }
+        return true;
+    }
 }

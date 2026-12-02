@@ -89,6 +89,9 @@ import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.ui.file.FileActivity;
 import cn.garymb.ygomobile.ui.file.FileOpenType;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdate;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdateDialog;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdateService;
 import cn.garymb.ygomobile.ui.home.HomeActivity;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
@@ -139,6 +142,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         initViews(view);
         syncUiState();
         refreshSkinPreviews();
+        mSharedPreferences.registerOnSharedPreferenceChangeListener(selfUpdatePrefListener);
         return view;
     }
 
@@ -192,6 +196,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         swAntiAlias = view.findViewById(R.id.switch_font_antialias);
         swPendulum = view.findViewById(R.id.switch_pendulum);
         swNativeGame = view.findViewById(R.id.switch_native_game);
+        swSelfUpdate = view.findViewById(R.id.switch_self_update);
         llYgoproJniSettings = view.findViewById(R.id.ll_ygopro_jni_settings);
         swReadEx.setOnCheckedChangeListener(this::onSwitchChanged);
         swDuelAssistant.setOnCheckedChangeListener(this::onSwitchChanged);
@@ -200,6 +205,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         swAntiAlias.setOnCheckedChangeListener(this::onSwitchChanged);
         swPendulum.setOnCheckedChangeListener(this::onSwitchChanged);
         swNativeGame.setOnCheckedChangeListener(this::onSwitchChanged);
+        swSelfUpdate.setOnCheckedChangeListener(this::onSwitchChanged);
 
         //游戏图片质量：高/低两个按钮切换
         btnQualityLow = view.findViewById(R.id.btn_quality_low);
@@ -341,7 +347,37 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         } else if (id == R.id.switch_native_game) {
             putPrefBool(PREF_NATIVE_GAME_MODE, checked);
             updateJniSettingsVisibility();
+        } else if (id == R.id.switch_self_update) {
+            onSelfUpdateSwitched(checked);
         }
+    }
+
+    /**
+     * 应用内更新开关：打开时需要"安装未知应用"授权，没授权就去系统设置开；回来时由首页
+     * （{@link AppSelfUpdateDialog#onHomeResumed}）按授权结果打开开关或提示，本页在 onResume 里按偏好同步，
+     * 去授权期间进程被结束过也一样。关掉时停止下载并删掉缓存的安装包，之后发现新版本照旧跳转浏览器。
+     */
+    private void onSelfUpdateSwitched(boolean checked) {
+        if (!checked) {
+            mSettings.setSelfUpdate(false);
+            AppSelfUpdate.disable(getContext());
+            //应用收不回系统里的授权：告诉用户可以去系统设置里关
+            AppSelfUpdateDialog.showRevokeHint(getContext());
+            return;
+        }
+        if (AppSelfUpdate.canInstall(getContext())) {
+            mSettings.setSelfUpdate(true);
+            AppSelfUpdateService.ensureChannel(getContext());
+            return;
+        }
+        AppSelfUpdateDialog.askInstallPermission(getContext(), null, () -> setSwitchChecked(swSelfUpdate, false));
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        //去授权回来（首页的 onResume 已按授权结果改了偏好）或别处改了开关：按偏好同步
+        setSwitchChecked(swSelfUpdate, mSettings.isSelfUpdate());
     }
     /**
      * 删除扩展卡包：弹窗列出已安装的ypk文件，长按对应名称删除（沿用原实现逻辑）
@@ -681,17 +717,9 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
             }
             if (Version != null && !Version.isEmpty() && Cache_link != null && !Cache_link.isEmpty()
                     && Version.compareTo(BuildConfig.VERSION_NAME) > 0) {
-                DialogPlus dialog = new DialogPlus(getContext());
-                dialog.setMessage(R.string.Found_Update);
-                dialog.setLeftButtonText(R.string.download_home);
-                dialog.setLeftButtonListener((dlg, s) -> {
-                    Intent intent = new Intent(Intent.ACTION_VIEW);
-                    intent.setData(Uri.parse(Cache_link));
-                    startActivity(intent);
-                    dialog.dismiss();
-                });
-                dialog.show();
+                AppSelfUpdateDialog.offer(getContext(), Version, Cache_link, json.optString("sha256"));
             } else {
+                AppSelfUpdate.pruneCache(getContext(), null);
                 showBilibiliDialog();
             }
         } catch (JSONException e) {
@@ -724,8 +752,21 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         }
     }
 
+    /**
+     * 在本页"检查更新"弹出的对话框里点"应用内更新"会打开开关，而本页一直在前台、不经过 onResume：
+     * 偏好一变就同步开关。须是字段（SharedPreferences 只弱引用监听器）。
+     */
+    private final SharedPreferences.OnSharedPreferenceChangeListener selfUpdatePrefListener = (prefs, key) -> {
+        if (Constants.PREF_SELF_UPDATE.equals(key) && swSelfUpdate != null) {
+            setSwitchChecked(swSelfUpdate, mSettings.isSelfUpdate());
+        }
+    };
+
     @Override
     public void onDestroyView() {
+        if (mSharedPreferences != null) {
+            mSharedPreferences.unregisterOnSharedPreferenceChangeListener(selfUpdatePrefListener);
+        }
         if (EventBus.getDefault().isRegistered(this)) {
             EventBus.getDefault().unregister(this);
         }

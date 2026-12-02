@@ -1,0 +1,1113 @@
+package cn.garymb.ygomobile.ui.home;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.Application;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.text.TextUtils;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UnsupportedEncodingException;
+import java.lang.ref.WeakReference;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.DuelPresence;
+import cn.garymb.ygomobile.lite.BuildConfig;
+import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.utils.FileUtils;
+import cn.garymb.ygomobile.utils.LogUtil;
+import cn.garymb.ygomobile.utils.MD5Util;
+import cn.garymb.ygomobile.utils.ResumableDownload;
+import cn.garymb.ygomobile.utils.TxEndpoint;
+import cn.garymb.ygomobile.utils.YGOUtil;
+import okhttp3.Call;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+
+import static cn.garymb.ygomobile.utils.ResumableDownload.ATTEMPTS;
+import static cn.garymb.ygomobile.utils.ResumableDownload.elapsed;
+
+/**
+ * 应用内更新：下载新版本安装包、本机校验，用户点"安装"后再调起系统安装；应用内更新的状态都在这里。
+ *
+ * <p>默认关闭：用户在设置里打开"允许应用内更新"（并允许"安装未知应用"）后才走这里，没打开时发现新版本
+ * 仍是原来的跳转浏览器下载。下载跑在 {@link AppSelfUpdateService}（前台服务，通知栏显示进度）里。
+ * <ul>
+ *     <li>续传：安装包按版本号命名留在 {@code cache/app-update/}，断网、取消、退出后下次接着下；
+ *     服务器上的文件换了（ETag 变了）就丢掉残片从头下；已经下完的直接本机校验，不再连服务器；</li>
+ *     <li>手机流量：用的是按流量计费的网络时（开始时，或中途从 Wi-Fi 切过去），停下来回报
+ *     {@link Listener#onMetered} 由用户确认，确认后才下；一次下载（同一个版本）只问一次；</li>
+ *     <li>对局中暂停：对局页面开着时（{@link DuelPresence}）停掉当前请求、保留已下部分，关了接着下，不算失败；</li>
+ *     <li>校验：包名与本应用相同、versionCode 比当前高、签名证书与当前安装的一致；
+ *     {@code ver_code.json} 带 {@code sha256} 时再核对哈希，不带就跳过。任何一项不符都删掉文件；</li>
+ *     <li>安装：从不自动调起。校验通过只回报 {@link Listener#onReady}，用户点"安装"才调 {@link #install}；
+ *     会话限定只能装本应用的包（{@code setAppPackageName}），系统照常弹确认界面，结果由
+ *     {@link AppSelfUpdateReceiver} 接收。</li>
+ * </ul>
+ * 同一时间只跑一个任务。回调发给服务（更新通知）和当前开着的对话框（{@link #setUi}）。
+ *
+ * <p>状态：发现的新版本（{@link #offer}）、待弹的提示、"去授权中"、结果通知的内容、前台的首页、对局开没开都放在
+ * 这里（主线程读写），服务、对话框、安装结果接收器只读这些、按它们显示；关掉开关时 {@link #disable} 一处全部清掉。
+ * 下载任务本身（{@code current}、暂停、已确认用流量的版本）下载线程也会碰，持类锁。
+ */
+public final class AppSelfUpdate {
+
+    /** 应用内更新几个类共用的日志标签 */
+    static final String TAG = "AppSelfUpdate";
+    private static final String DIR = "app-update";
+    /** 与安装包同名加此后缀：第一行 ETag，第二行大小 */
+    private static final String META_SUFFIX = ".meta";
+    /** 系统安装时还要把包拷一份，下载前按"剩余部分 + 整包 + 余量"检查空间 */
+    private static final long SPACE_MARGIN = 50L * 1024 * 1024;
+    /** 交给系统的安装会话回调里带上版本号：进程被结束过、收到结果时也知道装的是哪个版本 */
+    static final String EXTRA_VERSION = "self_update_version";
+
+    /** 回调都在主线程 */
+    public interface Listener {
+        /** 已下载 {@code done} / 共 {@code total} 字节 */
+        void onProgress(long done, long total);
+
+        /** 网络失败，稍后重试 */
+        void onRetry();
+
+        /** 对局中，下载已暂停 */
+        void onPaused();
+
+        /** 下载完成，正在校验 */
+        void onVerifying();
+
+        /** 校验通过，可以安装（不会自动安装） */
+        void onReady();
+
+        /** 正在用按流量计费的网络，还需下载 {@code remainingBytes} 字节；什么都没下，等用户确认 */
+        void onMetered(long remainingBytes);
+
+        /** 网络失败，重试用尽；已下载的 {@code keptBytes} 字节留着，下次接着下 */
+        void onNetworkFailure(long keptBytes);
+
+        /** 空间不够：还需要 {@code neededBytes} 字节 */
+        void onNoSpace(long neededBytes);
+
+        /** 服务器、数据或校验问题，应用内更新走不通；{@code reason} 已写进日志 */
+        void onFailed(String reason);
+
+        /** 下载被取消（用户取消，或关掉了应用内更新） */
+        void onCancelled(long keptBytes);
+    }
+
+    /** 检查更新发现的新版本 */
+    static final class Offer {
+        final String version;
+        /** 安装包地址（{@code download_link} 第一个） */
+        final String link;
+        /** {@code ver_code.json} 的 sha256，没有时为空串 */
+        final String sha256;
+
+        Offer(String version, String link, @Nullable String sha256) {
+            this.version = version;
+            this.link = link;
+            this.sha256 = sha256 == null ? "" : sha256;
+        }
+    }
+
+    /** 下载结束后留在通知栏里的结果 */
+    static final class Notice {
+        final String version;
+        final String text;
+        /** 是"已下载完成"（对局中显示为"结束对局后可安装"） */
+        final boolean ready;
+
+        Notice(String version, String text, boolean ready) {
+            this.version = version;
+            this.text = text;
+            this.ready = ready;
+        }
+    }
+
+    /** 下完了或中途切到了流量、而通知显示不了时，回到首页要弹的提示 */
+    static final int PROMPT_NONE = 0, PROMPT_READY = 1, PROMPT_METERED = 2;
+
+    private static final class FailedException extends Exception {
+        FailedException(String message) {
+            super(message);
+        }
+    }
+
+    private static final class NoSpaceException extends Exception {
+        final long needed;
+
+        NoSpaceException(long needed) {
+            super("空间不足，还需要 " + needed + " 字节");
+            this.needed = needed;
+        }
+    }
+
+    private static final class MeteredException extends Exception {
+        final long remaining;
+
+        MeteredException(long remaining) {
+            super("正在用按流量计费的网络，还需下载 " + remaining + " 字节，等用户确认");
+            this.remaining = remaining;
+        }
+    }
+
+    private static final class NetworkException extends Exception {
+        NetworkException(String message) {
+            super(message);
+        }
+    }
+
+    private static final class CancelledException extends Exception {
+        CancelledException() {
+            super("用户取消");
+        }
+    }
+
+    /** 对局开始，主动停掉了当前请求 */
+    private static final class PausedException extends IOException {
+        PausedException() {
+            super("对局中暂停");
+        }
+    }
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    // ---------------------------------------------------------------- 状态：下载任务（持类锁）
+
+    private static AppSelfUpdate current;
+    private static volatile boolean paused;
+    /** 用户已确认用流量下载的版本：一次下载只问一次，之后切网、重试、再打开都不再问 */
+    private static String meteredConfirmedVersion;
+
+    // ---------------------------------------------------------------- 状态：主线程
+
+    /** 当前开着的对话框；页面销毁或对话框关掉时清掉 */
+    private static volatile Listener ui;
+    private static Offer offer;
+    private static int pendingPrompt = PROMPT_NONE;
+    /** 在更新对话框里点了"应用内更新"、去系统设置授权了：回来时接着开始这次的下载（进程被结束过就只剩偏好里的标记） */
+    private static Offer pendingOptIn;
+    private static Notice notice;
+    /** 在前台的首页 */
+    private static WeakReference<Activity> resumedHome;
+
+    // ---------------------------------------------------------------- 任务
+
+    private final Context context;
+    private final String version;
+    private final String url;
+    private final String sha256;
+    private final boolean allowMetered;
+    private final Listener service;
+    private final File dir;
+    private final File apk;
+    private final File metaFile;
+    private final ResumableDownload.Phase phase = new ResumableDownload.Phase();
+    private final OkHttpClient client = ResumableDownload.newClient(phase).build();
+
+    private volatile boolean cancelled;
+    /** 应用内更新被关掉了：任务结束时再删一次缓存目录（关掉那一刻任务可能还在建目录、写文件） */
+    private volatile boolean discard;
+    private volatile Call call;
+
+    private AppSelfUpdate(Context context, String version, String url, String sha256, boolean allowMetered, Listener service) {
+        this.context = context.getApplicationContext();
+        this.version = version;
+        //同其他下载：固定源站换成查到的可用节点（安装包所在的主机不在其中时原样不变）
+        this.url = TxEndpoint.resolve(url);
+        this.sha256 = sha256;
+        this.allowMetered = allowMetered;
+        this.service = service;
+        this.dir = cacheDir(this.context);
+        this.apk = new File(dir, fileName(version));
+        this.metaFile = new File(dir, apk.getName() + META_SUFFIX);
+    }
+
+    /**
+     * 开始更新任务；已有任务在跑就什么都不做。由 {@link AppSelfUpdateService} 调用。
+     *
+     * @param version      {@code ver_code.json} 的 versionname，用作缓存文件名
+     * @param url          安装包地址
+     * @param sha256       {@code ver_code.json} 的 sha256，没有时传空
+     * @param allowMetered 用户刚确认可以用按流量计费的网络下载
+     * @return 开始了新任务
+     */
+    static synchronized boolean start(Context context, String version, String url, String sha256,
+                                      boolean allowMetered, Listener service) {
+        if (current != null) {
+            LogUtil.i(TAG, "更新任务已在进行（" + current.version + "）");
+            return false;
+        }
+        if (allowMetered) {
+            meteredConfirmedVersion = version;
+        }
+        String hash = sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT);
+        current = new AppSelfUpdate(context, version, url, hash,
+                allowMetered || version.equals(meteredConfirmedVersion), service);
+        new Thread(current::run, TAG).start();
+        return true;
+    }
+
+    public static synchronized boolean isRunning() {
+        return current != null;
+    }
+
+    private static synchronized boolean isCurrent(AppSelfUpdate task) {
+        return current == null || current == task;
+    }
+
+    /** 对话框打开时接上；下载不受影响 */
+    static void setUi(Listener listener) {
+        ui = listener;
+    }
+
+    /** 对话框关掉或所在页面销毁时调用 */
+    static void clearUi(Listener listener) {
+        if (ui == listener) {
+            ui = null;
+        }
+    }
+
+    /** 有更新对话框开着 */
+    static boolean hasUi() {
+        return ui != null;
+    }
+
+    /** 开着的更新对话框，没有时为 null */
+    @Nullable
+    static Listener ui() {
+        return ui;
+    }
+
+    /**
+     * 停掉正在跑的任务，已下载的部分留着。不管还没开始的（服务排着的"开始"指令）：要取消下载用
+     * {@link AppSelfUpdateService#cancel}，它连同排着的指令一起处理。
+     */
+    static synchronized void cancelCurrentTask() {
+        if (current != null) {
+            current.cancelled = true;
+            Call c = current.call;
+            if (c != null) {
+                c.cancel();
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 主线程状态的读写
+
+    /** 检查更新发现了新版本时记下（点通知、回到首页提示时用） */
+    static void setOffer(Offer o) {
+        offer = o;
+    }
+
+    /** 这次运行里最近一次发现的新版本；没有时为 null（进程被结束过） */
+    @Nullable
+    static Offer offer() {
+        return offer;
+    }
+
+    static int pendingPrompt() {
+        return pendingPrompt;
+    }
+
+    static void setPendingPrompt(int prompt) {
+        pendingPrompt = prompt;
+    }
+
+    /** 去系统设置授权前调用：{@code optIn} 为从更新对话框来的那个版本，从设置页的开关来的传 null */
+    static void setPendingOptIn(@Nullable Offer optIn) {
+        pendingOptIn = optIn;
+        AppsSettings.get().setSelfUpdatePendingOptIn(true);
+    }
+
+    /** 去授权中（进程被结束过时只剩偏好里的标记） */
+    static boolean isPendingOptIn() {
+        return pendingOptIn != null || AppsSettings.get().isSelfUpdatePendingOptIn();
+    }
+
+    /** 去授权前从更新对话框记下的版本；从设置页的开关来的、或进程被结束过时为 null */
+    @Nullable
+    static Offer pendingOptIn() {
+        return pendingOptIn;
+    }
+
+    static void clearPendingOptIn() {
+        pendingOptIn = null;
+        AppsSettings.get().setSelfUpdatePendingOptIn(false);
+    }
+
+    @Nullable
+    static Notice notice() {
+        return notice;
+    }
+
+    static void setNotice(@Nullable Notice n) {
+        notice = n;
+    }
+
+    /** 在前台的首页，没有时为 null */
+    @Nullable
+    static Activity resumedHome() {
+        return resumedHome == null ? null : resumedHome.get();
+    }
+
+    /** 首页在前台（这时弹系统安装确认不会打断别的事） */
+    static boolean isHomeInFront() {
+        return resumedHome() != null;
+    }
+
+    // ---------------------------------------------------------------- 主进程启动
+
+    /** 下载暂停期间多久核对一次经典界面对局页面是否还在（{@link DuelPresence#check}） */
+    private static final long GAME_CHECK_INTERVAL_MS = 5000;
+
+    /**
+     * 主进程启动时调用（在 {@link DuelPresence#watch} 之后）：
+     * <ul>
+     *     <li>对局页面开着时下载暂停，通知没有点击动作（点了不会切出对局）；关了恢复，首页在前台时补弹待弹的提示
+     *     （对局页面关掉时系统先恢复首页、后销毁对局页面，首页恢复那一刻还算对局中，那时没弹）；</li>
+     *     <li>记下前台的首页（{@link #isHomeInFront}）。</li>
+     * </ul>
+     */
+    public static void init(Application app) {
+        if (DuelPresence.isInDuel()) {
+            setPaused(true);
+        }
+        DuelPresence.addListener(inDuel -> {
+            setPaused(inDuel);
+            AppSelfUpdateService.onDuelChanged(app);
+            if (!inDuel) {
+                AppSelfUpdateDialog.onDuelEnded();
+            }
+        });
+        app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityResumed(@NonNull Activity activity) {
+                if (activity instanceof HomeActivity) {
+                    resumedHome = new WeakReference<>(activity);
+                }
+            }
+
+            @Override
+            public void onActivityPaused(@NonNull Activity activity) {
+                if (resumedHome != null && resumedHome.get() == activity) {
+                    resumedHome = null;
+                }
+            }
+
+            @Override public void onActivityCreated(@NonNull Activity activity, @Nullable Bundle state) { }
+            @Override public void onActivityStarted(@NonNull Activity activity) { }
+            @Override public void onActivityStopped(@NonNull Activity activity) { }
+            @Override public void onActivitySaveInstanceState(@NonNull Activity activity, @NonNull Bundle state) { }
+            @Override public void onActivityDestroyed(@NonNull Activity activity) { }
+        });
+    }
+
+    /** 对局开始时暂停（停掉当前请求，保留已下部分），对局结束时恢复 */
+    static synchronized void setPaused(boolean pause) {
+        if (paused == pause) {
+            return;
+        }
+        paused = pause;
+        if (current != null) {
+            LogUtil.i(TAG, pause ? "进入对局，暂停下载" : "退出对局，继续下载");
+        }
+        if (pause && current != null) {
+            Call c = current.call;
+            if (c != null) {
+                c.cancel();
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 开关、缓存、安装
+
+    /** 本应用能不能发起安装（Android 8 起要用户在系统设置里允许"安装未知应用"） */
+    public static boolean canInstall(Context context) {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || context.getPackageManager().canRequestPackageInstalls();
+    }
+
+    /**
+     * 用户关掉应用内更新：停止进行中的下载（也包括刚点了、服务还没开始的那次），删掉缓存的安装包，
+     * 撤掉通知，忘掉待弹的提示、"去授权中"与已确认用流量的版本，之后不会再冒出"下载完成"之类的东西。
+     * 这之后才送到的下载结果由 {@link #post} 按取消处理，系统晚到的安装确认由 {@link AppSelfUpdateReceiver} 放弃。
+     */
+    public static void disable(Context context) {
+        synchronized (AppSelfUpdate.class) {
+            meteredConfirmedVersion = null;
+            if (current != null) {
+                current.discard = true;
+            }
+        }
+        AppSelfUpdateService.cancel(context);
+        pendingPrompt = PROMPT_NONE;
+        clearPendingOptIn();
+        notice = null;
+        AppSelfUpdateService.clearNotifications(context);
+        FileUtils.deleteDir(cacheDir(context));
+        LogUtil.i(TAG, "应用内更新已关闭，删掉缓存目录 " + cacheDir(context));
+    }
+
+    /**
+     * 检查更新之后调用：缓存里只留现在提供的那个版本的安装包（续传用），别的版本的残片删掉
+     * （比如用户改用浏览器装了更新的版本）；{@code offeredVersion} 为 null（已是最新）时全删。下载进行中不动。
+     */
+    public static void pruneCache(Context context, @Nullable String offeredVersion) {
+        if (isRunning()) {
+            return;
+        }
+        File[] files = cacheDir(context).listFiles();
+        if (files == null) {
+            return;
+        }
+        String keep = offeredVersion == null ? null : fileName(offeredVersion);
+        for (File f : files) {
+            if (keep == null || !(f.getName().equals(keep) || f.getName().equals(keep + META_SUFFIX))) {
+                LogUtil.i(TAG, "删掉不再需要的缓存：" + f.getName());
+                FileUtils.deleteDir(f);
+            }
+        }
+    }
+
+    /** 启动时调用：正在运行的就是缓存里那个版本时，说明已经装好，删掉它 */
+    public static void cleanUpInstalled(Context context) {
+        File dir = cacheDir(context);
+        File apk = new File(dir, fileName(BuildConfig.VERSION_NAME));
+        if (apk.exists()) {
+            LogUtil.i(TAG, "已更新到 " + BuildConfig.VERSION_NAME + "，删掉缓存的安装包 " + apk);
+            apk.delete();
+            new File(dir, apk.getName() + META_SUFFIX).delete();
+        }
+    }
+
+    /**
+     * 用户点"安装"：把已校验的安装包交给系统安装（系统会弹确认界面）。在后台线程里做，出错时提示一句。
+     */
+    static void install(Context context, String version) {
+        Context app = context.getApplicationContext();
+        File apk = new File(cacheDir(app), fileName(version));
+        new Thread(() -> {
+            try {
+                commitSession(app, apk, version);
+            } catch (Exception e) {
+                //点"安装"时对话框已经关了：直接提示，不依赖对话框
+                LogUtil.e(TAG, "提交安装失败：" + apk, e);
+                MAIN.post(() -> YGOUtil.showTextToast(R.string.self_update_install_failed));
+            }
+        }, TAG).start();
+    }
+
+    private static File cacheDir(Context context) {
+        return new File(context.getCacheDir(), DIR);
+    }
+
+    private static String fileName(String version) {
+        String safe;
+        try {
+            safe = URLEncoder.encode(version, "UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            safe = String.valueOf(version.hashCode());
+        }
+        return "YGOMobile_" + safe + ".apk";
+    }
+
+    // ---------------------------------------------------------------- 任务
+
+    private void run() {
+        long startTime = System.currentTimeMillis();
+        //结果等任务结束（清掉"进行中"）之后再发：收到结果的一方看到的是"已不在运行"
+        Callback result = null;
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                throw new FailedException("建不了缓存目录 " + dir);
+            }
+            //只留这个版本的安装包与记录，旧版本的残片删掉
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (!f.equals(apk) && !f.equals(metaFile)) {
+                        FileUtils.deleteDir(f);
+                    }
+                }
+            }
+            if (!TextUtils.isEmpty(sha256) && !MD5Util.isSHA256Hex(sha256)) {
+                throw new FailedException("ver_code.json 里的 sha256 不是 64 位十六进制：\"" + sha256 + "\"");
+            }
+            download();
+            LogUtil.i(TAG, "安装包完整：" + apk + "，" + apk.length() + " 字节" + elapsed(startTime));
+            post(Listener::onVerifying);
+            verify();
+            LogUtil.i(TAG, "校验通过，等用户点安装" + elapsed(startTime));
+            result = Listener::onReady;
+        } catch (CancelledException e) {
+            result = null;//下面统一按取消处理
+        } catch (MeteredException e) {
+            LogUtil.i(TAG, e.getMessage());
+            result = l -> l.onMetered(e.remaining);
+        } catch (NetworkException e) {
+            long kept = apk.length();
+            LogUtil.e(TAG, e.getMessage() + "；已下载的 " + kept + " 字节留在 " + apk + "，下次接着下");
+            result = l -> l.onNetworkFailure(kept);
+        } catch (NoSpaceException e) {
+            LogUtil.e(TAG, e.getMessage());
+            result = l -> l.onNoSpace(e.needed);
+        } catch (FailedException e) {
+            LogUtil.e(TAG, "应用内更新走不通：" + e.getMessage());
+            result = l -> l.onFailed(e.getMessage());
+        } catch (Exception e) {
+            LogUtil.e(TAG, "应用内更新意外出错", e);
+            String reason = ResumableDownload.describe(e);
+            result = l -> l.onFailed(reason);
+        } finally {
+            synchronized (AppSelfUpdate.class) {
+                current = null;
+            }
+        }
+        if (cancelled || result == null) {
+            //用户取消了（包括校验中途关掉开关）：不论走到哪一步，都只报取消，不再报"下载完成"或"失败"
+            long kept = apk.length();
+            LogUtil.i(TAG, kept > 0 && !discard ? "用户取消下载，已下载的 " + kept + " 字节留着" : "用户取消下载");
+            result = l -> l.onCancelled(kept);
+        }
+        if (discard) {
+            //关掉开关时删过一次，任务到这里才真正停下，期间可能又建了目录、写了文件：再删一次
+            FileUtils.deleteDir(dir);
+            LogUtil.i(TAG, "应用内更新已关闭，任务结束后再删一次缓存目录 " + dir);
+        }
+        post(result, true);
+    }
+
+    // ---------------------------------------------------------------- 下载
+
+    private void download() throws Exception {
+        String[] meta = readMeta();
+        long savedSize = parseSize(meta[1]);
+        if (savedSize > 0 && apk.length() == savedSize) {
+            //已经下完（比如点了"点此安装"、或上次点了"稍后"）：不连服务器，直接本机校验。
+            //服务器上同版本的包换了时，ver_code.json 的 sha256 会对不上，校验失败删掉后再下
+            LogUtil.i(TAG, "本地安装包已完整（" + savedSize + " 字节），直接校验");
+            return;
+        }
+        //下载途中服务器上的文件被换了（如发版时重传）：重新取一次大小与 ETag 再下；再换就不追了
+        for (int round = 1; ; round++) {
+            String[] head = retry("取安装包大小", this::head);
+            long size = Long.parseLong(head[0]);
+            String etag = head[1];
+            if (apk.length() > 0 && (TextUtils.isEmpty(etag) || !etag.equals(meta[0]) || apk.length() > size)) {
+                LogUtil.i(TAG, "服务器上的安装包换了（ETag " + meta[0] + " → " + etag + "）或残片不可信，从头下");
+                apk.delete();
+            }
+            writeMeta(etag, size);
+            meta = new String[]{etag, String.valueOf(size)};
+            long remaining = size - apk.length();
+            long need = remaining + size + SPACE_MARGIN;
+            if (dir.getUsableSpace() < need) {
+                throw new NoSpaceException(need - dir.getUsableSpace());
+            }
+            //用不用流量在 fetch 每次尝试开始时查（没有网络时交给重试）
+            LogUtil.i(TAG, "下载 " + url + "：共 " + size + " 字节，从第 " + apk.length() + " 字节开始");
+            post(l -> l.onProgress(apk.length(), size));
+            try {
+                retry("下载安装包", () -> {
+                    fetch(size, etag);
+                    return null;
+                });
+                return;
+            } catch (ResumableDownload.FileChangedException e) {
+                if (round >= 2) {
+                    throw new FailedException("下载途中服务器上的安装包又换了：" + e.getMessage());
+                }
+                LogUtil.i(TAG, "下载途中服务器上的安装包换了（" + e.getMessage() + "），重新取大小");
+            }
+        }
+    }
+
+    /**
+     * 当前网络按流量计费。没有网络时抛 IOException 交给重试：{@code isActiveNetworkMetered()} 在没有网络时
+     * 也返回 true，用它会把 Wi-Fi 断一下当成切到了流量。
+     */
+    private boolean isMetered() throws IOException {
+        ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) {
+            return false;
+        }
+        Network network = cm.getActiveNetwork();
+        NetworkCapabilities caps = network == null ? null : cm.getNetworkCapabilities(network);
+        if (caps == null) {
+            throw new IOException("没有可用的网络");
+        }
+        return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+    }
+
+    /**
+     * 取安装包的大小与 ETag。续传要靠强 ETag 确认是同一个文件，所以下面几种都按走不通报错（改走官网下载），
+     * 不另找退路：HEAD 回 4xx（主机不接受 HEAD 等）、没有 Content-Length、没有 ETag、ETag 是弱的（{@code W/}，
+     * 按 RFC 7233 不能用于 If-Range）。
+     *
+     * @return {大小, ETag}
+     */
+    private String[] head() throws IOException, FailedException, CancelledException {
+        Request request = ResumableDownload.newRequest(url).head().build();
+        try (Response response = execute(request)) {
+            String host = response.request().url().host();
+            try {
+                ResumableDownload.checkStatus(response);
+            } catch (ResumableDownload.DeadEndException e) {
+                throw new FailedException(e.getMessage() + "（取不到安装包大小）");
+            }
+            String len = response.header("Content-Length");
+            long size = parseSize(len);
+            if (size <= 0) {
+                throw new FailedException("HEAD " + host + " 的 Content-Length 不可用：\"" + len + "\"");
+            }
+            String etag = response.header("ETag");
+            if (TextUtils.isEmpty(etag)) {
+                throw new FailedException("HEAD " + host + " 没有给 ETag，续传时确认不了是同一个文件");
+            }
+            if (etag.startsWith("W/")) {
+                throw new FailedException("HEAD " + host + " 给的是弱 ETag（" + etag + "），续传时用不了");
+            }
+            return new String[]{String.valueOf(size), etag};
+        }
+    }
+
+    /**
+     * 续传一次（{@link ResumableDownload#fetch}）；开始前查是不是在用流量，下载中能被取消、暂停停下。
+     * 下载期间持有唤醒锁与 Wi-Fi 锁（{@link Awake}）。
+     */
+    private void fetch(long size, String etag) throws IOException, FailedException, CancelledException,
+            MeteredException, NoSpaceException, ResumableDownload.FileChangedException {
+        long have = apk.length();
+        if (!allowMetered && isMetered()) {
+            //开始时是 Wi-Fi，中途切到了流量：停下来问一次，已下的部分留着
+            throw new MeteredException(size - have);
+        }
+        if (have > 0) {
+            LogUtil.i(TAG, "从第 " + have + " 字节续传");
+        }
+        try (Awake ignored = new Awake()) {
+            ResumableDownload.fetch(client, url, apk, size, etag, new ResumableDownload.Sink() {
+                private long lastPost;
+
+                @Override
+                public void onCall(Call c) {
+                    register(c);
+                }
+
+                @Override
+                public void check() throws IOException {
+                    if (cancelled || paused) {
+                        throw new IOException("停下");//下面按取消或暂停处理
+                    }
+                }
+
+                @Override
+                public void onProgress(long done) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastPost >= 200) {
+                        lastPost = now;
+                        post(l -> l.onProgress(done, size));
+                    }
+                }
+
+                @Override
+                public void onRestart(long had) {
+                    LogUtil.i(TAG, "服务器没有从第 " + had + " 字节续传（HTTP 200），从头下");
+                }
+            });
+        } catch (ResumableDownload.DeadEndException e) {
+            throw new FailedException(e.getMessage());
+        } catch (ResumableDownload.DiskFullException e) {
+            //写到一半空间被别的应用占满了：按空间不足报，不当网络问题重试
+            long need = (size - apk.length()) + size + SPACE_MARGIN;
+            throw new NoSpaceException(Math.max(need - dir.getUsableSpace(), 1));
+        } catch (IOException e) {
+            if (cancelled) {
+                throw new CancelledException();
+            }
+            if (paused) {
+                throw new PausedException();
+            }
+            throw e;
+        }
+        post(l -> l.onProgress(size, size));
+    }
+
+    /**
+     * 下载、校验期间不让 CPU 与 Wi-Fi 休眠：息屏后前台服务也可能停住，几百 MB 的下载会断成一串超时。
+     * 只在真正下载、校验时持有（对局中暂停等待时不持有）；最长两小时，防止哪里漏了释放。
+     */
+    private final class Awake implements AutoCloseable {
+        private PowerManager.WakeLock wake;
+        private WifiManager.WifiLock wifi;
+
+        @SuppressWarnings("deprecation")
+        Awake() {
+            try {
+                PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YGOMobile:" + TAG);
+                    wake.setReferenceCounted(false);
+                    wake.acquire(2 * 60 * 60 * 1000L);
+                }
+                WifiManager wm = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    wifi = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "YGOMobile:" + TAG);
+                    wifi.setReferenceCounted(false);
+                    wifi.acquire();
+                }
+            } catch (Exception e) {
+                //拿不到锁也照常下载，只是息屏时可能变慢
+                LogUtil.w(TAG, "拿不到唤醒锁或 Wi-Fi 锁：" + e);
+            }
+        }
+
+        @Override
+        public void close() {
+            if (wake != null && wake.isHeld()) {
+                wake.release();
+            }
+            if (wifi != null && wifi.isHeld()) {
+                wifi.release();
+            }
+        }
+    }
+
+    /** 记下当前请求，取消、暂停时停掉它 */
+    private void register(Call c) {
+        call = c;
+        if (cancelled || paused) {
+            //检查之后、登记之前取消或暂停了：那时停掉的是上一个请求，这个也要停
+            c.cancel();
+        }
+    }
+
+    private Response execute(Request request) throws IOException, CancelledException {
+        if (cancelled) {
+            throw new CancelledException();
+        }
+        if (paused) {
+            throw new PausedException();
+        }
+        Call c = client.newCall(request);
+        register(c);
+        try {
+            return c.execute();
+        } catch (IOException e) {
+            if (cancelled) {
+                throw new CancelledException();
+            }
+            if (paused) {
+                throw new PausedException();
+            }
+            throw e;
+        }
+    }
+
+    private interface Attempt<T> {
+        T run() throws IOException, FailedException, CancelledException, MeteredException, NoSpaceException,
+                ResumableDownload.FileChangedException;
+    }
+
+    /**
+     * 连续 {@link ResumableDownload#ATTEMPTS} 次都没有进展才放弃；已下载字节有增长就重新计数。
+     * 对局中暂停不算失败：等对局结束再接着试。
+     */
+    private <T> T retry(String what, Attempt<T> attempt) throws Exception {
+        long before = apk.length();
+        String last = null;
+        for (int failures = 0; failures < ATTEMPTS; ) {
+            phase.reset();
+            try {
+                return attempt.run();
+            } catch (PausedException e) {
+                client.connectionPool().evictAll();
+                waitWhilePaused();
+                before = apk.length();
+                failures = 0;
+            } catch (IOException e) {
+                if (cancelled) {
+                    throw new CancelledException();
+                }
+                String during = phase.get();
+                //超时只取消那个请求，连接还留在池里：不清掉的话重试又会拿到这条可能已死的连接
+                client.connectionPool().evictAll();
+                long now = apk.length();
+                failures = now > before ? 1 : failures + 1;
+                before = now;
+                last = ResumableDownload.describe(e)
+                        + (e instanceof ResumableDownload.HttpException || during.isEmpty() ? "" : "（" + during + " 时）");
+                if (failures < ATTEMPTS) {
+                    long wait = ResumableDownload.backoffMillis(failures);
+                    LogUtil.w(TAG, what + "：" + last + "（第 " + failures + "/" + ATTEMPTS + " 次，"
+                            + wait / 1000 + " 秒后重试）");
+                    post(Listener::onRetry);
+                    sleep(wait);
+                } else {
+                    LogUtil.w(TAG, what + "：" + last + "（第 " + failures + "/" + ATTEMPTS + " 次，放弃）");
+                }
+            }
+        }
+        throw new NetworkException(what + "：连续 " + ATTEMPTS + " 次没有进展，最后一次：" + last);
+    }
+
+    private void waitWhilePaused() throws CancelledException {
+        LogUtil.i(TAG, "对局中暂停，已下载 " + apk.length() + " 字节");
+        post(Listener::onPaused);
+        long waited = 0;
+        while (paused) {
+            sleep(500);
+            waited += 500;
+            if (waited % GAME_CHECK_INTERVAL_MS == 0) {
+                MAIN.post(DuelPresence::check);
+            }
+        }
+    }
+
+    private void sleep(long ms) throws CancelledException {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) {
+            if (cancelled) {
+                throw new CancelledException();
+            }
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new CancelledException();
+            }
+        }
+    }
+
+    private static long parseSize(String s) {
+        try {
+            return Long.parseLong(s.trim());
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** @return {ETag, 大小}，没有记录时都是空串 */
+    private String[] readMeta() {
+        try {
+            if (metaFile.exists()) {
+                String[] lines = FileUtils.readToString(metaFile.getPath()).split("\n", -1);
+                return new String[]{lines[0].trim(), lines.length > 1 ? lines[1].trim() : ""};
+            }
+        } catch (Exception e) {
+            LogUtil.w(TAG, "读不了 " + metaFile + "：" + ResumableDownload.describe(e));
+        }
+        return new String[]{"", ""};
+    }
+
+    private void writeMeta(String etag, long size) throws FailedException {
+        try (OutputStream out = new FileOutputStream(metaFile)) {
+            out.write((etag + "\n" + size).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new FailedException("写不了 " + metaFile + "：" + ResumableDownload.describe(e));
+        }
+    }
+
+    // ---------------------------------------------------------------- 校验
+
+    @SuppressLint("PackageManagerGetSignatures")
+    private void verify() throws Exception {
+        if (cancelled) {
+            throw new CancelledException();
+        }
+        try (Awake ignored = new Awake()) {
+            if (!TextUtils.isEmpty(sha256)) {
+                String got = MD5Util.getStreamSHA256(new FileInputStream(apk));
+                if (cancelled) {
+                    throw new CancelledException();
+                }
+                if (!sha256.equals(got)) {
+                    throw new FailedException("安装包 sha256 是 " + got.substring(0, 12) + "..，ver_code.json 里是 "
+                            + sha256.substring(0, 12) + "..");
+                }
+            }
+            PackageManager pm = context.getPackageManager();
+            int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+            PackageInfo archive = pm.getPackageArchiveInfo(apk.getPath(), flags);
+            if (archive == null) {
+                throw new FailedException("安装包解析不了（" + apk.length() + " 字节）");
+            }
+            if (!context.getPackageName().equals(archive.packageName)) {
+                throw new FailedException("安装包的包名是 " + archive.packageName + "，不是 " + context.getPackageName());
+            }
+            long archiveCode = versionCode(archive);
+            if (archiveCode <= BuildConfig.VERSION_CODE) {
+                throw new FailedException("安装包的 versionCode 是 " + archiveCode + "（" + archive.versionName
+                        + "），不比当前的 " + BuildConfig.VERSION_CODE + "（" + BuildConfig.VERSION_NAME + "）新");
+            }
+            if (!TextUtils.equals(archive.versionName, version)) {
+                LogUtil.w(TAG, "安装包的 versionName 是 " + archive.versionName + "，ver_code.json 里是 " + version);
+            }
+            PackageInfo self = pm.getPackageInfo(context.getPackageName(), flags);
+            Set<String> mine = certificates(self);
+            Set<String> theirs = certificates(archive);
+            if (theirs.isEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                //有的系统版本读安装包文件时不填 signingInfo：改用旧接口再读一次
+                @SuppressWarnings("deprecation")
+                PackageInfo legacy = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
+                theirs = legacy == null ? theirs : signatureHashes(legacy.signatures);
+                LogUtil.w(TAG, "安装包的 signingInfo 为空，改用 GET_SIGNATURES 读到 " + theirs.size() + " 个证书");
+            }
+            if (mine.isEmpty() || !mine.equals(theirs)) {
+                throw new FailedException("安装包的签名证书与当前安装的不同：当前 " + mine + "，安装包 " + theirs);
+            }
+        } catch (CancelledException e) {
+            throw e;//取消不是包有问题，留着下次用
+        } catch (Exception e) {
+            if (cancelled) {
+                //校验途中关掉了开关（文件已被删）：按取消处理
+                throw new CancelledException();
+            }
+            apk.delete();
+            metaFile.delete();
+            throw e;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static long versionCode(PackageInfo info) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : info.versionCode;
+    }
+
+    /** 当前签名证书（不含轮换前的旧证书）的 sha256 */
+    @SuppressWarnings("deprecation")
+    private static Set<String> certificates(PackageInfo info) {
+        Signature[] signatures = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (info.signingInfo != null) {
+                signatures = info.signingInfo.getApkContentsSigners();
+            }
+        } else {
+            signatures = info.signatures;
+        }
+        return signatureHashes(signatures);
+    }
+
+    private static Set<String> signatureHashes(Signature[] signatures) {
+        Set<String> out = new HashSet<>();
+        if (signatures != null) {
+            for (Signature s : signatures) {
+                out.add(MD5Util.toHexString(MD5Util.newSHA256().digest(s.toByteArray())));
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- 安装
+
+    private static void commitSession(Context context, File apk, String version) throws Exception {
+        if (!apk.isFile()) {
+            throw new FailedException("安装包不在了：" + apk);
+        }
+        PackageInstaller installer = context.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        //限定这个会话只能装本应用的包
+        params.setAppPackageName(context.getPackageName());
+        params.setSize(apk.length());
+        int sessionId = installer.createSession(params);
+        try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+            try (InputStream in = new FileInputStream(apk);
+                 OutputStream out = session.openWrite("base.apk", 0, apk.length())) {
+                byte[] buf = new byte[ResumableDownload.BUFFER_SIZE];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    out.write(buf, 0, n);
+                }
+                session.fsync(out);
+            }
+            Intent intent = new Intent(context, AppSelfUpdateReceiver.class).putExtra(EXTRA_VERSION, version);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                flags |= PendingIntent.FLAG_MUTABLE;//系统要往里填安装结果
+            }
+            PendingIntent pending = PendingIntent.getBroadcast(context, sessionId, intent, flags);
+            session.commit(pending.getIntentSender());
+            LogUtil.i(TAG, "已提交安装会话 " + sessionId + "：" + apk + "（" + apk.length() + " 字节）");
+        } catch (Exception e) {
+            installer.abandonSession(sessionId);
+            throw new FailedException("提交安装失败：" + ResumableDownload.describe(e));
+        }
+    }
+
+    // ---------------------------------------------------------------- 回调
+
+    private interface Callback {
+        void call(Listener l);
+    }
+
+    /** 发给服务与当前开着的对话框（过程中的进度、重试、暂停等） */
+    private void post(Callback callback) {
+        post(callback, false);
+    }
+
+    /**
+     * 回调在主线程送出。送到时：
+     * <ul>
+     *     <li>已经开始了新任务（这是上一个任务收尾时的结果）：丢掉，不能把新任务的服务停了；</li>
+     *     <li>应用内更新已被关掉（关掉那一刻任务正好在收尾、没取消到）：过程中的回调丢掉，最终结果一律按取消送——
+     *     服务要收到结束才停下，但不留"下载完成"之类的通知或提示。</li>
+     * </ul>
+     * 先发服务、再发对话框：服务据"有没有对话框"决定流量的确认由谁来问（{@link AppSelfUpdateService#onMetered}）。
+     * 对话框在发服务之前就取定：服务处理时可能新弹一个（通知显示不了时回到首页的提示），那个对话框走它自己的流程，
+     * 不能再收到这一条。
+     *
+     * @param terminal 是任务的最终结果
+     */
+    private void post(Callback callback, boolean terminal) {
+        MAIN.post(() -> {
+            if (!isCurrent(this)) {
+                return;
+            }
+            Callback c = callback;
+            if (!AppsSettings.get().isSelfUpdate()) {
+                if (!terminal) {
+                    return;
+                }
+                c = l -> l.onCancelled(0);
+            }
+            Listener dialog = ui;
+            if (service != null) {
+                c.call(service);
+            }
+            if (dialog != null && dialog == ui) {
+                c.call(dialog);
+            }
+        });
+    }
+}

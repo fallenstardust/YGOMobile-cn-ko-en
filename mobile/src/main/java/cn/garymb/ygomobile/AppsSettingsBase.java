@@ -700,6 +700,24 @@ abstract class AppsSettingsBase {
         mSharedPreferences.putBoolean(Constants.PREF_NATIVE_GAME_MODE, enabled);
     }
 
+    /** 用户是否打开了应用内更新 */
+    public boolean isSelfUpdate() {
+        return mSharedPreferences.getBoolean(Constants.PREF_SELF_UPDATE, Constants.PREF_DEF_SELF_UPDATE);
+    }
+
+    public void setSelfUpdate(boolean enabled) {
+        mSharedPreferences.putBoolean(Constants.PREF_SELF_UPDATE, enabled);
+    }
+
+    /** 去系统设置授权"安装未知应用"了，还没回到首页 */
+    public boolean isSelfUpdatePendingOptIn() {
+        return mSharedPreferences.getBoolean(Constants.PREF_SELF_UPDATE_PENDING_OPT_IN, false);
+    }
+
+    public void setSelfUpdatePendingOptIn(boolean pending) {
+        mSharedPreferences.putBoolean(Constants.PREF_SELF_UPDATE_PENDING_OPT_IN, pending);
+    }
+
     public boolean isSensorRefresh() {
         return mSharedPreferences.getBoolean(PREF_SENSOR_REFRESH, PREF_DEF_SENSOR_REFRESH);
     }
