@@ -32,6 +32,7 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         engine.serverCapsUndo = false;
         engine.serverCapsAskResend = false;
         engine.serverCapsResume = false;
+        engine.serverCapsFieldSnapshot = false;
         // 新会话作废上一场的重连尝试与两侧头像指示（不拖到下一局的 prepareForDisplay）
         engine.resetLinkStates();
         engine.undoAvailable = false;
@@ -408,9 +409,11 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         Log.i(TAG, "Type changed to: " + type);
         // 决斗中途才连入的观战：开局帧早已发完，本端手上只有往后的消息流，场上会是空堆——
         // 主动向服务端索取一份当前局面快照（张数 + reload + 各区遮蔽刷新 + FIELD_FINISH）。
-        // 内置服务端在 joinGame 落观战席时也会推一次，重复只导致同值重建一次；不实现该包号的
-        // 第三方服务器直接丢弃本包，无副作用。席位阀值按房间模式：TAG 席位 0..3、其余 0..1。
-        if (engine.client.selfType > (engine.gameMode == 2 ? 3 : 1)) {
+        // 服务端已声明会在 joinGame 落观战席时自行推一次（HOST_CAP_FIELD_SNAPSHOT）时不再重复
+        // 索取，免得两批 reload 把场面重建两次；不实现该包号的第三方服务器直接丢弃本包。
+        // 席位阈值按房间模式：TAG 席位 0..3、其余 0..1。
+        if (engine.client.selfType > (engine.gameMode == 2 ? 3 : 1)
+                && !engine.serverCapsFieldSnapshot) {
             engine.requestField();
         }
         engine.mainHandler.post(() -> {
@@ -426,12 +429,12 @@ public class DuelStocHandler implements DuelClient.ClientListener {
      * 与快照同序生效（同 {@link #clearFieldAfterPendingMsgs()} 的理由）。
      */
     @Override
-    public void onFieldFinish(int turn, int currentPlayer, int phase) {
-        engine.postOnMsgQueue(() -> applySpectatorSnapshot(turn, currentPlayer, phase));
+    public void onFieldFinish(int turn, int currentPlayer, int phase, int viewSwap) {
+        engine.postOnMsgQueue(() -> applySpectatorSnapshot(turn, currentPlayer, phase, viewSwap));
     }
 
     /** {@link #onFieldFinish} 的队列内落地：补对局语境，并回填 reload 帧不携的回合数/回合方/阶段。 */
-    private void applySpectatorSnapshot(int turn, int currentPlayer, int phase) {
+    private void applySpectatorSnapshot(int turn, int currentPlayer, int phase, int viewSwap) {
         // 只处理观战席位收到的补发（内置服务端也只对观战下发本批）：TAG 席位 0..3、其余 0..1
         if (engine.client.selfType <= (engine.gameMode == 2 ? 3 : 1)) {
             return;
@@ -447,7 +450,11 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         if (phase >= 0) {
             field.currentPhase = phase;
         }
-        engine.enterSpectatorDuelFromSnapshot();
+        // 首次进入时才按快照的换边位整场翻一次：中途接入的观战没收到开局帧（0x10/0x11），
+        // 整批快照只能先按默认边建好，换过边的局靠这一步把两侧定到真值边上
+        if (engine.enterSpectatorDuelFromSnapshot() && viewSwap >= 0) {
+            engine.applySnapshotViewSwap(viewSwap != 0);
+        }
         if (engine.listener != null) {
             engine.listener.onFieldChanged();
             engine.listener.onTurnStarted(field.currentPlayer);
@@ -504,6 +511,8 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         // bit2：服务端允许对局中掉线的席位带原席位号接回（CTOS_RESUME_GAME），
         // 第三方 gframe 主机不置位，本端对其重连只会重试到超时后按断线收尾
         engine.serverCapsResume = (extCaps & YGOProtocol.HOST_CAP_RESUME) != 0;
+        // bit3：服务端会在观战中途入座时主动补发快照，本端无需再索取（onTypeChange 里的闸门）
+        engine.serverCapsFieldSnapshot = (extCaps & YGOProtocol.HOST_CAP_FIELD_SNAPSHOT) != 0;
         // Solo mode is encoded in mode bit 4 (0x10). Strip it before storing gameMode so
         // existing comparisons (gameMode==2 for tag / ==MODE_MATCH etc.) keep working.
         engine.soloMode = (mode & 0x10) != 0;

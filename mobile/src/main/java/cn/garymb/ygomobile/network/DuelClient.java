@@ -85,12 +85,14 @@ public class DuelClient implements YGOProtocol {
          */
         default void onPeerLinkState(int seat, int state) {}
         /**
-         * STOC_FIELD_FINISH：服务端给本连接的面向局面快照批次已发完（紧接
+         * STOC_FIELD_FINISH：服务端给本连接的定向局面快照批次已发完（紧接
          * {@code STOC_DECK_COUNT + MSG_RELOAD_FIELD + 各区刷新} 之后）。中途才接入的观战手上没有
          * 开局帧，据本包判定“局面已齐”，切进决斗界面并回填回合态。
-         * turn/currentPlayer（协议侧 0/1）/phase 为服务端真值，旧实现不带载荷时均为 -1。
+         * turn/currentPlayer（协议侧 0/1）/phase 为服务端真值，viewSwap 为本局是否换过边
+         *（相当于开局帧 playertype 高位的 0x11，观战据此把两侧定到与局内真值一致的边上）；
+         * 旧实现不带载荷时四项均为 -1。
          */
-        default void onFieldFinish(int turn, int currentPlayer, int phase) {}
+        default void onFieldFinish(int turn, int currentPlayer, int phase, int viewSwap) {}
         void onJoinGame(int lflist, int rule, int mode, int duelRule,
                         int noCheckDeck, int noShuffleDeck,
                         int startLp, int startHand, int drawCount, int timeLimit,
@@ -440,18 +442,22 @@ public class DuelClient implements YGOProtocol {
         }
     }
 
-    /** STOC_FIELD_FINISH 载荷：{@code [turn(1B)][currentPlayer(1B)][phase(u16 LE)]}，不带载荷时三项均为 -1。 */
+    /** STOC_FIELD_FINISH 载荷：{@code [turn(1B)][currentPlayer(1B)][phase(u16 LE)][viewSwap(1B)]}，短载荷时缺位填 -1。 */
     private void handleFieldFinish(ByteBuffer buf) {
         int turn = -1;
         int currentPlayer = -1;
         int phase = -1;
+        int viewSwap = -1;
         if (buf.remaining() >= 4) {
             turn = buf.get() & 0xFF;
             currentPlayer = buf.get() & 0xFF;
             phase = buf.getShort() & 0xFFFF;
         }
+        if (buf.remaining() >= 1) {
+            viewSwap = buf.get() & 0xFF;
+        }
         if (listener != null) {
-            listener.onFieldFinish(turn, currentPlayer, phase);
+            listener.onFieldFinish(turn, currentPlayer, phase, viewSwap);
         }
     }
 

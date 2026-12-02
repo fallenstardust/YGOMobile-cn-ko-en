@@ -85,7 +85,8 @@ public interface YGOProtocol {
      * 局面快照批次结束（gframe 保留包号，本工程启用）：紧跟在定向补发的
      * {@code STOC_DECK_COUNT + MSG_RELOAD_FIELD + 各区刷新} 批次末尾下发给那一条连接，
      * 客户端据它判定“中途接入的观战已拿到完整局面”，切进决斗界面并回填回合态。
-     * 载荷 {@code [turn(1B)][currentPlayer(1B)][phase(u16 LE)]}（reload 帧不携这三项），
+     * 载荷 {@code [turn(1B)][currentPlayer(1B)][phase(u16 LE)][viewSwap(1B)]}（reload 帧不携前三项，
+     * 而开局帧的换边位 0x11 中途接入的观战也没收到，由第四项补上），
      * 旧实现或不带载荷时客户端按 -1 跳过回填。
      */
     int STOC_FIELD_FINISH = 0x30;
@@ -149,6 +150,12 @@ public interface YGOProtocol {
      * 接回原对局）。第三方 gframe 主机不置位，客户端对其不再反复重发恢复包。
      */
     int HOST_CAP_RESUME = 0x4;
+    /**
+     * HostInfo pad[1] 能力位：bit3 = 本机服务端在观战中途入座时已主动补发局面快照
+     *（{@link #CTOS_REQUEST_FIELD} 的同一条批次）。客户端据此不再多发一次索取包，
+     * 避免同一连接收到两批 reload/refresh 把场面重建两次。
+     */
+    int HOST_CAP_FIELD_SNAPSHOT = 0x8;
 
     /** {@code STOC_PEER_LINK_STATE.state}：该席位已掉线，正在等待重连（头像转圈 + 半透黑底）。 */
     int LINK_STATE_RECONNECTING = 0;

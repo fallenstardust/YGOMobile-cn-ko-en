@@ -205,6 +205,9 @@ public class GameEngine {
     public boolean serverCapsAskResend = false;
     /** 服务端支持 CTOS_RESUME_GAME（YGOProtocol.HOST_CAP_RESUME）：对局中掉线可接回原席位 */
     public boolean serverCapsResume = false;
+    /** 服务端会在观战中途入座时主动补发局面快照（YGOProtocol.HOST_CAP_FIELD_SNAPSHOT）：
+     *  客户端据此不再多发一次 CTOS_REQUEST_FIELD，避免同一连接收到两批 reload/refresh */
+    public boolean serverCapsFieldSnapshot = false;
     /** 本端与主机的链路已中断、正在重连中（用户规格：我方头像转圈 + 半透黑底） */
     public volatile boolean selfLinkLost;
     /** 对局中对方（含 tag 对手队）席位正在重连：下标为本地视角侧，0=我方、1=对方 */
@@ -967,9 +970,16 @@ public class GameEngine {
     /**
      * 观战中途接入且服务端已把当前局面补发到本端：补齐对局语境并切进决斗界面
      *（实现在 DuelViewpointManager，不在观战席位或已在对局中时空转）。
+     *
+     * @return true 表示本次为首次进入，调用方需再按快照的换边位定档视角
      */
-    public void enterSpectatorDuelFromSnapshot() {
-        viewpoint.enterSpectatorDuelFromSnapshot();
+    public boolean enterSpectatorDuelFromSnapshot() {
+        return viewpoint.enterSpectatorDuelFromSnapshot();
+    }
+
+    /** 快照观战按服务端换边真值定档视角（仅首次进入后调，实现在 DuelViewpointManager）。 */
+    public void applySnapshotViewSwap(boolean swapped) {
+        viewpoint.applySnapshotViewSwap(swapped);
     }
 
     /** 请服务端补发当前局面（{@code CTOS_REQUEST_FIELD}，观战中途入房时用）：服务端未实现时本包被丢弃。 */

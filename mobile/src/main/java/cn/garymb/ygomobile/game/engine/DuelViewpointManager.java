@@ -162,12 +162,14 @@ public class DuelViewpointManager {
      * {@code field.isTag}，而该赋值在从未收过的 STOC_DUEL_START 里，中途接入时还是上一场的残留值。
      * <p>已在对局语境（{@code duelStarted}）时整体空转：快照对老席位只是场面重建，不该再把
      * tag 行动位与昵称绑定回退到开局态。
+     *
+     * @return true 表示本次完成了首次进入（调用方才需按快照的换边位定档视角）
      */
-    public void enterSpectatorDuelFromSnapshot() {
+    public boolean enterSpectatorDuelFromSnapshot() {
         int st = engine.client.selfType;
         if (engine.duelStarted || engine.replayMode || engine.isSingleMode
                 || st <= (engine.gameMode == 2 ? 3 : 1)) {
-            return;
+            return false;
         }
         engine.duelStarted = true;
         // 没有开局帧可置 inDuel，只能在此补：堆叠自愈（restoreStartPilesIfPending）与观战
@@ -183,6 +185,21 @@ public class DuelViewpointManager {
         engine.bindViewNames();
         engine.applySpectatorViewNames();
         engine.setEngineState(GameEngine.GameState.DUELING);
+        return true;
+    }
+
+    /**
+     * 快照落地的观战按服务端换边真值定档视角（仅首次进入时调）：中途接入的观战没收到开局帧，
+     * 快照整批只能按默认的 {@code duelIsFirst=true} 映射；本局若换过边，这里走与观战“切换视角”
+     * 完全同一条整场翻转（场地两席 + 昵称 + LP + 回合方 + 堆叠留存），等价于开局帧 0x11 的效果，
+     * 否则两侧名字会与各自的 LP/卡组错位。
+     */
+    public void applySnapshotViewSwap(boolean swapped) {
+        engine.tpSwapped = swapped;
+        if (engine.duelIsFirst == !swapped) {
+            return;
+        }
+        performSpectatorSwap();
     }
 
     /** 观战视角交换（client_field.cpp ReplaySwap 实况版，与 ReplayPlayer.performSwapField 同构）：duelIsFirst 翻转 + field.swapField() + 昵称/LP 对调；仅在主线程派发链内调用 */

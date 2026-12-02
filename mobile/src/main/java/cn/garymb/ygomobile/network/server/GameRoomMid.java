@@ -57,7 +57,10 @@ abstract class GameRoomMid extends GameRoomBase {
         //（gframe 等第三方服务端该 3 字节为未定义填充，不会凑出这个魔术字节）。
         // TAG 同样开放撤回：整局重放重同步已按“多个重放席位”实现，与纯单人 TAG 体验一致。
         hostInfo.extMagic = HOST_EXT_MAGIC;
-        hostInfo.extCaps = HOST_CAP_UNDO | HOST_CAP_ASK_RESEND | HOST_CAP_RESUME;
+        // bit3：观战中途入座时本服务端会主动补发当前局面快照（SpectatorSnapshot），
+        // 客户端据此不再多发一次 CTOS_REQUEST_FIELD
+        hostInfo.extCaps = HOST_CAP_UNDO | HOST_CAP_ASK_RESEND | HOST_CAP_RESUME
+                | HOST_CAP_FIELD_SNAPSHOT;
         roomName = BufferIO.readUTF16(body, 20);
         roomPass = BufferIO.readUTF16(body, 20);
         conn.host = true;

@@ -25,8 +25,10 @@ import cn.garymb.ygomobile.network.YGOProtocol;
  * 里侧额外按实况同一判据清零，观战不得看到任何私有卡码）；</li>
  * <li>卡组翻转态（天变地异）与场地封锁（白 X）：reload 帧同样不携这两项，按 {@code analyze} 一路
  * 维护下来的引擎真值补发，否则中途接入的观战看到是“没翻转、没封锁”的局面；</li>
- * <li>{@code STOC_FIELD_FINISH} 收尾，载荷 {@code [turn][currentPlayer][phase(u16 LE)]}——reload
- * 帧不携这三项，客户端据此回填回合数/回合方/阶段并切进决斗界面。</li>
+ * <li>{@code STOC_FIELD_FINISH} 收尾，载荷 {@code [turn][currentPlayer][phase(u16 LE)][viewSwap]}——
+ * reload 帧不携这三项，客户端据此回填回合数/回合方/阶段并切进决斗界面；{@code viewSwap} 是本局
+ * 是否换过边（{@code players[0] != pplayer[0]}），相当于开局帧 {@code playertype} 高位的 0x11，
+ * 中途接入的观战没收到开局帧，靠它把两侧定到与局内真值一致的边上。</li>
  * </ol>
  * 全部包只经该连接自己的 {@link ServerConnection#send} 出网，不接 {@code DuelViewBroadcaster}：
  * 因此既不会打扰已在对局中的席位（他们收到 reload 会被清场重建、回合数归零），也天然不写录像。
@@ -109,7 +111,12 @@ final class SpectatorSnapshot implements YGOProtocol {
         return b.array();
     }
 
-    /** STOC_FIELD_FINISH 载荷：回合数 / 回合方（协议侧索引，未知填 0xFF）/ 阶段位掩码。 */
+    /**
+     * STOC_FIELD_FINISH 载荷：回合数 / 回合方（协议侧索引，未知填 0xFF）/ 阶段位掩码 / 本局是否换过边。
+     * <p>换边真值取 {@code players[0] != pplayer[0]}：{@code pplayer} 存猜拳前的 Lobby 座位序，
+     * TPResult 选后攻时会整队交换 {@code players[]}（单局换 0↔1，TAG 换 0↔2 与 1↔3），两数不等即
+     * 本局换过边——与 {@code duelEndProc} 判“要不要换回来”用的是同一个谓词。
+     */
     private byte[] finishPayload() {
         int turn = analyzer.liveTurnCount;
         if (turn < 0) {
@@ -118,10 +125,14 @@ final class SpectatorSnapshot implements YGOProtocol {
             turn = 0xFF;
         }
         int cur = analyzer.liveTurnPlayer < 0 ? 0xFF : analyzer.liveTurnPlayer;
-        return ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+        GameRoom room = analyzer.room;
+        int viewSwap = room.players[0] != null && room.pplayer[0] != null
+                && room.players[0] != room.pplayer[0] ? 1 : 0;
+        return ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
                 .put((byte) turn)
                 .put((byte) cur)
                 .putShort((short) analyzer.livePhase)
+                .put((byte) viewSwap)
                 .array();
     }
 }
