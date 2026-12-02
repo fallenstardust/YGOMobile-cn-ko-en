@@ -65,6 +65,9 @@ import ocgcore.enums.LimitType;
 abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
 
     public void terminate() {
+        // 卡组选择窗是独立 PopupWindow，不随编辑器退出自动收起：先关闭它，
+        // 再走放弃确认（确认框也不被子窗遮挡）
+        if (deckSelectorDialog != null) deckSelectorDialog.dismiss();
         if (isModified && !isReadonly) {
             // “退出编辑”与“选择卡组”是用户直接操作的入口，也是两侧唯一的放弃确认点：
             // 对端（卡组编辑页）现在静默跟随本侧切换，不再重复弹同一句（gframe 系统字符串 1356）
