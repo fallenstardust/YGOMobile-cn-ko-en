@@ -356,6 +356,65 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         View content = popupWindow.getContentView();
         return content instanceof DragFrameLayout ? ((DragFrameLayout) content).collapseBar : null;
     }
+
+    /** 核对窗口是否撑开时的允许误差（px）：实测宽高 ≥ 目标值 − 此值即视为已撑开 */
+    private static final int GROW_VERIFY_TOL_PX = 4;
+    /** 尺寸下发后的核对延后（ms）：{@code update} 只提交请求，本帧内实测高仍是旧值 */
+    private static final long GROW_VERIFY_DELAY_MS = 60L;
+
+    /**
+     * 核对弹窗窗口是否真被撑到目标矩形，未撑开就按该矩形重建窗口。
+     * <p>
+     * 真机结论（{@link ImePopupAdjuster} 的输入法还原路径同样验证）：{@code PopupWindow.update}
+     * 能把窗口缩小、却可能拒绝把它撑回原尺寸。收缩成横条的 dialog（如 PosSelectDialog 自壳层经
+     * {@code popup.update} 在展开几何与横条几何之间切换）点横条恢复时，窗口停在横条高而内容已
+     * 重新显示，弹窗就被裁成一小条——即「最小化后展不开」。重建（{@code removeViewImmediate +
+     * addView}）是按 {@code WindowManager.LayoutParams} 直接向窗口管理器申请尺寸，不受 update
+     * 只缩不撑的限制；不经 {@code PopupWindow.dismiss}，故不触发任何 dialog 的 OnDismissListener
+     * 与应答语义（与多层弹窗置顶同手法）。
+     *
+     * @param x,y,w,h 刚下发的目标矩形（重建时原样写回窗口参数）
+     */
+    public static void ensurePopupWindowSize(PopupWindow popupWindow, int x, int y, int w, int h) {
+        if (popupWindow == null || w <= 0 || h <= 0) return;
+        final View content = popupWindow.getContentView();
+        if (content == null) return;
+        content.postDelayed(() -> {
+            if (!popupWindow.isShowing() || !content.isAttachedToWindow()) return;
+            // 实测取承载 WindowManager.LayoutParams 的窗口 decor：内容视图可能因内边距/背景
+            // inset 与窗口高不一致；PopupWindow.update 会同步改写内容的 LayoutParams，
+            // 故绝不能拿 getLayoutParams().height 当判据（下发后立刻就是目标值）
+            View window = content;
+            while (window != null
+                    && !(window.getLayoutParams() instanceof WindowManager.LayoutParams)) {
+                window = window.getParent() instanceof View ? (View) window.getParent() : null;
+            }
+            if (window == null) return;
+            // 两维一并核对：ROM 拒绝撑回时不区分方向，只判高度会让被裁窄的弹窗漏兜底
+            if (window.getHeight() >= h - GROW_VERIFY_TOL_PX
+                    && window.getWidth() >= w - GROW_VERIFY_TOL_PX) return;
+            WindowManager.LayoutParams lp =
+                    (WindowManager.LayoutParams) window.getLayoutParams();
+            lp.x = x;
+            lp.y = y;
+            lp.width = w;
+            lp.height = h;
+            int animations = lp.windowAnimations;
+            // 重建期间抑制进出场动画，避免弹窗闪烁
+            lp.windowAnimations = 0;
+            try {
+                WindowManager wm = (WindowManager) window.getContext()
+                        .getSystemService(Context.WINDOW_SERVICE);
+                if (wm == null) return;
+                wm.removeViewImmediate(window);
+                wm.addView(window, lp);
+            } catch (Exception ignored) {
+                // token 失效或窗口正在销毁时放弃重建，弹窗随 dismiss 自行清理
+            } finally {
+                lp.windowAnimations = animations;
+            }
+        }, GROW_VERIFY_DELAY_MS);
+    }
     /**
      * 弹窗参与输入法抬升联动的「内容根」：{@code setupDraggablePopup} 包装成全窗口的弹窗，
      * 其区域锚定 margin 与贴底重力都作用在包装层的第一个子 view（真正的对话框根布局）上，

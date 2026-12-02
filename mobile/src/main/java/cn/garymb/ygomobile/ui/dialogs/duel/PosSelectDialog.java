@@ -29,6 +29,7 @@ import cn.garymb.ygomobile.YGOProActivity;
 import cn.garymb.ygomobile.game.gamefield.GameFieldController;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.DialogScale;
+import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.loader.ImageLoader;
@@ -525,6 +526,10 @@ public class PosSelectDialog {
                 return;
             }
             applyState(false);
+            // update 能把窗口缩小却可能拒绝撑回（与 ImePopupAdjuster 还原同一真机结论）：
+            // 窗口停在横条高而内容已重新显示，本不可取消的应答窗就被裁成一小条、无从应答，
+            // 故实测未撑开时按展开几何重建窗口兜底
+            DraggablePopupHelper.ensurePopupWindowSize(popup, savedX, savedY, savedW, savedH);
         }
 
         private void applyState(boolean doCollapse) {
