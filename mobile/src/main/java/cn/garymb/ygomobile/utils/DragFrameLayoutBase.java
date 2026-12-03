@@ -18,6 +18,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -222,13 +223,13 @@ abstract class DragFrameLayoutBase extends FrameLayout {
                     barMetrics(getContext())[2],
                     Gravity.TOP | Gravity.START);
             collapseBar.setVisibility(GONE);
-            // 点横条手动恢复：键盘抬起期间一律不响应（用户规格）——此刻展开会让铺满窗口
-            // 的弹窗重新盖住键盘区吞掉输入法触摸（真机结论），且键盘收起时还原序列本就会
-            // 自动展开输入法接管的收缩并复原窗口，抬起期间点击既失效又无必要；
-            // 输入法收起（ImePopupAdjuster.isImeUp()==false）后横条恢复可点；该判定已改为实测优先
-            // 并自带滞留校正，否则漏收一次“键盘收起”事件就会让本 dialog 永久点不开
+            // 点横条手动恢复：键盘抬起期间直接展开会让铺满窗口的弹窗盖住键盘区、吞掉输入法
+            // 触摸（真机结论与用户规格），但询问类弹窗（是/否、连锁询问）被联动自动最小化成
+            // 横条后，这条「抬起期间一律不响应」会把玩家锁死：横条点不动、键盘又盖住时点与 6 按钮、
+            // 询问永远答不了，只能杀进程（用户反馈附帧：键盘弹起且询问窗只剩一条 ▼ 横条）。
+            // 故先收起输入法再展开：键盘已退场就不存在遮挡输入法的问题，死局同时解开。
             collapseBar.setOnClickListener(v -> {
-                if (ImePopupAdjuster.isImeUp()) return;
+                if (ImePopupAdjuster.isImeUp()) hideSoftInput();
                 setCollapsed(false);
             });
             addView(collapseBar, blp);
@@ -261,6 +262,17 @@ abstract class DragFrameLayoutBase extends FrameLayout {
 
         void setCollapseTitle(String title) {
             setBarTitle(collapseBar, title);
+        }
+
+        /** 收起当前输入法：横条在键盘抬起期间被点按时，先让键盘退场再展开弹窗 */
+        private void hideSoftInput() {
+            Activity act = resolveActivity(getContext());
+            if (act == null || act.getWindow() == null) return;
+            View decor = act.getWindow().getDecorView();
+            if (decor == null || decor.getWindowToken() == null) return;
+            InputMethodManager imm = (InputMethodManager)
+                    act.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(decor.getWindowToken(), 0);
         }
 
         protected void setCollapsed(boolean doCollapse) {
