@@ -208,6 +208,10 @@ abstract class CardDetailPanelMid extends CardDetailPanelBase {
         if (savedCancelOrFinishShown && btnCancelOrFinish != null) {
             setCancelOrFinishShown(true, savedCancelOrFinishText);
         }
+        // 洗切手卡：把快照的「通讯允许」回写。重建尾部 onGameUIShown 已将它复位为 false，
+        // 而空闲命令阶段不会再补发 MSG_SELECT_IDLECMD，不在这里回显就永久不再出现
+        //（取消/完成按钮显隐的联动由 applyShuffleVisibility 自行处理）
+        updateShuffleButton(savedShuffleAllowed);
     }
 
     /**

@@ -336,6 +336,10 @@ abstract class CardDetailPanelBase {
      */
     protected boolean savedCancelOrFinishShown;
     protected String savedCancelOrFinishText;
+    /** 重建前「洗切手卡」是否被通讯允许显示（snapshot 快照）：重建尾部 onGameUIShown 会无条件
+     *  updateShuffleButton(false) 复位，不存这一份就再也回不来——空闲命令（MSG_SELECT_IDLECMD）
+     *  不会因旋转重发，玩家横竖屏切换后按钮永久消失（用户反馈） */
+    protected boolean savedShuffleAllowed;
 
     /**
      * 重建前（bindViews 换新视图树、onGameUIShown 复位之前）快照当前按钮态与文字。
@@ -345,6 +349,8 @@ abstract class CardDetailPanelBase {
         savedCancelOrFinishShown = cancelOrFinishShown;
         savedCancelOrFinishText = btnCancelOrFinish != null
                 ? btnCancelOrFinish.getText().toString() : null;
+        // 洗切手卡同为当前空闲命令询问的一部分，一并快照（见 savedShuffleAllowed）
+        savedShuffleAllowed = shuffleAllowedByMsg;
     }
 
     /**
