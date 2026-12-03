@@ -88,6 +88,15 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     private static final String PREF_HOME_TAB_INDEX = "home_tab_index";
     /** 底部页签总数（0首页 / 1检索 / 2卡组管理 / 3萌卡 / 4设置） */
     private static final int HOME_TAB_COUNT = 5;
+
+    /**
+     * 冷启动（从桌面图标经 LogoActivity 进入）时清掉页签记忆：完全退出应用后重新打开
+     * 应回到默认首页，而不是沿用上次退出前那一页（用户规格）。只清“本次启动”的起点，
+     * 应用运行期间（退出决斗界面返回、Activity 被系统重建等）仍照常恢复上次页签。
+     */
+    public static void clearSavedTabIndex() {
+        AppsSettings.get().saveIntSettings(PREF_HOME_TAB_INDEX, 0);
+    }
     public static String Version;
     public static String Update_time;
     public static String Cache_link;

@@ -11,6 +11,7 @@ import android.widget.Toast;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.YGOStarter;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.ui.home.HomeActivity;
 import cn.garymb.ygomobile.ui.home.MainActivity;
 import cn.garymb.ygomobile.utils.YGOUtil;
 
@@ -21,6 +22,12 @@ public class LogoActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 从桌面图标冷启动（本页为任务根）：清掉「上次所在页签」记忆，首页回到默认 HomeFragment
+        //（应用运行期间退出决斗界面返回/Activity 重建仍按记忆回显，见 HomeActivity）；
+        // 非任务根说明是被别处拉起的残留实例，不动记忆
+        if (isTaskRoot()) {
+            HomeActivity.clearSavedTabIndex();
+        }
         hideBottomUIMenu();
         setContentView(R.layout.activity_logo);
         if (AppsSettings.get().isOnlyGame()) {
