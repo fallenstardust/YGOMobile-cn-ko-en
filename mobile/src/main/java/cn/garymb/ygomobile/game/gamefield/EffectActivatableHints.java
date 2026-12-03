@@ -8,6 +8,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
+import android.util.Log;
+
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 
@@ -45,6 +47,9 @@ public final class EffectActivatableHints {
 
     private static final ConcurrentHashMap<Integer, Set<Integer>> BY_CODE = new ConcurrentHashMap<>();
 
+    /** 效果段落标记链路的统一诊断 tag（登记/摘除/记账/绑定四点同 tag，一眼看完一条发动） */
+    public static final String MARK_TAG = "EffectMark";
+
     private EffectActivatableHints() {}
 
     /** 登记 code 卡（半场 side）的一个可发动选项 desc：仅卡码型字符串 id（>MAX_STRING_ID）
@@ -53,8 +58,21 @@ public final class EffectActivatableHints {
      *  （反查失败才回退低 4 位），选项重复下发以幂等集合去重 */
     public static void register(int code, int side, int descRaw) {
         long uid = descRaw & 0xFFFFFFFFL;
-        if (code <= 0 || uid <= DataManager.MAX_STRING_ID) return;
+        if (code <= 0) return;
+        // 系统串区间的 desc 本来无段落含义（如两颗心灵的 desc==0），但脚本拿 1160/1163~1169
+        // 「动作分类串」标注发动的那一类（实测 6417578 携 1169「融合召唤」）在卡面只有唯一
+        // 效果段落时可确定归轴，不能一律丢弃，否则这类魔陷从命令菜单起就不呼吸
+        if (uid <= DataManager.MAX_STRING_ID
+                && EffectParagraphLookup.categoryParagraph(code, descRaw) < 0) {
+            // 诊断（统一 tag，方便 `adb logcat -s EffectMark` 一条链看完）：命令/连锁选项
+            // 本身不携效果段落时此处直接丢弃，卡详永远不可能呼吸
+            Log.d(MARK_TAG, "hint-skip code=" + code + " side=" + side
+                    + " desc=0x" + Integer.toHexString(descRaw) + " (无段落含义)");
+            return;
+        }
         int offset = EffectParagraphLookup.offsetOf(code, descRaw);
+        Log.d(MARK_TAG, "hint+ code=" + code + " side=" + side + " desc=0x"
+                + Integer.toHexString(descRaw) + " -> offset=" + offset);
         add(code, side, offset);
         // alias 镜像：异画卡与其的本卡（或反之）共用同一效果段落编号，两码都要能查到
         Card c = DataManager.get().getCardManager().getCard(code);
@@ -93,6 +111,7 @@ public final class EffectActivatableHints {
      *  下一个命令/连锁询问到达时按当时真正可发动的效果重新登记，摘除不会漏标。 */
     public static void removeCode(int code) {
         if (code <= 0) return;
+        Log.d(MARK_TAG, "hint- code=" + code);
         removeSides(code);
         Card c = DataManager.get().getCardManager().getCard(code);
         if (c != null && c.Alias > 0 && c.Alias != code) removeSides(c.Alias);

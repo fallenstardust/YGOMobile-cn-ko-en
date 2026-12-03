@@ -21,6 +21,9 @@ import ocgcore.data.Card;
  * <p>回退策略：文本取不到（系统字符串/空串）、卡表未加载、卡面无描述、反查无唯一命中、
  * 结果超出低 4 位可表示范围（渲染侧以 {@code code*16+offset} 重建后再 {@code &0xf}）时，
  * 一律退回旧的 {@code desc & 0xf} 口径，保证不改变既有可用场景的行为。
+ * <p>例外：脚本用 1160/1163~1169 一类「动作分类系统串」标注发动（如 6417578 的 1169
+ * 「融合召唤」）时，本串不携序号，但卡面只有唯一效果段落即可确定归轴（见
+ * {@link #categoryParagraph}）——否则这类魔陷的发动在卡详上既不可发动呼吸也不打勾。
  * <p>线程模型：引擎派发线程写（命令解析/连锁登记）、UI 线程读；卡码→段落模型缓存为
  * 并发容器，缓存条目以 {@code Card.Desc} 引用做失效判据——卡表 force 重载/切换语言后
  * 新 Card 实例的描述串引用必变，命中旧引用时自动重建；另提供 {@link #clearCache()} 供
@@ -45,6 +48,33 @@ final class EffectParagraphLookup {
 
     private static final ConcurrentHashMap<Integer, Cached> CACHE = new ConcurrentHashMap<>();
 
+    /**
+     * 脚本拿系统串而非 {@code aux.Stringid} 标注发动的「动作分类串」集合（strings.conf）：
+     * 1160 在灵摆区域发动、1163~1169 灵摆/同调/超量/连接/上级/仪式/融合召唤。
+     * <p>为什么必须单独处理（真机日志实锤）：{@code 与神之假身的接触 6417578} 从手卡发动时
+     * {@code MSG_SELECT_IDLECMD} 选项与 {@code MSG_CHAINING} 携的 desc 均为 {@code 0x491=1169}
+     * 「融合召唤」，不落在 {@code code*16+n} 那根轴上；旧口径一律当无段落含义丢弃，于是该卡的
+     * 可发动呼吸与已发动打勾全都不会出现。
+     * <p>不把 1161「效果处理」/1162「效果重置」纳入：它们是 conti 待处理项与效果重置的分类串，
+     * 不是本卡某个效果段落的发动，归轴会变成误标。
+     */
+    private static boolean isCategoryDesc(int descRaw) {
+        return descRaw == 1160 || (descRaw >= 1163 && descRaw <= 1169);
+    }
+
+    /**
+     * 动作分类串能否安全归到本卡的效果段落：仅当卡面只有<b>唯一</b>一个带序号效果段落时成立
+     *（那一段就是本次发动，实测 6417578 「这个卡名的卡在1回合只能发动1张。①：…融合召唤。」）；
+     * 多段卡无从判断是哪一段，返回 -1 让调用方按旧口径丢弃，宁缺不错。
+     */
+    static int categoryParagraph(int code, int descRaw) {
+        if (!isCategoryDesc(descRaw)) return -1;
+        Card card = DataManager.get().getCardManager().getCard(code);
+        if (card == null || card.Desc == null || card.Desc.isEmpty()) return -1;
+        EffectParagraphs model = modelFor(code, card.Desc);
+        return model.paragraphCount == 1 ? 0 : -1;
+    }
+
     /** 已告警过的 (卡码, desc)：同一笔失败只报一次，避免每个命令/连锁反复刷屏 */
     private static final Set<Long> WARNED = ConcurrentHashMap.newKeySet();
 
@@ -57,7 +87,17 @@ final class EffectParagraphLookup {
     static int offsetOf(int code, int descRaw) {
         final int fallback = (int) (descRaw & 0xf);
         final long uid = descRaw & 0xFFFFFFFFL;
-        if (code <= 0 || uid <= DataManager.MAX_STRING_ID) return fallback;
+        if (code <= 0) return fallback;
+        // 系统串区间：能归轴的只有「动作分类串 + 卡面唯一效果段」这一种情形，其余仍按旧口径
+        if (uid <= DataManager.MAX_STRING_ID) {
+            int sole = categoryParagraph(code, descRaw);
+            if (sole >= 0) {
+                Log.d(EffectActivatableHints.MARK_TAG, "sys-desc code=" + code + " desc=" + descRaw
+                        + " (动作分类串) -> 唯一效果段 offset=" + sole);
+                return sole;
+            }
+            return fallback;
+        }
         DataManager dm = DataManager.get();
         // 启动期/重载期卡表未就绪属正常态：静默回退，不当成反查失败告警
         if (!dm.isDataLoaded()) return fallback;

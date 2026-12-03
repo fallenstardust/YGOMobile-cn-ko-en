@@ -8,6 +8,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
+import android.util.Log;
+
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 
@@ -131,19 +133,34 @@ public final class EffectActivationLedger {
      *  与服务端每链计数口径的差值只会落在「清不少」的安全侧 */
     public static void record(int code, int descRaw, int side, int turn, int location) {
         long uid = descRaw & 0xFFFFFFFFL;
-        if (code <= 0 || uid <= DataManager.MAX_STRING_ID) return;
+        if (code <= 0) return;
+        // 与可发动登记同口径：系统串只接受「动作分类串（1160/1163~1169）+ 卡面唯一效果段」
+        //（实测 与神之假身的接触 6417578 的 MSG_CHAINING desc=0x491=1169「融合召唤」），
+        // 其余系统串与 desc==0（如两颗心灵的纯「卡的发动」）仍不入账，后续靠选项窗/HINT 补记
+        boolean category = uid <= DataManager.MAX_STRING_ID;
+        if (category && EffectParagraphLookup.categoryParagraph(code, descRaw) < 0) {
+            Log.d(EffectActivatableHints.MARK_TAG, "use-skip code=" + code + " desc=0x"
+                    + Integer.toHexString(descRaw) + " (无段落含义)");
+            return;
+        }
         int offset = EffectParagraphLookup.offsetOf(code, descRaw);
-        int descOffset = (int) (uid & 0xf);
+        // 分类串不占 cdb str 序号轴，取文字时回到归轴后的段落序，避免拿 desc&0xf 读到无关 str
+        int descOffset = category ? offset : (int) (uid & 0xf);
         synchronized (LOG) {
             // 主码行四字段全等即视为同一笔发动（side 为当前视角屏幕侧，swapSides 后两侧
             // 同步翻转，比较口径自洽）
             for (LoggedAdds row : LOG) {
                 Activation a0 = row.acts[0];
                 if (row.codes[0] == code && a0.offset == offset && a0.side == side && a0.turn == turn) {
+                    Log.d(EffectActivatableHints.MARK_TAG, "use-dup code=" + code + " offset=" + offset
+                            + " side=" + side + " turn=" + turn);
                     return;
                 }
             }
         }
+        Log.d(EffectActivatableHints.MARK_TAG, "use+ code=" + code + " desc=0x"
+                + Integer.toHexString(descRaw) + " -> offset=" + offset + " strIdx=" + descOffset
+                + " side=" + side + " turn=" + turn + " loc=0x" + Integer.toHexString(location));
         // alias 镜像：发动的异画卡与其的本卡（或反之）共用同一效果段落编号，两码都要能查到
         Card c = DataManager.get().getCardManager().getCard(code);
         boolean mirror = c != null && c.Alias > 0 && c.Alias != code;
