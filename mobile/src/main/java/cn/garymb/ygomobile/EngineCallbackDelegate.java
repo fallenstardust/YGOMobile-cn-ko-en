@@ -11,6 +11,7 @@ import cn.garymb.ygomobile.game.engine.GameEngine;
 import cn.garymb.ygomobile.game.gamefield.GameField;
 import cn.garymb.ygomobile.game.replay.ReplayMsgMerger;
 import cn.garymb.ygomobile.game.select.ShowDialogUtil;
+import cn.garymb.ygomobile.render.card.CardChainBadgeHelper;
 import cn.garymb.ygomobile.render.spec.SpecEffectOverlay;
 import cn.garymb.ygomobile.ui.dialogs.duel.CardDisplayDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
@@ -212,6 +213,9 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
             activity.topInfoManager.syncTurnCounter(activity.engine.getField());
             // 堆叠区查看列表弹窗（观战/录像）即时刷新：任何 field 变化后重拉 supplier，将宿主区域最新状态同步到已开着的弹窗（如果有）
             CardDisplayDialog.refreshLiveDialogs();
+            // 连锁对象/结束等场面变化同步刷所有在显弹窗的连锁/对象角标（BECOME_TARGET 与
+            // CHAIN_END 都经本回调；CHAINED/CHAIN_SOLVING 在引擎侧另直接触发，重复刷新幂等）
+            CardChainBadgeHelper.refreshAllVisible();
         });
     }
 

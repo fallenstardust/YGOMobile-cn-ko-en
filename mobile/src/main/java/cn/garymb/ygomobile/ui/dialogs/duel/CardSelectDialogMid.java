@@ -33,6 +33,7 @@ import cn.garymb.ygomobile.game.gamefield.GameField;
 import cn.garymb.ygomobile.game.gamefield.ClientCard;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
+import cn.garymb.ygomobile.render.card.CardChainBadgeHelper;
 import cn.garymb.ygomobile.render.card.CardStatusTipHelper;
 
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
@@ -57,6 +58,11 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
 
     protected void build() {
         View root = LayoutInflater.from(context).inflate(R.layout.dialog_card_select, null);
+        // 重建时先释放旧登记：连锁事件只会回调最新实例，旧实例残留会把角标绑到已弃用的视图树
+        if (badgeHelper != null) {
+            badgeHelper.release();
+            badgeHelper = null;
+        }
         tvTitle = root.findViewById(R.id.tv_card_select_title);
         sbPage = root.findViewById(R.id.sb_card_page);
         btnOk = root.findViewById(R.id.btn_card_select_ok);
@@ -98,6 +104,8 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
                 ((YGOProActivity) context).notifyGameDialogHidden(this);
             }
             if (dismissListener != null) dismissListener.onDismiss();
+            // 角标随弹窗销毁收口：停自旋动画并摘除刷新登记（否则连锁事件会打到离窗视图上）
+            if (badgeHelper != null) badgeHelper.release();
         });
 
         draggableHelper = new DraggablePopupHelper(context, "card_select");
@@ -116,9 +124,14 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
         tipHelper.setOnCardPressedListener(this::showDetailAtSlot);
         tipHelper.setOnSlotClickListener(this::onSlotClicked);
         tipHelper.setTipProvider(this::statusTextAtSlot);
+        // 连锁/对象角标：把卡图包进 FrameLayout 叠角标，并按住弹窗整列刷新钩子（连锁事件驱动）
+        badgeHelper = new CardChainBadgeHelper(context, imageLoader);
+        badgeHelper.setAllRefresher(this::refreshChainBadges);
         for (int i = 0; i < SLOT_COUNT; i++) {
-            // 触摸面与按下动画均落在卡片图上（"按下卡片图"直接命中）
-            tipHelper.attach(i, ivCards[i], ivCards[i]);
+            // 触摸面仍在卡片图上（"按下卡片图"直接命中），按下动画锚改传包装层，
+            // 角标随卡图一起下沉/缩放/变暗
+            View anchor = badgeHelper.attachSlot(i, ivCards[i]);
+            tipHelper.attach(i, ivCards[i], anchor);
         }
         sbPage.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -522,6 +535,7 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
                 updateSlotView(i, index);
             } else {
                 slotViews[i].setVisibility(View.GONE);
+                if (badgeHelper != null) badgeHelper.clearSlot(i);
             }
         }
     }
@@ -562,6 +576,10 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
             } else {
                 ivCards[slot].setImageResource(R.drawable.unknown);
             }
+        }
+        // 连锁/对象角标：槽位换卡即重绑（数据与 cardtip 同源的 field.chains 实时比对）
+        if (badgeHelper != null) {
+            badgeHelper.bindSlot(slot, fieldForBadges(), liveCardAtSlot(slot));
         }
     }
 }

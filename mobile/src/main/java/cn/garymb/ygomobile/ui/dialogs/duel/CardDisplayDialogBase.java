@@ -40,6 +40,7 @@ import cn.garymb.ygomobile.game.gamefield.GameField;
 import cn.garymb.ygomobile.game.gamefield.ClientCard;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
+import cn.garymb.ygomobile.render.card.CardChainBadgeHelper;
 import cn.garymb.ygomobile.render.card.CardStatusTipHelper;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.DialogScale;
@@ -150,6 +151,8 @@ abstract class CardDisplayDialogBase {
     protected DraggablePopupHelper draggableHelper;
     /** 按下查看详情 / 按住悬浮通讯状态标签（每次 build 随包装层重建） */
     protected CardStatusTipHelper tipHelper;
+    /** 卡面左下角连锁角标 / 右下角对象角标（每次 build 重建，dismiss 时释放登记） */
+    protected CardChainBadgeHelper badgeHelper;
 
     protected List<CardItem> cards = new ArrayList<>();
     protected String titlePrefix = "卡片确认"; // 默认区域名称前缀（不依赖 conf，实际调用均会 setTitle 覆盖）
@@ -232,6 +235,11 @@ abstract class CardDisplayDialogBase {
 
     protected void build() {
         View root = LayoutInflater.from(context).inflate(R.layout.dialog_card_display, null);
+        // 重建时先释放旧登记：连锁事件只会回调最新实例，旧实例残留会把角标绑到已弃用的视图树
+        if (badgeHelper != null) {
+            badgeHelper.release();
+            badgeHelper = null;
+        }
         tvTitle = root.findViewById(R.id.tv_card_display_title);
         sbPage = root.findViewById(R.id.sb_display_page);
         btnOk = root.findViewById(R.id.btn_card_display_ok);
@@ -275,6 +283,8 @@ abstract class CardDisplayDialogBase {
             }
             // 关窗先停掉里侧除外呼吸动画并清理 foreground，防动画持有已脱离的视图
             cancelAllFacedownMarks();
+            // 角标随弹窗销毁收口：停自旋动画并摘除刷新登记（否则连锁事件会打到离窗视图上）
+            if (badgeHelper != null) badgeHelper.release();
             LIVE_DIALOGS.remove(this);
             ALL_DIALOGS.remove(this);
             if (dismissListener != null) dismissListener.onDismiss();
@@ -298,9 +308,14 @@ abstract class CardDisplayDialogBase {
         tipHelper.setOnCardPressedListener(this::showDetailAtSlot);
         tipHelper.setOnSlotClickListener(this::onSlotClicked);
         tipHelper.setTipProvider(this::statusTextAtSlot);
+        // 连锁/对象角标：把卡图包进 FrameLayout 叠角标，并登记整列刷新钩子（连锁事件驱动）
+        badgeHelper = new CardChainBadgeHelper(context, imageLoader);
+        badgeHelper.setAllRefresher(this::refreshChainBadges);
         for (int i = 0; i < SLOT_COUNT; i++) {
-            // 触摸面与按下动画均落在卡片图上（"按下卡片图"直接命中）
-            tipHelper.attach(i, ivCards[i], ivCards[i]);
+            // 触摸面仍在卡片图上（"按下卡片图"直接命中），按下动画锚改传包装层，
+            // 角标随卡图一起下沉/缩放/变暗
+            View anchor = badgeHelper.attachSlot(i, ivCards[i]);
+            tipHelper.attach(i, ivCards[i], anchor);
         }
         sbPage.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -716,8 +731,13 @@ abstract class CardDisplayDialogBase {
                 }
                 // 里侧表示除外的卡：卡面下半部1/4叠加呼吸渐变的对应玩家卡背标记
                 markFacedown(i, item);
+                // 连锁/对象角标：槽位换卡即重绑（数据与 cardtip 同源的 field.chains 实时比对）
+                if (badgeHelper != null) {
+                    badgeHelper.bindSlot(i, fieldForBadges(), liveCardAtSlot(i));
+                }
             } else {
                 cancelFacedownMark(i);
+                if (badgeHelper != null) badgeHelper.clearSlot(i);
                 slotViews[i].setVisibility(View.GONE);
             }
         }
@@ -842,14 +862,46 @@ abstract class CardDisplayDialogBase {
         ((YGOProActivity) context).showCardInfoPanel(card);
     }
 
+    /** 槽位 → 引擎场（无引擎时 null，角标与状态文字共用的数据面） */
+    protected GameField fieldForBadges() {
+        GameEngine eng = engine();
+        return eng != null ? eng.getField() : null;
+    }
+
+    /**
+     * 槽位 → 场上实时卡：与 cardtip 的连锁/对象文字同源判据（resolveLiveCard 按视角侧
+     * 控制者 + 区域 + 序号命中 ClientCard 实例），解析不到返回 null
+     */
+    protected ClientCard liveCardAtSlot(int slot) {
+        CardItem item = itemAtSlot(slot);
+        if (item == null) return null;
+        return CardStatusTipHelper.resolveLiveCard(fieldForBadges(),
+                viewControler(item.controler), item.location, item.sequence, item.subSeq);
+    }
+
+    /**
+     * 连锁事件（CHAINED / BECOME_TARGET / CHAIN_SOLVING / CHAIN_END）刷新：逐槽重绑角标，
+     * 不动卡图与标签；主线程回调，未显示时直接跳过。带 liveSupplier 的实时弹窗另由
+     * replaceCards→refreshSlots 整列重刷，两条路径幂等不叠加
+     */
+    protected void refreshChainBadges() {
+        if (badgeHelper == null || popupWindow == null || !popupWindow.isShowing()) return;
+        GameField field = fieldForBadges();
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            if (slotViews[i] == null || slotViews[i].getVisibility() != View.VISIBLE) {
+                badgeHelper.clearSlot(i);
+            } else {
+                badgeHelper.bindSlot(i, field, liveCardAtSlot(i));
+            }
+        }
+    }
+
     /** 常显标签文字：通讯状态（ShowCardInfoInList 等价物），点击即取、换卡即换文字 */
     protected String statusTextAtSlot(int slot) {
         CardItem item = itemAtSlot(slot);
         if (item == null) return null;
-        GameEngine eng = engine();
-        GameField field = eng != null ? eng.getField() : null;
-        ClientCard card = CardStatusTipHelper.resolveLiveCard(field,
-                viewControler(item.controler), item.location, item.sequence, item.subSeq);
+        GameField field = fieldForBadges();
+        ClientCard card = liveCardAtSlot(slot);
         if (card == null && (item.code & 0x7fffffff) != 0) {
             card = new ClientCard();
             card.code = item.code & 0x7fffffff;

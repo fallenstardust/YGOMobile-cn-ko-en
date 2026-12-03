@@ -32,6 +32,7 @@ import cn.garymb.ygomobile.game.gamefield.GameField;
 import cn.garymb.ygomobile.game.gamefield.ClientCard;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
+import cn.garymb.ygomobile.render.card.CardChainBadgeHelper;
 import cn.garymb.ygomobile.render.card.CardStatusTipHelper;
 
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
@@ -161,6 +162,8 @@ abstract class CardSelectDialogBase {
     protected DraggablePopupHelper draggableHelper;
     /** 点击查看详情 + 常显通讯状态标签（每次 build 随包装层重建） */
     protected CardStatusTipHelper tipHelper;
+    /** 卡面左下角连锁角标 / 右下角对象角标（每次 build 重建，dismiss 时释放登记） */
+    protected CardChainBadgeHelper badgeHelper;
 
     protected int mode = MODE_SELECT;
     protected String title = "选择卡片";
@@ -451,14 +454,46 @@ abstract class CardSelectDialogBase {
         ((YGOProActivity) context).showCardInfoPanel(card);
     }
 
+    /** 槽位 → 引擎场（无引擎时 null，角标与状态文字共用的数据面） */
+    protected GameField fieldForBadges() {
+        GameEngine eng = engine();
+        return eng != null ? eng.getField() : null;
+    }
+
+    /**
+     * 槽位 → 场上实时卡：与 cardtip 的连锁/对象文字同源判据（resolveLiveCard 按视角侧
+     * 控制者 + 区域 + 序号命中 ClientCard 实例），解析不到（卡组暗位等）返回 null
+     */
+    protected ClientCard liveCardAtSlot(int slot) {
+        CardItem item = itemAtSlot(slot);
+        if (item == null) return null;
+        return CardStatusTipHelper.resolveLiveCard(fieldForBadges(),
+                viewControler(item.controler), item.location, item.sequence, item.subSeq);
+    }
+
+    /**
+     * 连锁事件（CHAINED / BECOME_TARGET / CHAIN_SOLVING / CHAIN_END）刷新：逐槽重绑角标，
+     * 不动卡图与标签（由 {@link #refreshChainBadges()} 轻量回绑；{@link CardChainBadgeHelper#refreshAllVisible()}
+     * 在主线程回调本方法，未显示时直接跳过）
+     */
+    protected void refreshChainBadges() {
+        if (badgeHelper == null || popupWindow == null || !popupWindow.isShowing()) return;
+        GameField field = fieldForBadges();
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            if (slotViews[i] == null || slotViews[i].getVisibility() != View.VISIBLE) {
+                badgeHelper.clearSlot(i);
+            } else {
+                badgeHelper.bindSlot(i, field, liveCardAtSlot(i));
+            }
+        }
+    }
+
     /** 常显标签文字：通讯状态（ShowCardInfoInList 等价物），点击即取、换卡即换文字 */
     protected String statusTextAtSlot(int slot) {
         CardItem item = itemAtSlot(slot);
         if (item == null) return null;
-        GameEngine eng = engine();
-        GameField field = eng != null ? eng.getField() : null;
-        ClientCard card = CardStatusTipHelper.resolveLiveCard(field,
-                viewControler(item.controler), item.location, item.sequence, item.subSeq);
+        GameField field = fieldForBadges();
+        ClientCard card = liveCardAtSlot(slot);
         if (card == null && (item.code & 0x7fffffff) != 0) {
             card = new ClientCard();
             card.code = item.code & 0x7fffffff;

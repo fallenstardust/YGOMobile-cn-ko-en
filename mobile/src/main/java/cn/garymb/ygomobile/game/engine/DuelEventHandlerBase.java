@@ -17,7 +17,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import cn.garymb.ygomobile.audio.SoundManager;
+import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.render.card.CardChainBadgeHelper;
 import cn.garymb.ygomobile.render.card.CardDetailPanel;
 import cn.garymb.ygomobile.ui.dialogs.duel.DuelLogDialog;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -532,6 +534,8 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
             }
             engine.field.chains.add(cur);
         }
+        // 新链压入 chains：已打开的选卡/看卡弹窗左下角连锁角标需即时挂上（内部转主线程）
+        CardChainBadgeHelper.refreshAllVisible();
     }
 
     @Override
@@ -542,6 +546,15 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         GameField.ChainInfo ci = chainCount >= 1 && chainCount <= engine.field.chains.size()
                 ? engine.field.chains.get(chainCount - 1) : null;
         engine.field.resolvingChainOrdinal = ci != null ? ci.activationOrdinal : 0;
+        // 对齐 duelclient.cpp MSG_CHAIN_SOLVING L3422-3431：闪烁循环终态是 solved 保持 true（本端
+        // 通讯线程无逐帧等待，直接落终态），渲染侧 drawing.cpp L879-881「遇第一条 solved 即 break」
+        // 自此真实生效——该链开始处理那一刻连锁图标/序号即消失，序号更高的链一并截断（结算自
+        // 后往前，高链必已先行 solved）；单链门控同 C++（chains>1 或 draw_single_chain），
+        // 门外保持 false 与原行为一致；弹窗角标按同一 solved 标志同步消失
+        if (ci != null && (engine.field.chains.size() > 1 || isDrawSingleChain())) {
+            ci.solved = true;
+        }
+        CardChainBadgeHelper.refreshAllVisible();
         // 用户新规格：永续魔法/永续陷阱/装备魔法/场地魔法的发动，若在它的效果成功适用前就被
         // 连锁的其它卡的效果弄离场（破坏/除外/回手）或变里侧，那个效果根本不会适用，也不能
         // 添加进「我方/对方持续适用中的效果」列表。核心正是在本步（solve_chain step2，紧接
@@ -553,6 +566,15 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
             EffectActivationLedger.markVoided(ci.code,
                     EffectActivationLedger.resolveOffset(ci.code, ci.desc), ci.controler, engine.field.turnCount);
             GameTopInfoManager.refreshApplyingEffects();
+        }
+    }
+
+    /** 「只有连锁1也显示连锁动画」开关（同 CardOverlayRenderer.drawChainIcons 的取档口径） */
+    private static boolean isDrawSingleChain() {
+        try {
+            return AppsSettings.get().getIntSettings("draw_single_chain", 0) == 1;
+        } catch (Throwable t) {
+            return false;
         }
     }
 
