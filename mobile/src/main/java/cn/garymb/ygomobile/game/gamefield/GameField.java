@@ -176,6 +176,13 @@ public class GameField {
          *  正是 {@code aux.Stringid(id, n)} 同一根序号轴（实测 无限泡影/拮抗胜负 等用 n=1），
          *  不加区分会把从未发动过的效果段落标成可发动/已发动。MSG_CHAINING 重建本对象即归零 */
         public boolean simChoicePending;
+        /** 本链 MSG_CHAINING 携的 desc 是否已经指向本卡某个效果段落（判定见
+         *  {@code EffectActivationLedger.hasParagraphMeaning}）：两颗心灵一类把「卡的发动」
+         *  effect 的 description 留空（desc==0 → false），实际发动哪个序号效果只能在随后的
+         *  选项窗（MSG_SELECT_OPTION）里确定；而 无限泡影 一类发动效果自己就带
+         *  {@code Stringid(id,0)}（true），选项窗里再出现的同号串是代价替代/发动方式许可标记，
+         *  不能再当成另一个已发动效果补记。MSG_CHAINING 重建本对象即归零 */
+        public boolean descHasParagraph;
         public List<ClientCard> targets = new ArrayList<>();
         /** 连锁图标（chain 旋转图 / number 序号）位置快照：MSG_CHAINED 时捕捉发动卡 xyz，卡因结算离开原位时图标不跟随，停在原地直到连锁消失。 */
         public boolean iconPosCaptured;

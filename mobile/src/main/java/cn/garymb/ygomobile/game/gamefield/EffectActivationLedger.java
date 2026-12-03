@@ -122,6 +122,17 @@ public final class EffectActivationLedger {
         return EffectParagraphLookup.offsetOf(code, descRaw);
     }
 
+    /**
+     * desc 是否已指向本卡某个效果段落（对外入口，与 {@link #resolveOffset} 同源同轴）：
+     * 供发动流程判定「这条链的发动报文有没有带效果序号」——没有（如纯「卡的发动」desc==0）
+     * 才能把随后选项窗里点定的那一项当作实际发动的效果入账（两颗心灵、鬼计惰天使、
+     * 磁石战士 电磁地神 一类「发动同时多选一」）；已有序号的链不重复补记，免得把
+     * 代价替代/发动方式许可标记那类同号串误标成已发动。
+     */
+    public static boolean hasParagraphMeaning(int code, int descRaw) {
+        return EffectParagraphLookup.hasParagraphMeaning(code, descRaw);
+    }
+
     /** 登记 code 卡（半场 side、回合 turn、发动区域 location）发动了 descRaw 指向的效果：仅卡码型字符串 id
      *（>MAX_STRING_ID）有段落含义，desc==0（脚本未 SetDescription）与系统字符串 id 忽略。
      * <p>offset 经 {@link #resolveOffset} 按 desc 文本反查到卡面圆圈序，同时保留原始 str 索引进

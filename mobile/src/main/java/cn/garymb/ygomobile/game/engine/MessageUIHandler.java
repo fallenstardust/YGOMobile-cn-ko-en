@@ -129,12 +129,17 @@ public class MessageUIHandler {
      * 然后把本链的 triggering_effect 换成被选效果继续结算——服务端不会再重发一次 CHAINING，
      * 本端只能从紧随其后的这条 HINT_OPSELECTED（值即被选效果的 description，processor.cpp
      * L4279-4282 / L4363-4368）拿到它。
-     * <p>只补命令侧未能登记的那一笔，且只认 cteffect 分支（{@code ChainInfo.simChoicePending}，
-     * 由本链的 MSG_SELECT_EFFECTYN(94) 置位）：required_handorset_effects 那条链路的候选串是
-     * 「从手卡/盖放回合发动」许可标记的提示，与本卡的效果段落同号不同义，不得记账。
-     * <p>两个调用源（任一命中即记账，幂等去重不重行）：①本方法挂在 {@code HINT_OPSELECTED} 上；
-     * ②{@code OptionDialog} 在玩家点下候选项的当下直接传入被点项的 description——核心不重发
-     * CHAINING、而回报条又可能被服务端差异/时序影响，不依赖它才能保证发动过的那一段一定打上勾。
+     * <p>两条入口（同一段落幂等不重行）：
+     * ①{@link #recordChosenChainEffect} 挂在 {@code HINT_OPSELECTED} 上，只在 cteffect 分支
+     *（{@code ChainInfo.simChoicePending}，由本链 MSG_SELECT_EFFECTYN(94) 置位）生效——
+     * 这是<b>唯一能知道对手选了哪一段</b>的渠道（该回报双方广播）；
+     * ②{@link #recordChosenEffectByClick} 由 {@code OptionDialog} 在本端玩家点下候选项的当下
+     * 直接传入被点项：脚本自己调 {@code Duel.SelectOption} 供选的那一类（鬼计惰天使、
+     * 磁石战士 电磁地神等）核心不发任何回报，只能靠自己的点击记账。
+     * <p>不覆盖的情形（宁缺不错）：本链发动报文已指向某效果段落
+     *（{@code ChainInfo.descHasParagraph}，如 无限泡影 的 Stringid(id,0)）时不再补记，避开
+     * 代价替代（11/12/66）与「从手卡/盖放回合发动」许可标记（实测用 Stringid(id,1)）同轴串；
+     * 候选只有一项时核心不发选项窗、回报又只写系统串 65，本端无从知道是哪一段。
      * <p>同步把 {@code currentChain.desc} 改写为被选效果，使后续 {@code markApplied} /
      * {@code markVoided} / {@code markPledgeNegated}（均取 {@code ChainInfo.desc} 算 offset）
      * 命中同一段落；发动区域沿用 MSG_CHAINING 的手卡/盖放痕迹推断口径。
@@ -142,9 +147,21 @@ public class MessageUIHandler {
      * 「此刻可发动」变成「已发动」，两份状态叠在同一段上时卡详只该出打勾与置灰。
      */
     public void recordChosenChainEffect(int descRaw) {
-        if (engine.suppressLedgerRecord) return;
         GameField.ChainInfo chain = engine.field.currentChain;
         if (chain == null || chain.code <= 0 || !chain.simChoicePending) return;
+        applyChosenChainEffect(chain, descRaw, "hint");
+    }
+
+    /** 本端在选项窗里点定的一项就是本链实际发动的效果（不依赖核心回报） */
+    public void recordChosenEffectByClick(int descRaw) {
+        GameField.ChainInfo chain = engine.field.currentChain;
+        if (chain == null || chain.code <= 0) return;
+        applyChosenChainEffect(chain, descRaw, "click");
+    }
+
+    /** 两条入口共用的补记实现（src 只用于日志区分来源） */
+    private void applyChosenChainEffect(GameField.ChainInfo chain, int descRaw, String src) {
+        if (engine.suppressLedgerRecord) return;
         if (!EffectActivatableHints.belongsTo(chain.code, descRaw)) {
             // 候选只有一项时 ocgcore 不发 MSG_SELECT_OPTION，case 4 还把本条回报写成固定系统串
             // 65「使用效果」（processor.cpp L4282 的 `select_options.size() > 1 ? … : 65`）——
@@ -155,13 +172,19 @@ public class MessageUIHandler {
             }
             return;
         }
-        if ((chain.desc & 0xFFFFFFFFL) > DataManager.MAX_STRING_ID) return;
+        if (chain.descHasParagraph) {
+            Log.d(EffectActivatableHints.MARK_TAG, "use-skip(" + src + ") code=" + chain.code
+                    + " 本链发动报文已指向效果段落 desc=0x" + Integer.toHexString(chain.desc));
+            return;
+        }
         int actLoc = chain.location & 0x7f;
         ClientCard card = chain.chainCard;
         if (card != null) {
             if (card.actFromHand) actLoc = CardLocation.Hand.value();
             else if (card.actFromSet) actLoc = CardLocation.SpellZone.value();
         }
+        Log.d(EffectActivatableHints.MARK_TAG, "use-choose(" + src + ") code=" + chain.code
+                + " desc=0x" + Integer.toHexString(descRaw));
         EffectActivationLedger.record(chain.code, descRaw, chain.controler,
                 engine.field.turnCount, actLoc);
         chain.desc = descRaw;

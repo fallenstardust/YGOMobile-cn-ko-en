@@ -459,6 +459,10 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         }
         engine.field.currentChain.code = code;
         engine.field.currentChain.desc = desc;
+        // 本链发动报文有没有带效果序号：两颗心灵一类「卡的发动」desc==0 → false，随后的
+        // 选项窗才是实际发动的那个效果（否则它永远不会被打勾）；无限泡影一类 desc 已指向
+        // ① → true，选项窗再出现的同号串是代价替代/发动方式许可标记，不重复补记
+        engine.field.currentChain.descHasParagraph = EffectActivationLedger.hasParagraphMeaning(code, desc);
         engine.field.currentChain.controler = localCc;
         engine.field.currentChain.location = cl;
         engine.field.currentChain.sequence = cs;

@@ -120,6 +120,18 @@ final class EffectParagraphLookup {
         return offset;
     }
 
+    /** 本 desc 是否已指向本卡某个效果段落（给「发动同时挑效果」的补记做门槛）：
+     *  {@code desc==0}（脚本没给「卡的发动」设 description，如两颗心灵的 e1）无段落含义；
+     *  卡码型串（{@code code*16+n}）恒有；系统串仅「动作分类串且卡面唯一效果段」算有——
+     *  已指向段落的链（如 无限泡影 的 MSG_CHAINING desc=Stringid(id,0)）不应再把选项窗里
+     *  供选的其它串当成另一个已发动效果 */
+    static boolean hasParagraphMeaning(int code, int descRaw) {
+        long uid = descRaw & 0xFFFFFFFFL;
+        if (code <= 0 || uid == 0) return false;
+        if (uid <= DataManager.MAX_STRING_ID) return categoryParagraph(code, descRaw) >= 0;
+        return ((uid >>> 4) & 0x0fffffffL) == code;
+    }
+
     /** 文本反查失败回退 desc 低 4 位时的告警：按 (卡码, desc) 进程内只报一次。
      *  日志保留完整 desc（含十六进制）与 cdb str 文本，供发现「str 不是卡面段落原文」的
      *  cdb 治理点；修复 cdb 后 {@link #clearCache()} 会连同已告警集合一并清空，便于重新诊断 */
