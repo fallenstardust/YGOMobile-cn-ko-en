@@ -1,5 +1,6 @@
 package cn.garymb.ygomobile.game.engine;
 import cn.garymb.ygomobile.game.gamefield.ClientCard;
+import cn.garymb.ygomobile.game.gamefield.EffectActivatableHints;
 import cn.garymb.ygomobile.game.gamefield.EffectActivationLedger;
 import cn.garymb.ygomobile.game.gamefield.GameField;
 import cn.garymb.ygomobile.game.gamefield.GameTopInfoManager;
@@ -418,6 +419,11 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
                 else if (chainCard.actFromSet) actLoc = CardLocation.SpellZone.value();
             }
             EffectActivationLedger.record(code, desc, localCc, engine.field.turnCount, actLoc);
+            // 该卡的效果已挂上连锁，不再是「此刻可发动」：摘除它的可发动段落登记，改由上面的
+            // 账本以「已发动」呈现（绿/红勾+置灰）。登记簿条目本要等下一条命令询问才过期，其间
+            // 两种状态叠在同一段上，卡详若先铺呼吸块就会把打勾与置灰整段吞掉（用户反馈的
+            // 「魔陷发动后①②不打勾」即此），下一个询问会按当时真正可发动的效果重新登记
+            EffectActivatableHints.removeCode(code);
             // 登记序快照（评审 Major①）：效果处理阶段适用的 HINT_ZONE/MSG_FIELD_DISABLED 标注
             // 落本次发动的序而非标注到达时的实时条数，连锁交错（后链先结算/无关发动在后）
             // 时撤回才不误清保留中的标注

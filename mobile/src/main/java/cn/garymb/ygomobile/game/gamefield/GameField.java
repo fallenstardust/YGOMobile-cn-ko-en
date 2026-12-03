@@ -165,6 +165,17 @@ public class GameField {
          *  在 MSG_CHAINED 落标志而非 MSG_CHAINING，是因为代价在两步之间扣完：以除外自己为代价的
          *  永续陷阱（D.D. Wave、非再生类）此刻已在除外区，照常适用、不该被打上本标志 */
         public boolean needStayField;
+        /** 本链是否被引擎问过「卡的发动的同时要不要使用这张卡的效果」（MSG_SELECT_EFFECTYN 携
+         *  系统串 94）：ocgcore {@code add_chain} 的 cteffect 分支（永续陷阱的纯「卡的发动」附带
+         *  场上诱发效果，见 processor.cpp L4239-4268）先挂链再问挑哪个效果，候选效果的 description
+         *  只在随后的 MSG_SELECT_OPTION / HINT_OPSELECTED 里出现，命令与连锁选项携的是「卡的发动」
+         *  本身的 desc（脚本多为 0），故卡详的①②可发动呼吸与已发动打勾只能从这两条报文取。
+         *  <p>本标志用于把它们严格限定在该分支：另一条同样发 MSG_SELECT_OPTION 的链路
+         *  （{@code chain::required_handorset_effects}，processor.cpp L4312-4368）候选的是
+         *  「从手卡/盖放回合发动」这类发动方式许可标记效果，脚本给它们的 SetDescription 复用的
+         *  正是 {@code aux.Stringid(id, n)} 同一根序号轴（实测 无限泡影/拮抗胜负 等用 n=1），
+         *  不加区分会把从未发动过的效果段落标成可发动/已发动。MSG_CHAINING 重建本对象即归零 */
+        public boolean simChoicePending;
         public List<ClientCard> targets = new ArrayList<>();
         /** 连锁图标（chain 旋转图 / number 序号）位置快照：MSG_CHAINED 时捕捉发动卡 xyz，卡因结算离开原位时图标不跟随，停在原地直到连锁消失。 */
         public boolean iconPosCaptured;

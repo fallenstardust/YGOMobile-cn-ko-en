@@ -23,7 +23,11 @@ import java.util.List;
 
 import cn.garymb.ygomobile.YGOProActivity;
 import cn.garymb.ygomobile.audio.SoundManager;
+import cn.garymb.ygomobile.game.engine.GameEngine;
+import cn.garymb.ygomobile.game.gamefield.EffectActivatableHints;
+import cn.garymb.ygomobile.game.gamefield.GameField;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.render.card.CardDetailPanel;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
@@ -90,10 +94,13 @@ public class OptionDialog {
         data.get(); // selecting_player
         int count = data.get() & 0xFF;
         List<String> options = new ArrayList<>();
+        List<Integer> descIds = new ArrayList<>();
         for (int i = 0; i < count && data.remaining() >= 4; i++) {
             int descId = data.getInt();
+            descIds.add(descId);
             options.add(DataManager.get().getDesc(descId, "Option " + (i + 1)));
         }
+        final int simCode = registerActivatableCandidates(activity, descIds);
         if (options.isEmpty()) {
             // 无可解析选项时兜底应答 0，避免通讯挂起（core 侧会校验索引合法性）
             activity.sendResponseInt(0);
@@ -104,9 +111,55 @@ public class OptionDialog {
         current = dialog;
         dialog.setTitle(optionTitleText(activity))
                 .setOptions(options)
-                .setOnOptionSelectedListener(activity::sendResponseInt)
+                .setOnOptionSelectedListener(index -> {
+                    // 「卡的发动同时选效果」：玩家点下的这一项就是本链实际发动的效果，当场记账，
+                    // 不等核心紧随的 HINT_OPSELECTED（单一候选时它只写系统串 65，且回报条受
+                    // 服务端差异/时序影响）；HINT 那条链路仍保留作兜底，两处同键幂等不重行
+                    if (simCode > 0 && index >= 0 && index < descIds.size()) {
+                        GameEngine engine = activity.getEngine();
+                        if (engine != null) {
+                            engine.messageParser.recordChosenChainEffect(descIds.get(index));
+                        }
+                    }
+                    activity.sendResponseInt(index);
+                })
                 .setOnDismissListener(() -> current = null);
         dialog.show();
+    }
+
+    /**
+     * 「卡的发动的同时挑选要发动的效果」候选登记（用户反馈：两颗心灵 24749710 这类
+     * 先「卡的发动」再问发动①还是②的魔陷，卡详里这些序号段既不出可发动动画）：
+     * 本类询问由 ocgcore {@code add_chain} 的 cteffect 分支在链已挂上之后下发（processor.cpp
+     * L4263-4265），候选效果的 description 只在这条报文里出现，命令/连锁选项携的是「卡的发动」
+     * 本身的 description（脚本多为空）→ 登记簿里根本没有①②可发动条目。
+     * <p>门槛取 {@code field.currentChain.simChoicePending}（由本链的 MSG_SELECT_EFFECTYN
+     * 系统串 94 置位）：另一条同样发 MSG_SELECT_OPTION 的 {@code required_handorset_effects}
+     * 链路候选的是「从手卡/盖放回合发动」许可标记的提示，脚本给它们的 SetDescription 用的正是
+     * {@code aux.Stringid(id, n)} 同一根序号轴（无限泡影、拮抗胜负等用 n=1），误登记会把
+     * 没发动过的效果段落标成可发动呼吸。
+     * <p>归属取本链发动卡（{@code field.currentChain}，MSG_CHAINING 写入的卡码与本地半场）：
+     * 选项本身不带卡码，仅收内嵌卡码与发动卡一致的效果提示（{@link EffectActivatableHints#belongsTo}），
+     * 其余卡的效果文字、系统串一律丢弃。登记后刷一次展示中的卡详（同 binder 40ms 防抖）。
+     *
+     * @return 本次登记的发动卡码（未登记返回 0）；非 0 时选项点击需把被点项的 description
+     *         交 {@code MessageUIHandler.recordChosenChainEffect} 记入已发动账本
+     */
+    private static int registerActivatableCandidates(YGOProActivity activity, List<Integer> descIds) {
+        if (descIds.isEmpty()) return 0;
+        GameEngine engine = activity.getEngine();
+        GameField field = engine == null ? null : engine.getField();
+        GameField.ChainInfo chain = field == null ? null : field.currentChain;
+        if (chain == null || chain.code <= 0 || !chain.simChoicePending) return 0;
+        boolean added = false;
+        for (int descId : descIds) {
+            if (!EffectActivatableHints.belongsTo(chain.code, descId)) continue;
+            EffectActivatableHints.register(chain.code, chain.controler, descId);
+            added = true;
+        }
+        if (!added) return 0;
+        CardDetailPanel.refreshCardDetailMarks(chain.code);
+        return chain.code;
     }
 
     /**

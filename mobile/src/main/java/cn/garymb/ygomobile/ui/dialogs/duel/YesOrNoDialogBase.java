@@ -443,6 +443,15 @@ abstract class YesOrNoDialogBase {
         askedSequence = sequence;
         EffectActivatableHints.register(code & 0x7fffffff, side, desc);
         GameField field = engine.getField();
+        // 「卡的发动同时选效果」门槛的第二道保险（主路径在 MessageUIHandler
+        // .noteSimultaneousChoice 的报文层）：ocgcore add_chain 的 cteffect 分支恒以系统串 94
+        //「是否现在使用这张卡的效果？」询问（processor.cpp L4248），候选效果的 description 只在
+        // 紧随的 MSG_SELECT_OPTION / HINT_OPSELECTED 里出现，卡详的①②打勾只能从那里补记；
+        // 两条路径任一命中即可，不会因报文层解析意外而丢标记
+        if (desc == 94 && field != null && field.currentChain != null
+                && field.currentChain.code == (code & 0x7fffffff)) {
+            field.currentChain.simChoicePending = true;
+        }
         if (field != null) {
             askedCard = field.getCard(side, askedLocation, sequence);
             if (askedCard != null) field.effectYnAsking = askedCard;

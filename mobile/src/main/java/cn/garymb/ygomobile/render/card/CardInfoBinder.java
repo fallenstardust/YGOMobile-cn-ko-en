@@ -650,10 +650,16 @@ class CardInfoBinder {
             // （holo_blue_bright 背景 50%↔20% 透明度呼吸，用户新规格：文字外发光不够明显），
             // 不插前缀不置灰，与已发动块同款自下而上处理互不干扰；glowSide 仅用于同段归属
             // 分块合并（双方同段都可发动时合为一块），不再按半场分色
+            // <p>但必须让位给「已发动」（mark!=0）：本卡码的段落被命令/连锁询问登记为可发动后
+            // 玩家立刻发动了它，登记簿条目要到下一条命令询问才过期，同一段便同时命中两种状态——
+            // 呼吸块在此 continue 会把打勾与置灰整段吞掉，表现为「魔陷发动后①②不打勾」
+            //（与发动同时挑效果的永续陷阱尤其明显：候选段落是登记在选项窗那一刻才写入的，
+            //  紧接着的 HINT_OPSELECTED 又把它记进账本，两者必然叠在同一段上）
             int gi = paraOf[i];
-            if (gi >= 0 && glowSide[i] != 0) {
+            if (gi >= 0 && glowSide[i] != 0 && mark[i] == 0) {
                 int g = i;
-                while (g - 1 >= 0 && glowSide[g - 1] == glowSide[i] && paraOf[g - 1] == gi) g--;
+                while (g - 1 >= 0 && glowSide[g - 1] == glowSide[i] && paraOf[g - 1] == gi
+                        && mark[g - 1] == 0) g--;
                 int gs = lines.get(g)[0], ge = lines.get(i)[1];
                 if (gs < ge) {
                     sb.setSpan(new EffectBgBreathSpan(COLOR_ACTIVATABLE_BG), gs, ge,
