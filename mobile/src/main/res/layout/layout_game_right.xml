@@ -560,12 +560,13 @@
 
             <!-- 聊天输入框：本区域（FrameLayout）已位于六按钮列右侧，输入框 0dp+weight 铺满其底行宽度，
                  marginStart=2dp 即输入框与六按钮列（区域左邻、现直接可见）的精确间距；底行锚本区域底缘、
-                 输入框底部对齐与按钮列同线，高度经 YGOProActivity.syncChatInputHeightToToggle 同步树内
-                 btn_chat 实测值，使聊天开关与聊天输入框同高、底缘齐平 -->
+                 输入框 layout_gravity=bottom 与按钮列底缘同线。高度与竖屏底部按钮行同基准固定 30dp：
+                 早前由代码取 btn_chat 实测高（30~40dp，随皮肤图标与瞬时布局测量浮动）并在每次旋转重绑
+                 追加一份布局监听、从不移除，输入框因此会被钉成偏高的值且监听器越积越多 -->
             <EditText
                 android:id="@+id/et_chat_input"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="30dp"
                 android:layout_weight="1"
                 android:layout_gravity="bottom"
                 android:layout_marginStart="2dp"

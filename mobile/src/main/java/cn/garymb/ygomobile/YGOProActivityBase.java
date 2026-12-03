@@ -286,9 +286,6 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
         ImePopupAdjuster.bindChatInput(etChatInput);
 
         cardDetailPanel = new CardDetailPanel((YGOProActivity) this);
-        // 横屏侧边六按钮列直接承载在视图树 layout_game_right 内（不再用浮层，见方法注释），
-        // 把聊天输入框高度同步为 btn_chat 实测高使其与聊天开关同高、底部同线
-        syncChatInputHeightToToggle();
         cardDetailPanel.bindViews();
         // 聊天输入框/聊天开关初始可见性：停用聊天设置与抑制场景（卡组编辑/录像/残局）
         // 统一核算（对齐 gframe wChat：停用聊天与无聊天对象场景均隐藏）
@@ -323,35 +320,6 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
     protected void applyPortraitBottomEdgeInsets() {
         ScreenEdgeUtil.applyBottomRowInset(findViewById(R.id.layout_bottom_action_row));
         ScreenEdgeUtil.applyBottomRowInset(findViewById(R.id.layout_deck_side_buttons));
-    }
-    /**
-     * 用户规格：横屏聊天输入框高度与聊天开关按钮（btn_chat）实测高度一致，使两者底部同线、
-     * 视觉等高。六按钮列 layout_image_buttons_panel 直接作为 layout_game_right 水平行的最左侧
-     * 一格承载在视图树内（GameFieldView 所在 FrameLayout 的同级左邻，不与 GL 曲面重叠），
-     * 底部贴合区域下缘；本方法把树内 btn_chat 实测高同步到同行的 et_chat_input（随纹理换图尺寸
-     * 变化）。竖屏底部按钮行按钮与输入框同为固定 30dp 一行、已等高，不做同步。
-     */
-    protected void syncChatInputHeightToToggle() {
-        if (etChatInput == null || etChatInput.getLayoutParams() == null)
-            return;
-        if (getResources().getConfiguration().orientation
-                != Configuration.ORIENTATION_LANDSCAPE)
-            return;
-        final View btnChat = findViewById(R.id.btn_chat);
-        if (btnChat == null) return;
-        btnChat.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, ob, olr) -> {
-            int h = b - t;
-            if (h > 0 && etChatInput.getLayoutParams() != null
-                    && etChatInput.getLayoutParams().height != h) {
-                etChatInput.getLayoutParams().height = h;
-                etChatInput.requestLayout();
-            }
-        });
-        // 已布局时直接同步一次，避免首帧高度缺省
-        if (btnChat.getHeight() > 0) {
-            etChatInput.getLayoutParams().height = btnChat.getHeight();
-            etChatInput.requestLayout();
-        }
     }
     // === 供三个UI管理类回调的桥接方法 ===
 

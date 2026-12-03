@@ -293,9 +293,6 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         if (chatInputUI != null) chatInputUI.bindChatInput(etChatInput);
         // 旋转后新输入框实例同步重绑联动工具：刷新静置上沿基准的采样视图（旧视图树作废）
         ImePopupAdjuster.bindChatInput(etChatInput);
-        // 横屏侧边六按钮列直接承载在新视图树 layout_game_right 内，把聊天输入框高度重新
-        // 同步为树内 btn_chat 实测高（旋转重建后新树默认尺寸需重算）
-        syncChatInputHeightToToggle();
         // 新视图树的贴屏底按钮行重新按屏幕底部实际显示范围内缩（横屏不处理，与 initViews 同口径）
         applyPortraitBottomEdgeInsets();
         // 聊天 UI 可见性在重建尾部统一重算（须等 layoutDeckEditor 等新引用就绪，见方法尾）
