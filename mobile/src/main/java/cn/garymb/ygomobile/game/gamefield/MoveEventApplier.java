@@ -277,7 +277,9 @@ public class MoveEventApplier {
                     arriving.revealHeld = true;
                     final ClientCard frozen = arriving;
                     final int viewSeat = newCtrl;
-                    engine.mainHandler.postDelayed(() -> {
+                    // 会话代次排程：350ms 兜底释放不能跨过会话切换生效——updateHandLayout 作用于
+                    // 新会话同一侧的手卡列表，会把刚建好的新录像手卡按旧卡的动画重新排一遍
+                    engine.postDelayedOnSession(350L, () -> {
                         if (!frozen.pendingFaceupAdd) return;
                         frozen.pendingFaceupAdd = false;
                         frozen.revealHeld = false;
@@ -286,7 +288,7 @@ public class MoveEventApplier {
                         engine.mainHandler.post(() -> {
                             if (engine.listener != null) engine.listener.onFieldChanged();
                         });
-                    }, 350);
+                    });
                 } else {
                     engine.deckMotion.applyMoveToHandReveal(newCtrl, arriving);
                 }

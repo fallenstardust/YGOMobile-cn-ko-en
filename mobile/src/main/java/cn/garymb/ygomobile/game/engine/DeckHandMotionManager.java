@@ -124,18 +124,21 @@ public class DeckHandMotionManager {
             final ClientCard c = revealed[i];
             if (c == null) continue;
             final long base = i * stepMs;
-            engine.mainHandler.postDelayed(() -> {
+            // 以下三段演出排程均走会话代次入口（GameEngine::postDelayedOnSession）：它们直接改写
+            // GameField 卡片态，而区域列表对象跨会话复用，旧会话排下的揭示/盖回调度不得逃逸
+            // 到下一场（退出回放马上点播下一个录像即会命中）
+            engine.postDelayedOnSession(base, () -> {
                 engine.field.revealTopCardOut(c, shift, 5);
                 if (engine.listener != null) engine.listener.onFieldChanged();
-            }, base);
-            engine.mainHandler.postDelayed(() -> {
+            });
+            engine.postDelayedOnSession(base + holdFrames * 17L, () -> {
                 engine.field.moveCardAnimated(c, 5);
                 if (engine.listener != null) engine.listener.onFieldChanged();
-            }, base + holdFrames * 17L);
-            engine.mainHandler.postDelayed(() -> {
+            });
+            engine.postDelayedOnSession(base + (holdFrames + 6) * 17L, () -> {
                 c.top_reveal = false;
                 if (engine.listener != null) engine.listener.onFieldChanged();
-            }, base + (holdFrames + 6) * 17L);
+            });
             lastEndMs = base + (holdFrames + 6) * 17L;
         }
         engine.animHoldUntilMs = System.currentTimeMillis() + lastEndMs + 50L;
@@ -159,7 +162,7 @@ public class DeckHandMotionManager {
         final long endMs = coverStart + 5L * 17L;           // 盖回 5 帧
         // 停留段高亮自 flipStart 起算，到 coverStart 盖回那一步收口，中间恰为 5+90 帧
         final long highlightFrames = 5L + holdFrames;
-        engine.mainHandler.postDelayed(() -> {
+        engine.postDelayedOnSession(flipStart, () -> {
             for (ClientCard c : cards) {
                 engine.field.revealFieldCard(c, 5);
                 // C++ L2579：停留段高亮框。登记进 DuelEventHandler 的可取消表（新局/转屏
@@ -167,8 +170,8 @@ public class DeckHandMotionManager {
                 engine.duelEvents.lightCard(c, highlightFrames);
             }
             if (engine.listener != null) engine.listener.onFieldChanged();
-        }, flipStart);
-        engine.mainHandler.postDelayed(() -> {
+        });
+        engine.postDelayedOnSession(coverStart, () -> {
             for (ClientCard c : cards) {
                 engine.field.moveCardAnimated(c, 5);        // C++ L2605：转回里侧落位盖回
                 // C++ L2606：取消高亮。收口仍以本步为准（与盖回同批、时序不变），
@@ -176,11 +179,11 @@ public class DeckHandMotionManager {
                 engine.duelEvents.cancelHighlight(c);
             }
             if (engine.listener != null) engine.listener.onFieldChanged();
-        }, coverStart);
-        engine.mainHandler.postDelayed(() -> {
+        });
+        engine.postDelayedOnSession(endMs, () -> {
             for (ClientCard c : cards) c.top_reveal = false;
             if (engine.listener != null) engine.listener.onFieldChanged();
-        }, endMs);
+        });
         engine.animHoldUntilMs = System.currentTimeMillis() + endMs + 50L;
     }
 
@@ -304,7 +307,9 @@ public class DeckHandMotionManager {
             // 直到下次抽卡重新揭示的泄露式缺陷
             engine.animHoldUntilMs = System.currentTimeMillis()
                     + preDelay + 30L * 17L + (rev ? 10L * 17L : 0L) + 150L;
-            engine.mainHandler.postDelayed(shuffleWork, preDelay);
+            // 会话代次排程：shuffleWork 按引用持有 players[p].deck 这一列表实例（跨会话复用），
+            // 旧会话的洗牌调度若逃逸到下一场，会把新会话刚建好的整叠卡组卡码全清成背面
+            engine.postDelayedOnSession(preDelay, shuffleWork);
         }
         postFieldChanged();
     }
@@ -413,7 +418,9 @@ public class DeckHandMotionManager {
             // 停留段末（回位前 1 帧，对应 C++ gather+Wait(11) 后的 SetCode）主线程换入新卡面；
             // 对方手卡在遮蔽视图里卡码为 0，换面后 handFlipT 自动从正面翻回卡背（洗切的盖回段）
             final long revealDelay = (maxTotal - 6L) * 17L;
-            engine.mainHandler.postDelayed(() -> {
+            // 会话代次排程：本调度按引用持有 players[p].hand 列表实例并携旧消息的 newCodes[]，
+            // 逃逸到下一场会把新录像刚入手的手卡换成上一个录像的卡面
+            engine.postDelayedOnSession(revealDelay, () -> {
                 int idx = 0;
                 for (ClientCard c : hand) {
                     if (c == null) continue;
@@ -422,7 +429,7 @@ public class DeckHandMotionManager {
                     idx++;
                 }
                 if (engine.listener != null) engine.listener.onFieldChanged();
-            }, revealDelay);
+            });
             // 统一动画闸门持有时长 = 整段关键帧动画 + 回位尾帧余量
             engine.animHoldUntilMs = System.currentTimeMillis() + (maxTotal + 5L) * 17L;
         } else if (count > 0) {
@@ -538,13 +545,14 @@ public class DeckHandMotionManager {
         final long hold = 24L * 17L;
         engine.animHoldUntilMs = System.currentTimeMillis() + hold;
         final ClientCard card = arrivingCard;
-        engine.mainHandler.postDelayed(() -> {
+        engine.postDelayedOnSession(hold, () -> {
             // 展示结束：解除持闸保护，手卡遮蔽语义恢复正常；清除行进蚂蚁线，
             // 否则 revealHighlightCards 不清空 → 蚂蚁线一直跟着该卡
+            //（会话已切换时本任务不执行：卡对象已随场作废，revealHighlightCards 也已清空）
             card.revealHeld = false;
             engine.field.revealHighlightCards.remove(card);
             if (engine.listener != null) engine.listener.onFieldChanged();
-        }, hold);
+        });
         postFieldChanged();
     }
 
@@ -628,7 +636,9 @@ public class DeckHandMotionManager {
         //   与卡片飞回新格同步；上一提交暂放在此之前的写法不是桌面版时序）
         final List<ClientCard> moving = mc;
         final List<ClientCard> swapped = partners;
-        engine.mainHandler.postDelayed(() -> {
+        // 会话代次排程：停留段末尾的回位与 shuffle 音效同样不得跨过会话切换执行，否则
+        // 退出上一个录像后下一段开头会凭空响一声洗牌、并把已作废的卡往新场格坐标飞
+        engine.postDelayedOnSession(20L * 17L, () -> {
             engine.soundManager.playSoundEffect(SoundManager.SFX.SHUFFLE);
             for (ClientCard card : moving) {
                 if (card == null) continue;
@@ -640,7 +650,7 @@ public class DeckHandMotionManager {
                 engine.field.moveOverlayMaterials(card, 10);
             }
             postFieldChanged();
-        }, 20L * 17L);
+        });
         // 整段持闸：聚拢 10 + 停留 10 + 回位 10 + 尾帧，等价 C++ 的 20+11 帧阻塞
         engine.animHoldUntilMs = System.currentTimeMillis() + 31L * 17L;
     }

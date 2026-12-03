@@ -11,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.engine.LuaScriptEngine;
@@ -811,6 +812,14 @@ public class GameEngine {
     public void prepareNewDuel() { gate.prepareNewDuel(); }
 
     /**
+     * 会话作废：丢弃仍压在派发链上的待派发消息并复位动画闸门/持闸/定时屏障（实现见 MsgDispatchGate）。
+     * <p>与 {@link #prepareNewDuel} 的区别是本方法不排入清场动作：回放的建场自有 {@code MSG_START} 与
+     * UI 侧 {@code resetField()} 负责。录像回放退出/换片时必须走本入口，否则上一场已投喂但未派发的
+     * 消息会在下一场里继续落地，场面与居中特效双双串片（实现见 {@code ReplayPlayer.clearReplayFlags}）。
+     */
+    public void abandonPendingMsgs() { gate.abandonPendingMsgs(); }
+
+    /**
      * 对局内堆叠自愈：场地被清（决斗中切卡组编辑、界面切换触达 hideGameUI 等）抹掉卡组与额外
      * 堆叠后，按 {@code GameField} 在抹除前留存的张数重建一次。
      * <p>为何必须与「谁清的场」解耦：开局堆叠只由那一条 {@code MSG_START}（观战席位不收
@@ -829,6 +838,40 @@ public class GameEngine {
      * 避免观战积压时清场插到「下一局 MSG_START 已建好的堆叠」之后；实现见 MsgDispatchGate。
      */
     public void postOnMsgQueue(Runnable action) { gate.postSerialized(action); }
+
+    // === 会话代次（主线程延时演出的作废闸门） ===
+
+    /**
+     * 决斗/回放会话代次：一次会话内不变，会话切换点（新一局硬复位 {@code prepareNewDuel}、
+     * 派发链作废 {@code abandonPendingMsgs}）递增。
+     * <p>为何需要：场地演出相当一部分是派发链上再往主线程 Handler 排的延时任务（逐张抽卡入手、
+     * 顶卡揭示、洗卡组抖动、额外洗切……），它们不在 {@code pendingMsgs} 里，闸门排空/队列丢弃都碰不到，
+     * 而 {@code PlayerField} 的各区域列表是跨会话复用的同一实例（{@code clear()} 只把元素置 null）——
+     * 旧会话排下的任务一旦逃逸到新会话，就会拿旧消息的卡码/张数去动新建的卡组与手卡（回放里即
+     *「上一个录像的卡片混进正在播的新录像」）。凡经 {@code postDelayedOnSession} 投递的任务在执行时
+     * 比对代次，不一致即静默丢弃；同会话内行为完全不变。
+     */
+    private final AtomicLong sessionEpoch = new AtomicLong();
+
+    /** 当前会话代次（诊断用） */
+    public long sessionEpoch() { return sessionEpoch.get(); }
+
+    /** 推进会话代次：作废旧会话一切已排到主线程的延时演出（实现见 MsgDispatchGate 的各硬复位入口） */
+    void advanceSessionEpoch() { sessionEpoch.incrementAndGet(); }
+
+    /**
+     * 排一次属于当前会话的主线程延时演出（见 {@code sessionEpoch}）：投递时捕获代次，
+     * 执行时代次已变（新一局开场 / 上一场回放被退出作废）即不跑任务体。
+     * <p>只用于会改写 {@code GameField} 局面/卡片动画的演出排程；纯 UI 显隐、超时兜底、
+     * 轮询器一类不得走本入口（它们不属于任何一场决斗）。
+     */
+    public void postDelayedOnSession(long delayMs, Runnable task) {
+        final long epoch = sessionEpoch.get();
+        mainHandler.postDelayed(() -> {
+            if (sessionEpoch.get() != epoch) return;
+            task.run();
+        }, delayMs);
+    }
 
     /** 确认卡片对话框显示时持有消息闸门（对齐 C++ MSG_CONFIRM_CARDS 显示面板后 actionSignal.Wait()）；实现见 MsgDispatchGate */
     public void holdMsgGateForDialog() { gate.holdMsgGateForDialog(); }

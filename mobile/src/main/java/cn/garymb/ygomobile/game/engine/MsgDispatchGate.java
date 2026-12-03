@@ -1,5 +1,6 @@
 package cn.garymb.ygomobile.game.engine;
 
+import android.os.Looper;
 import android.util.Log;
 
 import java.nio.BufferUnderflowException;
@@ -128,6 +129,9 @@ public class MsgDispatchGate {
      */
     void prepareNewDuel() {
         engine.pendingMsgs.clear();
+        // 上一局排到主线程的延时演出（逐张抽卡、顶卡揭示、洗切抖动…）随代次推进一并作废，
+        // 不得拿旧局消息的卡码去改新一局的区域列表（见 GameEngine::sessionEpoch）
+        engine.advanceSessionEpoch();
         // 上一局排队而未消费的视角翻转随硬复位一并作废（新局的视角由本局 MSG_START 重新推断）
         engine.clearPendingSpectatorSwap();
         engine.animGateClosed = false;
@@ -140,6 +144,48 @@ public class MsgDispatchGate {
             if (engine.listener != null) engine.listener.onFieldChanged();
         });
         drainPendingMsgs();
+    }
+
+    /**
+     * 会话作废：丢弃仍压在派发链上的待派发消息，并复位动画闸门/对话框持闸/定时屏障与轮询、兜底回调。
+     * <p>回放半途退出/换片必须走本入口。回放投喂是「投喂线程 post 主线程 → {@code enqueueGameMsg}
+     * 入 {@code pendingMsgs} → 闸门逐条派发」的三段链，退出那一刻队列里必然还压着已投喂未派发的消息：
+     * 动画/确认卡片持闸时整批挂起，快进重排一段更可堆积数百条（{@code ReplayPacer.pumpGuard} 到 512
+     * 条才强制排空一次）。旧写法在 {@code stop()} 里只作废投喂线程与回放标志、不动这条链，那些消息
+     * 随后照常派发，把上一场录像的卡片（含随之入队的召唤/发动大图、青框、持闸时间）写进下一场录像
+     * 的场地——即用户反馈的「上一个录像的卡片在新录像里残留并混在一起」。
+     * <p>与 {@link #prepareNewDuel} 的分工：那一路是「新一局开场」硬复位，要把 {@code field.clear()}
+     * 作为新局第一条串行动作排入队列；本方法只丢弃＋放行复位，不排任何东西——回放的建场由它自己的
+     * {@code MSG_START}（{@code MessageUIHandler.onStart} 内 {@code field.clear()}）与 UI 侧
+     * {@code resetField()} 负责，此处再排一次清场只会插在新会话已投喂的消息之后把刚建好的堆叠抹掉。
+     * <p>线程：{@code pendingMsgs} 是主线程态的 {@code ArrayDeque}，非主线程调用时改为 post 到主线程
+     * 执行；借 mainHandler 的 FIFO，该清理必然早于其后投来的新会话消息。{@code dispatchingMsg} 不在
+     * 此处强改：若本方法恰好运行在一条正在派发的消息之内（弹窗按钮回调等），把它抹成 false 会让后续
+     * {@code drainPendingMsgs} 重入外层那条正在迭代的队列；正常退出路径它本就是 false。
+     */
+    void abandonPendingMsgs() {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            abandonPendingMsgsOnUiThread();
+        } else {
+            engine.mainHandler.post(this::abandonPendingMsgsOnUiThread);
+        }
+    }
+
+    private void abandonPendingMsgsOnUiThread() {
+        final int dropped = engine.pendingMsgs.size();
+        engine.pendingMsgs.clear();
+        // 代次推进：旧会话已排到主线程 Handler 的延时演出（不在 pendingMsgs 里，本方法碰不到）
+        // 执行时比对代次自行作废，否则它会拿旧消息的卡码去改新建的卡组/手卡
+        engine.advanceSessionEpoch();
+        engine.animGateClosed = false;
+        engine.dialogGateHeld = false;
+        engine.animHoldUntilMs = 0L;
+        engine.mainHandler.removeCallbacks(engine.animGatePoller);
+        engine.mainHandler.removeCallbacks(engine.animGateFailsafe);
+        if (dropped > 0) {
+            Log.i(TAG, "abandonPendingMsgs: dropped " + dropped
+                    + " queued message(s), sessionEpoch=" + engine.sessionEpoch());
+        }
     }
 
     /**

@@ -705,6 +705,12 @@ public class ReplayModeDialog {
                 });
             }
         });
+        // 起播前收口上一场仍在播/排队的居中特效（召唤、发动、胜负大图与阶段文字），且紧贴在
+        // loadAndPlay（内含 stop() 作废旧会话）之前：本方法全程在主线程，两者之间不会插入任何派发，
+        // 旧会话的投喂又已被会话代次丢弃，收口后的队列不会被旧消息重新填回。
+        // 为何需要本处：外部直接起播（onNewIntent / -r 参数）不经 quitReplay，没有那个退出点可清；
+        // 而回放不进 DUELING 状态，状态机里的新一局清特效永远不触发，旧大图会一路播到新录像中央
+        activity.clearReplaySpecEffects();
         player.loadAndPlay(replayPath, startTurn);
     }
 
@@ -760,6 +766,9 @@ public class ReplayModeDialog {
             player.detachListener();
             player.stop();
         }
+        // stop() 已丢弃派发链上的旧会话消息与投喂投递，此刻再收口居中特效才不会被随后落地的
+        // 旧消息重新排入队列；两者缺一都会把上一场录像的卡片/大图带进下一个录像（用户反馈）
+        activity.clearReplaySpecEffects();
         // 与观战退出（returnToLanMain → dismissOpenGameDialogs）同口径：先把仍挂在窗口上的
         // 决斗内弹窗收口，再收决斗场 UI——PopupWindow 不随 layout 隐藏而消失，否则会浮在
         // 录像选择界面上

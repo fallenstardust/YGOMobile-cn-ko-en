@@ -793,8 +793,14 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         return specEffectOverlay;
     }
 
-    /** 新一局开场：丢弃上一局残留的居中特效与待播队列（不新建实例），并告知引擎特效已空闲以重开消息闸门 */
-    private void clearSpecEffectsForNewDuel() {
+    /**
+     * 新一局开场 / 回放会话切换：丢弃上一场残留的居中特效与待播队列（不新建实例），并告知引擎特效已空闲以重开消息闸门。
+     * <p>录像路径必须单独有人调用本方法：回放 {@code MSG_START} 故意不切 {@code DUELING} 状态（见
+     * {@code MessageUIHandler.onStart}，否则底部行动区会盖掉录像控制条），于是状态机里那个清理点在整个
+     * 回放生命周期内都不会触发——上一场录像排队的召唤/发动大图与胜负文字会一路播进下一场录像（与
+     * 场地卡片残留同时发生，即用户反馈的“上一个录像的卡片在新录像里混在一起”）。
+     */
+    void clearSpecEffectsForNewDuel() {
         // 青框高亮的到期定时器不在覆盖层队列里（hide 停不了它），随同一时机一并取消：
         // 指示物增减 / 随机选卡 / 回合计数三处共用同一登记（DuelEventHandler.cancelPendingHighlights）
         cancelPendingHighlights();

@@ -25,10 +25,18 @@ public final class ReplayPacer {
         this.p = p;
     }
 
-    /** 主线程投递消息进实况管线（队列/动画闸门均为主线程态，必须 post）。 */
+    /**
+     * 主线程投递消息进实况管线（队列/动画闸门均为主线程态，必须 post）。
+     * <p>会话代次闸门：post 与本 Runnable 执行之间存在窗口，退出/换片恰好落在这一段时，旧会话的
+     * 消息仍会入队并在新录像里派发（上一场的卡片写进下一场的场地）。故 post 时捕获 {@code sessionGen}，
+     * 主线程执行时代次已变即丢弃，与 {@code ReplayPlayer.swapField} 同一口径。
+     */
     void feedMessage(int msgType, byte[] body) {
-        p.engine.mainHandler.post(() ->
-                p.engine.enqueueGameMsg(msgType, ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN)));
+        final long gen = p.sessionGen;
+        p.engine.mainHandler.post(() -> {
+            if (p.sessionGen != gen) return;
+            p.engine.enqueueGameMsg(msgType, ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN));
+        });
     }
 
     /** 单条消息投喂后的节奏处理（快进计数/落点/单步自动暂停/可见步等待管线排空）：返回投喂计数，负值表示应终止投喂循环。 */

@@ -95,8 +95,11 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
     /** undo/restart 目标步为 0：消费并重投 MSG_START（重建初始场）后即停 */
     boolean landAtStart;
     volatile String lastErrorMessage;
-    /** 会话代数：stop()/loadAndPlay 每次递增，作废旧 load/pump 线程的收尾派发（防首播即弹「录像已结束」）。 */
-    private volatile long sessionGen;
+    /** 会话代数：stop()/loadAndPlay 每次递增，作废旧 load/pump 线程的收尾派发（防首播即弹「录像已结束」）。
+     *  <p>同时是主线程投递口的作废闸门：{@code ReplayPacer.feedMessage} 与 {@code dispatchReplayChat}
+     *  post 时捕获本值、主线程执行时不匹配即丢弃，避免退出前已投递、还排在主线程队列里的旧会话
+     *  消息/聊天落进下一场录像（同包可见，供 {@code ReplayPacer} 直读）。 */
+    volatile long sessionGen;
 
     /** 最近一个可见步的消息类型，供「上一步」判定是否可逆向倒放；-1=未播过可见步 */
     volatile int lastVisibleMsgType = -1;
@@ -256,14 +259,16 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
     }
 
     public void stop() {
-        sessionGen++;             // 作废当前会话：旧 load/pump 线程收尾时静默丢弃
+        // 作废当前会话：旧 load/pump 线程收尾静默丢弃；已 post 到主线程但尚未执行的投喂/聊天
+        // Runnable 亦随本代次不匹配而被丢弃（见 ReplayPacer.feedMessage / dispatchReplayChat 的闸门）
+        sessionGen++;
         isRunning = false;
         isPaused = false;
         Thread t = pumpThread;
         if (t != null) t.interrupt();
         Thread l = loadThread;
         if (l != null) l.interrupt();
-        clearReplayFlags();
+        clearReplayFlags();       // 内含派发链硬丢弃（engine.abandonPendingMsgs）
         closeSourceQuietly();
         // 停止不派发结束态：「录像已结束」弹窗只来自真实终态（finishSession / fail）；
         // 状态静默回 IDLE，由下次 loadAndPlay 重新派发 LOADING
@@ -369,6 +374,11 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
             prepareDisplayDecks();
             chatFrameCount = ReplayChatTimeline.countChatFrames(replayData.msgFrames);
             chatTimeline.build(replayData == null ? null : replayData.msgFrames);
+            // 新会话起播前的二次保险（stop() 已随 clearReplayFlags 丢过一次）：上一场实况/残局/回放
+            // 可能遗留的待派发消息与持闸状态一律作废，保证本场从空链开始。本方法在加载线程调用，
+            // abandon 内部转主线程执行，而此刻 pump 尚未启动、其第一条 feedMessage 还未 post，
+            // 借同一 Handler 的 FIFO 该清理必然早于本场任何消息落地
+            engine.abandonPendingMsgs();
             startSession();
             // 新会话开头按 MSG_START 同口径清一次发动/召唤誓约账本：旧格式重跑全程不重投 MSG_START
             //（gframe 由 dField.Initial 建场），上一场决斗或上一轮回留下的 applied 标记不清就永远不会清
@@ -377,7 +387,7 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
             // 聊天帧一次性预载入表（主线程侧解析格式化），无需播放到对应时间点
             final List<byte[]> preloadChat = chatTimeline.collectChatBodies();
             if (!preloadChat.isEmpty()) {
-                engine.mainHandler.post(() -> {
+                postOnMainIfSession(() -> {
                     if (engine.listener != null) engine.listener.onReplayChatPreload(preloadChat);
                 });
             }
@@ -449,12 +459,15 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
      * DuelEventHandlerBase.onStart/onWin）；而旧格式重跑全程不重投 MSG_START，「从头重放/上一步」
      * 也是直接从第 0 步重算，那条清零点根本不会发生，上一轮留下的 applied/negated 条目就永远残留：
      * 本局播到对应链之前条目已入列，感叹号也提前闪动。此处按 MSG_START 同口径清一次并重新解算徽标，
-     * 使回放的持续适用效果显示时机与正常决斗/观战完全一致。
+     * 使回放的持续适用效果显示时机与正常决斗/观战完全一致；决斗级的连锁卡码序列同步归零。
      */
     private void resetDuelMarkLedgers() {
         EffectActivationLedger.clear();
         EffectActivationLedger.setCurrentTurn(0);
         SummonPledgeLedger.clear();
+        // 连锁卡码序列同步归零（本列平时只由 MSG_CHAIN_END 清）：上一场在连锁中途被退出时残留
+        // 条目会把本场首次 MSG_CHAIN_NEGATED/DISABLED 的 ct-1 取位后移，弹出上一场那张卡的无效大图
+        engine.duelEvents.chainCodes.clear();
         CardDetailPanel.refreshCardDetailMarks();
         // 徽标与已展开列表按清零后的账本重解（入口自身 post 主线程，投喂线程调用安全）
         GameTopInfoManager.refreshApplyingEffects();
@@ -560,7 +573,9 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
         }
     }
 
-    /** 0xF1 聊天帧派发（帧体=playerType(1)+UTF-8 文本）：快进期间丢弃，否则经唯一入口 engine.listener.onChatReceived 按时间线重现，与实况完全同一渲染路径。 */
+    /** 0xF1 聊天帧派发（帧体=playerType(1)+UTF-8 文本）：快进期间丢弃，否则经唯一入口 engine.listener.onChatReceived 按时间线重现，与实况完全同一渲染路径。
+     *  <p>会话代次闸门：本方法在投喂线程调用，而退出时可能已有若干条排在主线程队列里；不拦住则上一场
+     *  录像的聊天/弹幕会迟到落进下一场录像（与 {@code ReplayPacer.feedMessage} 同一处置口径）。 */
     private void dispatchReplayChat(byte[] body) {
         if (isSkipping || body == null || body.length < 2) return;
         final int playerType = body[0] & 0xFF;
@@ -569,7 +584,8 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
         if (text.isEmpty()) return;
         Log.i(TAG, "replay chat dispatch: type=" + playerType + " len=" + text.length()
                 + (isSkipping ? " (skipped)" : ""));
-        engine.mainHandler.post(() -> {
+        // 自然播毕时 finishSession 先补齐落点后聊天、再落下收尾，本代次不变，那些发言照常落地
+        postOnMainIfSession(() -> {
             if (engine.listener != null) engine.listener.onChatReceived(playerType, text);
         });
     }
@@ -577,6 +593,22 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
     /** 切片 UPDATE_DATA 前等实况管线消化完已投喂消息（实现在 ReplayPacer）：ReplaySource 经本出口调用 */
     void awaitDispatchDrain() {
         pacer.awaitDispatchDrain();
+    }
+
+    /**
+     * 带会话代次闸门的主线程投递：post 时捕获 {@code sessionGen}，执行时已换会话即丢弃。
+     * <p>投喂/加载线程上几个“作用于当场场地/聊天”的投递（渲染冻结、聊天重置与预载入、逆向补间
+     * 落点、玩家信息重刷）都可能在退出后才到主线程执行：不拦住就是把上一场的画面冻结/静帧快照/
+     * 聊天清空带进下一场录像（逆向补间会把新会话的卡按旧快照位置搬走，同样是“卡片残留混片”）。
+     * <p>{@code clearReplayFlags} 里的解冻投递故意不走本入口：会话作废时那条 post(false) 正是
+     * 必须生效的安全网（否则画面永久冻结），且它幂等、只解除不写入。
+     */
+    private void postOnMainIfSession(Runnable action) {
+        final long gen = sessionGen;
+        engine.mainHandler.post(() -> {
+            if (sessionGen != gen) return;
+            action.run();
+        });
     }
 
     // === 播控：重排 / 视角 ===
@@ -587,7 +619,7 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
         // 快进三标志前置：主队列里尚未派发完的步骤 N 消息在首次 drainAndSettle 时即瞬时落位（instantPlace 无动画落位、replaySkip 丢弃大图/特效/音效），点「上一步」不再等残留动画也不再弹大图
         beginInstantSkip();
         // 重排全程冻结屏障（对任意步型统一生效）：点瞬间起冻结 GL 并抑制/清空居中特效，重算期间见 N 静帧，落点（deliverPendingReverseAtLanding）统一解除；主线程 FIFO 使本 post 早于随后派发消息
-        engine.mainHandler.post(() -> {
+        postOnMainIfSession(() -> {
             if (engine.listener != null) engine.listener.onReplayRenderHold(true);
         });
         // 本轮重排自己接管 instantPlace（beginInstantSkip/落点 endInstantSkip），
@@ -603,7 +635,7 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
         pacer.drainAndSettle();
         source.rewind();
         // 聊天/弹幕帧随消息流回卷重新流入：先清空现有显示，防重复行/重复弹幕
-        engine.mainHandler.post(() -> {
+        postOnMainIfSession(() -> {
             if (engine.listener != null) engine.listener.onReplayChatReset();
         });
         ReplayCodeMapper.beginSession();
@@ -716,6 +748,12 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
         GameField.preserveMaskedHandCode = false;
         engine.replaySkip = false;
         field.instantPlace = false;
+        // 会话作废必须同时断开派发链上的存量：本方法由 stop()（退出/换片）/finishSession()（自然
+        // 播毕、异常收尾）/fail()（加载失败）三个会话终态点调用。回放每一消息都是先 post 主线程
+        // 入队、再由闸门逐条派发，半途退出时队列里恰好压着「已投喂未派发」的那一批（动画/确认卡片
+        // 持闸时整批挂起）；不清就直接后果是：上一场录像的卡片、召唤/发动大图、LP 浮字在下一场
+        // 录像里继续派发落地（用户反馈的卡片残留混片），并把动画闸门/屏障带入新会话
+        engine.abandonPendingMsgs();
         // 不再强置 engine.duelIsFirst = true：本会话视角在 startSession 已按录制者建立，播放途中
         // 由用户“切换视角”翻转（duelIsFirst 与已对调的 players[]/昵称/LP 同批）。收尾时只把映射
         // 写回默认而不对调场地，会让协议↔本地映射与仍按旧视角落位的场面错位：此刻队列里/延迟
@@ -771,8 +809,9 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
         final List<ReplayPosSnap> snap = pendingReverse ? new ArrayList<>(displaySnapN) : null;
         pendingReverse = false;
         displaySnapN.clear();
-        engine.mainHandler.post(() -> {
+        postOnMainIfSession(() -> {
             // 落点帧先全场落定并清除残留态，再对位移卡从 N 快照逆向补间，最后统一解冻
+            //（代次闸门必须在此：旧会话的 N 快照把新录像的卡搬到旧位置即用户看到的残留卡片）
             field.refreshAllCards();
             if (snap != null) field.applyReverseAnimation(snap);
             if (engine.listener != null) engine.listener.onReplayRenderHold(false);
@@ -897,7 +936,7 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
     }
 
     private void notifyPlayerInfo(int player) {
-        engine.mainHandler.post(() -> {
+        postOnMainIfSession(() -> {
             if (engine.listener != null) engine.listener.onPlayerInfoUpdated(player);
         });
     }

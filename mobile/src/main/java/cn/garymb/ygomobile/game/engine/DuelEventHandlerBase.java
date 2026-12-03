@@ -86,6 +86,10 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         EffectActivationLedger.clear();
         EffectActivationLedger.setCurrentTurn(0);
         SummonPledgeLedger.clear();
+        // 连锁卡码序列随新局归零（本列只在 MSG_CHAIN_END 清）：上一局/上一场录像若在中途链上被退出，
+        // 残留下标会把新一局首次 MSG_CHAIN_NEGATED/DISABLED 的 ct-1 取位整体后移，
+        // 弹出上一场那张卡的无效大图（同为“上一个录像的卡片混进新录像”的一环）
+        chainCodes.clear();
         CardDetailPanel.refreshCardDetailMarks();
         engine.messageParser.onStart(playerType, duelRule, lp0, lp1, deck0, extra0, deck1, extra1);
     }
@@ -679,7 +683,11 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         } else {
             for (int i = 0; i < count; i++) {
                 final int idx = i;
-                engine.mainHandler.postDelayed(() -> drawOneCard(p, deckLoc, handLoc, codes, idx), idx * stepMs);
+                // 会话代次排程：退出回放/新一局开场时代次推进，这一批逐张入手调度随即作废——
+                // 它们携的是旧消息的 codes[]，而 PlayerField 各区域列表跨会话复用同一实例，
+                // 逃逸到新会话就是把上一个录像抽的卡直接塞进新录像的手卡
+                engine.postDelayedOnSession(idx * stepMs,
+                        () -> drawOneCard(p, deckLoc, handLoc, codes, idx));
             }
             // 抽卡展示动画持闸：最后一张延迟 (count-1)*5 帧启动 + 10 帧飞行 + 尾帧余量
             engine.animHoldUntilMs = System.currentTimeMillis() + ((count - 1) * 5L + 15L) * 17L;
