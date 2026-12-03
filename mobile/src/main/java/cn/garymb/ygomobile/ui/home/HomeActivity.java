@@ -82,6 +82,12 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     private static final int TYPE_DOWNLOAD_GENESYS_LFLIST_OK = 2;
     private static final int TYPE_DOWNLOAD_GENESYS_LFLIST_ING = 3;
     private static final int TYPE_DOWNLOAD_GENESYS_LFLIST_FAILED = 4;
+    /** 底部页签记忆键：从决斗界面返回时本页可能被系统重建（方向差异引起的配置变更、内存回收等），
+     *  重建后必须回到离开前那一页——用户反馈：从萌卡观战列表进观战、退出决斗界面却落到首页
+     *  并重走资源检查浮窗（本类 onCreate 硬编 setFirstSelectedPosition(0) + 只 add HomeFragment） */
+    private static final String PREF_HOME_TAB_INDEX = "home_tab_index";
+    /** 底部页签总数（0首页 / 1检索 / 2卡组管理 / 3萌卡 / 4设置） */
+    private static final int HOME_TAB_COUNT = 5;
     public static String Version;
     public static String Update_time;
     public static String Cache_link;
@@ -178,6 +184,10 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
 
     private void initBottomNavigationBar() {
         frameLayout = findViewById(R.id.fragment_content);
+        // 恢复上次所在页签（越界退回首页）：onNewIntent(getIntent()) 在本方法之后跑，
+        // 外部 uri/flag 指定的页签仍会覆盖这里恢复的那一页
+        int first = AppsSettings.get().getIntSettings(PREF_HOME_TAB_INDEX, 0);
+        if (first < 0 || first >= HOME_TAB_COUNT) first = 0;
         // 获取页面上的底部导航栏控件
         bottomNavigationBar = findViewById(R.id.bottom_navigation_bar);
         bottomNavigationBar
@@ -189,7 +199,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
                 .setActiveColor(R.color.holo_blue_bright)
                 .setBarBackgroundColor(R.color.transparent)
                 .setMode(BottomNavigationBar.MODE_FIXED)
-                .setFirstSelectedPosition(0)
+                .setFirstSelectedPosition(first)
                 .initialise();//所有的设置需在调用该方法前完成
 
         bottomNavigationBar.setTabSelectedListener(this);
@@ -203,12 +213,28 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
         fragment_duel_arena = new MycardDuelArenaFragment();
         fragment_mycard_web = new MyCardWebFragment();
 
-        mFragment = fragment_home;
+        mFragment = tabFragment(first);
         getSupportFragmentManager().beginTransaction()
                 .setCustomAnimations(R.anim.push_in, R.anim.push_out,
                         R.anim.push_in, R.anim.push_out)
-                .add(R.id.fragment_content, fragment_home).commit();
+                .add(R.id.fragment_content, mFragment).commit();
         getSupportActionBar().hide();
+    }
+
+    /** 页签下标 → 该页 fragment（与 {@link #onTabSelected} 的分流一一对应，恢复现场用） */
+    private Fragment tabFragment(int position) {
+        switch (position) {
+            case 1:
+                return fragment_search;
+            case 2:
+                return fragment_deck_cards;
+            case 3:
+                return fragment_mycard;
+            case 4:
+                return fragment_settings;
+            default:
+                return fragment_home;
+        }
     }
 
     private void showNewsCounts() {
@@ -274,6 +300,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
 
     @SuppressLint("ResourceType")
     public void switchSettingFragment() {
+        AppsSettings.get().saveIntSettings(PREF_HOME_TAB_INDEX, 4);
         bottomNavigationBar.setFirstSelectedPosition(4).initialise();
         getSupportFragmentManager().beginTransaction()
                 .setCustomAnimations(R.anim.push_in, R.anim.push_out,
@@ -297,6 +324,8 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
 
     @SuppressLint("ResourceType")
     public void switchFragment(Fragment fragment, int page, boolean replace) {
+        // 记下当前页签：本页被重建时据此回到离开前那一页（见 {@link #PREF_HOME_TAB_INDEX}）
+        AppsSettings.get().saveIntSettings(PREF_HOME_TAB_INDEX, page);
         if (fragment_settings != null && fragment_settings.isAdded() && !fragment_settings.isHidden())
             getSupportFragmentManager().beginTransaction()
                     .setCustomAnimations(R.anim.push_in, R.anim.push_out,
