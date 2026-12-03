@@ -557,16 +557,26 @@ public class GameField {
         return new int[]{key, 8 + key, 16 + (4 - key), 16 + 8 + (4 - key)};
     }
 
-    /** 该视觉纵列是否已属封区效果：已落地的白 X、待落地的禁区选择结果（pendingDisfieldMask）、
-     *  以及本条 HINT_ZONE 掩码自带的同列 MZ 位三者任一命中即算（两侧怪兽/魔陷任一格被封即该列） */
+    /** 该视觉纵列是否已属封区效果：已落地的白 X、待落地的禁区选择结果命中该列任一格（两侧怪兽/魔陷），
+     *  或本条 HINT_ZONE 掩码自带该列的<b>怪兽格</b>位（封锁龙/黄金国亡灵 等封区类脚本宣告的是怪兽纵列）。
+     *  {@code extraMask} 只比 MZ 位（{@link #columnMonsterBitIndices}）不比 SZ 位：无限泡影类脚本宣告的
+     *  掩码本身就是单个 SZ 位，把同列 SZ 位纳入比对等于自撞上本次来位，泡影的变色格与无效徽记会被整条
+     *  吞掉（用户反馈的失效）；封区类自带的同列 SZ 位仍由白 X／待落暂存两路拦住，判定强度不变 */
     private boolean isColumnLocked(int key, int extraMask) {
         if (key < 0) return false;
         for (int bit : columnBitIndices(key)) {
             if ((disabledField & (1L << bit)) != 0) return true;
             if ((pendingDisfieldMask & (1 << bit)) != 0) return true;
+        }
+        for (int bit : columnMonsterBitIndices(key)) {
             if ((extraMask & (1 << bit)) != 0) return true;
         }
         return false;
+    }
+
+    /** 某视觉纵列两侧的怪兽格位下标（{@link #columnBitIndices} 的前后两个 MZ 位） */
+    private static int[] columnMonsterBitIndices(int key) {
+        return new int[]{key, 16 + (4 - key)};
     }
 
     /** 新落位的封区格清除同视觉纵列已有的 HINT_ZONE 标注（变色格与无效徽记，值同戳一并清）：
