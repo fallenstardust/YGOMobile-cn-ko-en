@@ -224,7 +224,7 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
 
     /**
      * 主进程内当前存活的决斗界面实例（{@code YGOProActivity} 为 singleTop 且与 MainActivity 同
-     * task/同进程，故至多一个）：外部入口（{@code GameUriManager} 打开 .yrp）据此判「是否正在
+     * task/同进程，故至多一个）：外部入口（{@code GameUriManager} 打开 .yrp/.lua）据此判「是否正在
      * 进行游戏」。{@code YGOStarter.isGameRunning} 只认经典界面的 {@code :game} 进程，认不到本 UI，
      * 不能拿它代替。
      */
@@ -247,6 +247,19 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
     public static boolean isGameDuelBusy() {
         YGOProActivityBase act = liveInstance;
         return act != null && act.isDuelSessionBusy();
+    }
+
+    /**
+     * 静态查询：决斗界面是否被一场会话占住—对局进行中，或正在播放录像。外部打开 .lua 起残局
+     * 用本判据（外部打开 .yrp 用 {@link #isGameDuelBusy}）。
+     * <p>为何两者判据不同：录像之间可以互相切（上一个录像的残留已由 {@code ReplayPlayer} 的会话
+     * 作废链路收干）；而残局是另一场本地引擎会话，与回放共用同一条实况管线与同一个
+     * {@code GameField}，回放投喂线程还活着时起残局，两路消息会并行写同一张场（即用户反馈的
+     * 卡片互相串片），必须一并拦下。
+     */
+    public static boolean isDuelOrReplayBusy() {
+        YGOProActivityBase act = liveInstance;
+        return act != null && (act.isDuelSessionBusy() || act.isReplaySessionActive());
     }
 
     /**

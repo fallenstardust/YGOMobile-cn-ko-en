@@ -427,6 +427,7 @@
     <string name="about_delete_ex">만약 프리릴리즈 카드를 사용하면서 문제가 발생했을 경우, 삭제하는 것도 좋은 선택입니다.</string>
     <string name="file_installed">파일을 불러왔습니다</string>
     <string name="replay_blocked_in_duel">현재 대국이 진행 중입니다. 대국을 종료한 뒤 리플레이를 시청해 주세요.</string>
+    <string name="single_blocked_in_duel">현재 대국이 진행 중입니다. 대국을 종료한 뒤 싱글 모드를 시작해 주세요.</string>
     <string name="ask_delete_ex">지우려면 확인을 클릭하십시오.</string>
     <string name="label_ot_TCG">TCG</string>
     <string name="label_ot_OCG">OCG</string>

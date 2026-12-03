@@ -335,11 +335,20 @@ public class GameUriManager {
                     YGOUtil.showTextToast(activity.getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
                 }
             } else if (isLua) {
-                if (!YGOStarter.isGameRunning(getActivity())) {
+                // 与上面的 .yrp 同一闸门（外部起残局不得抓走当前会话）：新 UI 正在对局或正在
+                // 播录像时只提示并把对局界面带回前台——残局与录像共用同一条实况管线与同一个
+                // GameField，不能并行（判据差异见 YGOProActivityBase.isDuelOrReplayBusy）
+                if (YGOProActivityBase.isDuelOrReplayBusy()) {
+                    Log.w(Constants.TAG, "single open ignored, session in progress: " + file.getName());
+                    YGOUtil.showTextToast(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
+                    YGOStarter.bringDuelToFront(activity);
+                } else if (!YGOStarter.isGameRunning(getActivity())) {
                     YGOStarter.startGame(getActivity(), null, "-s", file.getName());
                     YGOUtil.showTextToast("load single lua file", Toast.LENGTH_LONG);
                 } else {
-                    Log.w(Constants.TAG, "game is running");
+                    // 经典界面正在对局：同样不接管，只提示（不走新 UI 的带回前台，避免误重建）
+                    Log.w(Constants.TAG, "classic game is running, single open ignored");
+                    YGOUtil.showTextToast(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
                 }
             } else if (isConf) {
                 DataManager.get().load(true);

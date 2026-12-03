@@ -429,6 +429,7 @@
     <string name="about_delete_ex">if you need to delete all expansion cards</string>
     <string name="file_installed">file loaded</string>
     <string name="replay_blocked_in_duel">A duel is in progress. Leave it first, then you can watch the replay.</string>
+    <string name="single_blocked_in_duel">A duel is in progress. Leave it first, then you can start a Single Duel.</string>
     <string name="ask_delete_ex">Click OK to confirm the deletion</string>
     <string name="label_ot_TCG">TCG</string>
     <string name="label_ot_OCG">OCG</string>

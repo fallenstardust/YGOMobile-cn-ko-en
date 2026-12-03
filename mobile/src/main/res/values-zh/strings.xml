@@ -433,6 +433,7 @@
     <string name="about_delete_ex">如果遇到扩展卡包问题时删除是个不错的办法</string>
     <string name="file_installed">文件已导入</string>
     <string name="replay_blocked_in_duel">当前正在进行对局，请先退出对局再观看录像。</string>
+    <string name="single_blocked_in_duel">当前正在进行对局，请先退出对局再开始残局。</string>
     <string name="settings_screen_padding">瀑布屏预留高度</string>
     <string name="tip_load_cdb_error">加载数据出错</string>
     <string name="replay">查看录像</string>

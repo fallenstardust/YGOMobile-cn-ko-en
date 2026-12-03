@@ -235,6 +235,14 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
                     showReplayDialog = true;
                 }
             } else if ("-s".equals(arg)) {
+                // 与外部打开 .yrp 同一闸门，但多拦一层“正在播录像”：残局是另一场本地引擎会话，
+                // 与回放共用同一条实况管线与同一个 GameField，并行会互相写坏场面（判据差异见
+                // {@code YGOProActivityBase.isDuelOrReplayBusy}）。被拦时同样只提示不动界面。
+                if (isDuelSessionBusy() || isReplaySessionActive()) {
+                    Log.i(TAG, "external single-mode open ignored: session in progress");
+                    YGOUtil.showTextToast(R.string.single_blocked_in_duel, Toast.LENGTH_LONG);
+                    return false;
+                }
                 exitOnReturn = !keepOnReturn;
                 String singleName = null;
                 if (i + 1 < args.length && !args[i + 1].startsWith("-")) {
