@@ -412,7 +412,9 @@ public class MessageUIHandler {
 
     public void onSelectPlace(int player, int count, int fieldMask) {
         if (engine.replayMode) return;
-        engine.clearCommandFlags();
+        // 选格属于发动流程的中途询问：只收命令态，不动可发动段落登记（否则从手卡发动魔陷
+        // 时，玩家点下「发动」→选魔陷区这一步就把刚发动那张卡的呼吸抹掉了）
+        engine.clearCommandFlags(true);
         engine.selectFieldPlayer = player;
         engine.selectFieldCount = count;
         engine.selectFieldMask = ~fieldMask;
@@ -532,7 +534,8 @@ public class MessageUIHandler {
 
     public void onSelectDisfield(int player, int count, int fieldMask) {
         if (engine.replayMode) return;
-        engine.clearCommandFlags();
+        // 禁用区域与选格同类：不抹可发动段落登记（见 onSelectPlace）
+        engine.clearCommandFlags(true);
         engine.selectFieldPlayer = player;
         engine.selectFieldCount = count;
         engine.selectFieldMask = ~fieldMask;

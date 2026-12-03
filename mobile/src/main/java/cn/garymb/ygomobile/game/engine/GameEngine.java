@@ -397,9 +397,25 @@ public class GameEngine {
     public int selectFieldCount;
 
     public void clearCommandFlags() {
+        clearCommandFlags(false);
+    }
+
+    /**
+     * 命令态清空（卡片 cmdFlag / 各可执行列表 / 阶段按钮）。
+     *
+     * @param keepActivatableHints 是否保留「此刻可发动效果段落」登记簿。置 true 的场景是
+     *  {@code MSG_SELECT_PLACE / MSG_SELECT_DISFIELD}：这两条询问属于**发动流程的中途询问**
+     *（ocgcore 非 AI 玩家无条件发 MSG_SELECT_PLACE，playerop.cpp L396-451；而从手卡发动魔法陷阱
+     *  必先进 {@code move_to_field} 选魔陷区，processor.cpp L4110-4137），玩家此时仍盯着这张卡的
+     *  详情，登记簿跟着清空会让可发动呼吸在点下「发动」的一刻凭空消失（用户反馈的
+     *  与神之假身的接触 6417578 不出呼吸即此——它从手卡发动，而盖放后发动的永续陷阱不走选区，
+     *  表现就不同）。登记簿本身仍由新一条 idle/battle/chain 询问、连锁清理、胜负/撤回与
+     *  发动卡自己的 MSG_CHAINING（{@link EffectActivatableHints#removeCode}）收口，保留不会残留发光。
+     */
+    public void clearCommandFlags(boolean keepActivatableHints) {
         activatableCards.clear();
         // 可发动效果段落登记与命令列表同生命周期：新询问到达前清空，防上一询问的发动项发光残留
-        EffectActivatableHints.clear();
+        if (!keepActivatableHints) EffectActivatableHints.clear();
         // EFFECT_YN 询问卡角呼吸绿点同样随询问/命令段清除（正常由询问窗 dismiss 自清，
         // 此处为撤回重同步/决斗结束等不经 dismiss 路径的兜底）
         field.effectYnAsking = null;
