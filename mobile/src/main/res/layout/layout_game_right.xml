@@ -546,7 +546,7 @@
             android:visibility="gone" />
 
         <!-- 底部功能行（贴本区域底缘，与竖屏同一做法）：六按钮组锚最左，聊天输入框紧随其右、
-             底部对齐，两者同为 30dp 高；本行覆盖在决斗场底带上（GL 在此处像素全透明，按钮照旧可见） -->
+             底部对齐，两者同为 25dp 高；本行覆盖在决斗场底带上（GL 在此处像素全透明，按钮照旧可见） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -563,13 +563,13 @@
                 android:layout_gravity="bottom" />
 
             <!-- 聊天输入框：0dp+weight 铺满六按钮之外的余宽；marginStart=2dp 为与聊天开关的精确间距。
-                 高度与竖屏底部按钮行同基准固定 30dp：早前由代码取 btn_chat 实测高（30~40dp，
-                 随皮肤图标与瞬时布局测量浮动）并在每次旋转重绑追加一份布局监听、从不移除，
-                 输入框因此会被钉成偏高的值且监听器越积越多 -->
+                 高度与竖屏底部按钮行同基准固定 25dp（用户规格：行内按钮与输入框同一高度，
+                 避免占高过多）：早前由代码取 btn_chat 实测高（30~40dp，随皮肤图标与瞬时布局
+                 测量浮动）并在每次旋转重绑追加一份布局监听、从不移除，输入框因此会被钉成偏高的值 -->
             <EditText
                 android:id="@+id/et_chat_input"
                 android:layout_width="0dp"
-                android:layout_height="30dp"
+                android:layout_height="25dp"
                 android:layout_weight="1"
                 android:layout_gravity="bottom"
                 android:layout_marginStart="2dp"
