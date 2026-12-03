@@ -95,8 +95,8 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         // 覆盖首次引导开销，使 ServerDuel#startDuel 开局闸门即时通过、选完直接发牌
         warmUpDuelEngine();
         // 启动方向按“游戏横屏锁定/竖屏锁定”设置决定（见 applyOrientationLock）：
-        // 横屏锁定→SENSOR_LANDSCAPE（仍可左右 180° 对调旋转，不自动转竖屏）；
-        // 竖屏锁定→SENSOR_PORTRAIT；均未开启→SCREEN_ORIENTATION_FULL_SENSOR，
+        // 横屏锁定→LANDSCAPE（锁定单一横屏，含 180° 反向也不允许，不自动转竖屏）；
+        // 竖屏锁定→PORTRAIT；均未开启→SCREEN_ORIENTATION_FULL_SENSOR，
         // 无视系统自动旋转开关也随设备方向自动旋转
         applyOrientationLock();
         // 息屏/亮屏旋转守卫（用户规格）：游戏显示中息屏后重新亮屏保持原布局，亮屏瞬间不切换
@@ -112,7 +112,7 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
                         : Configuration.ORIENTATION_LANDSCAPE;
                 if (physical != frozenOrientation) {
                     // 亮屏后用户实际改变了持机姿态：解除冻结并按设置恢复旋转——
-                    // 横屏锁定→SENSOR_LANDSCAPE（仍不转竖屏）；竖屏锁定→SENSOR_PORTRAIT；
+                    // 横屏锁定→LANDSCAPE（单一横屏，含 180° 反向也不允许）；竖屏锁定→PORTRAIT；
                     // 两者均未开启→FULL_SENSOR（可横竖切换）
                     wakeRotationFrozen = false;
                     disable();
@@ -151,19 +151,21 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
 
     /**
      * 按“游戏横屏锁定/竖屏锁定”设置应用显示方向：
-     * 横屏锁定→SENSOR_LANDSCAPE（锁定横屏，保留左右 180° 对调旋转，不会自动转竖屏）；
-     * 竖屏锁定→SENSOR_PORTRAIT（锁定竖屏，同理保留上下 180° 对调）；两者均未开启时
+     * 横屏锁定→LANDSCAPE（锁定单一横屏，不再跟随传感器，左右 180° 反向旋转不被允许）；
+     * 竖屏锁定→PORTRAIT（锁定单一竖屏，上下 180° 同样不允许）；两者均未开启时
      * 取 SCREEN_ORIENTATION_FULL_SENSOR（用户规格）：即使系统自动旋转未开启，
      * 也跟随设备物理方向在横/竖屏间自动旋转（FULL_SENSOR 无视系统自动旋转开关，
      * 区别于 USER——后者仍受系统开关阻断）。
+     * 锁定档不用 SENSOR_LANDSCAPE/SENSOR_PORTRAIT：那两种仍允许同轴 180° 对调，
+     * 玩家把机器转半圈显示会跟着倒过来（用户反馈）；LANDSCAPE/PORTRAIT 只认一个朝向。
      * configChanges 已声明 orientation|screenSize，旋转不重建 Activity。
      * 游戏内设置弹窗修改两个锁定开关后会直接调用本方法令设置立即生效。
      */
     public void applyOrientationLock() {
         if (AppsSettings.get().isLockSreenOrientation()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         } else if (AppsSettings.get().isLockPortraitOrientation()) {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         } else {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
         }
@@ -536,6 +538,13 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
     protected void onPause() {
         super.onPause();
         uiResumed = false;
+        // 退出决斗界面（finish）：提前到 onPause 就把宿主首页的方向请求还回竖屏——早于宿主
+        // onResume，宿主一露面屏幕就按竖屏转回；横屏锁定下宿主此前被 showLoadingBg 设成了
+        // LANDSCAPE，若首页此刻已被重建（hideLoadingBg 的恢复路径不执行），没有任何一层
+        // 会把方向改回去（用户反馈：退出后没有及时转回竖屏）
+        if (isFinishing()) {
+            YGOStarter.restoreHostOrientation();
+        }
         // 切到桌面/其他应用：暂停 BGM（不释放播放器，回前台原曲续播）
         if (soundManager != null) soundManager.pauseBGM();
     }
@@ -609,6 +618,9 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         if (cardDetailPanel != null) {
             cardDetailPanel.onDestroy();
         }
+        // 退出决斗界面：兜底重申一次宿主方向（onPause 已先还过一次；系统回收等不走
+        // onPause 的销毁路径也在这里补上，幂等）
+        YGOStarter.restoreHostOrientation();
     }
 
     protected void setupBackPressedHandler() {

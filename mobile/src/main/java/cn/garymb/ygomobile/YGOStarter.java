@@ -23,6 +23,7 @@ import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions;
 import com.bumptech.glide.signature.MediaStoreSignature;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.HashMap;
 
 import cn.garymb.ygodata.YGOGameOptions;
@@ -94,14 +95,16 @@ public class YGOStarter {
         } else {
             GlideCompat.with(activity.getApplicationContext()).load(R.drawable.bg).into(activityShowInfo.mViewTarget);
         }
-        // 仅当“游戏横屏锁定/竖屏锁定”启用时强制对应方向（与 YGOProActivity 启动方向逻辑一致，
-        // SENSOR_* 保留同轴 180° 对调旋转）；两者均未开启则不强制，保持当前启动页方向，
-        // 使游戏按系统当前竖/横屏方向直接启动
+        // 仅当“游戏横屏锁定/竖屏锁定”启用时强制对应方向（与 YGOProActivity 启动方向逻辑一致）；
+        // 用 LANDSCAPE/PORTRAIT 而非 SENSOR_*：锁定档下不允许同轴 180° 翻转（用户规格）；
+        // 两者均未开启则不强制，保持当前启动页方向，使游戏按系统当前竖/横屏方向直接启动
         if (AppsSettings.get().isLockSreenOrientation()) {
-            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         } else if (AppsSettings.get().isLockPortraitOrientation()) {
-            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
+        // 记下这次被改了方向请求的宿主首页：决斗界面退出时要把它还回竖屏（见 restoreHostOrientation）
+        sHostActivity = new WeakReference<>(activity);
         setFullScreen(activity, activityShowInfo);
     }
 
@@ -168,6 +171,26 @@ public class YGOStarter {
         }
         activityShowInfo.isFirst = false;
         activityShowInfo.isRunning = false;
+    }
+
+    /**
+     * 退出决斗界面时把「加载背景」期间改过的宿主首页方向请求还回去（由 YGOProActivity 在
+     * onPause（finishing）与 onDestroy 各调一次，幂等）：横屏锁定开启时 {@link #showLoadingBg}
+     * 把宿主改成了 LANDSCAPE/PORTRAIT，
+     * 正常返回靠 {@link #onResumed}→{@link #hideLoadingBg} 恢复；但若首页此刻已被系统重建
+     * （进程内重新 onCreate，Infos 里是新条目、isFirst 仍为真）或加载背景根本没铺上，
+     * 就没有任何一层把方向请求改回来，屏幕会停在横屏——此处按当前宿主实例兜一层。
+     */
+    public static void restoreHostOrientation() {
+        Activity host = sHostActivity.get();
+        if (host == null || host.isFinishing() || host.isDestroyed()) return;
+        ActivityShowInfo info = Infos.get(host);
+        int target = info != null && info.oldRequestedOrientation
+                != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                ? info.oldRequestedOrientation : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        if (host.getRequestedOrientation() != target) {
+            host.setRequestedOrientation(target);
+        }
     }
 
     private static long lasttime = 0;
@@ -242,6 +265,9 @@ public class YGOStarter {
 
     /* 维护activity的用于展示的相关信息 */
     private static final HashMap<Activity, ActivityShowInfo> Infos = new HashMap<>();
+    /** 最近一次被 {@link #showLoadingBg} 改了方向请求的宿主首页（弱引用，不阻止回收）：
+     *  决斗界面退出时经 {@link #restoreHostOrientation()} 把方向还回竖屏 */
+    private static WeakReference<Activity> sHostActivity = new WeakReference<>(null);
 
     private static class ActivityShowInfo {
         //根布局
