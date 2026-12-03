@@ -482,6 +482,13 @@ public class DuelEventHandler extends DuelEventHandlerBase {
                 float shift = (localCtrl == 1) ? 0.15f : -0.15f;
                 engine.field.moveCardAnimated(tcard, 10, 0, shift);
             }
+            // duelclient.cpp MSG_BECOME_TARGET L3522-3523：动画段后逐条记 sys1610
+            // "[%ls](%ls,%d)成为对象或目标"，卡名取实时卡码（取不到卡按 GetName(0) 回退未知），
+            // 区域名/序号用协议侧原值（C++ 的 l/s 未经 LocalPlayer 换算），携卡码供点击查卡
+            int logCode = tcard != null ? tcard.code : 0;
+            DuelLogDialog.addLog(DuelLogDialog.sysFormat(1610, "[%s](%s,%d)成为对象或目标",
+                    DataManager.get().getName(logCode),
+                    DataManager.get().formatLocation(loc, seq), seq + 1), logCode);
         }
         engine.mainHandler.post(() -> {
             if (engine.listener != null) engine.listener.onFieldChanged();

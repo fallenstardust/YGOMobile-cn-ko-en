@@ -315,7 +315,10 @@ public class DuelLogDialog {
         draggableHelper = new DraggablePopupHelper(DialogScale.wrap(activity), "game_dialog_duel_log");
         // root 此时无父视图 → 走全窗口包装：popup 尺寸置 MATCH_PARENT 铺满整屏，root 作为内容子视图
         draggableHelper.setupDraggablePopup(popupWindow, root, designW, designH);
-        draggableHelper.setDragEnabled(popupWindow, false); // 固定右上角，不可拖动
+        // 用户规格：决斗记录可像其他 dialog 一样拖动移位（标题/tab/按钮/边框处起拖，
+        // 列表区仍归滚动）；落点不持久化——本层按右上角锚定未登记 centerRegionId，
+        // 记忆位会被 showPopup 回放成全屏窗口的绝对偏移把整层推离屏幕，重开回到右上角
+        draggableHelper.setDragPersistPosition(popupWindow, false);
         // 旋转后按新视图树重新贴 layout_game_right 右上角（区域按 id 解析，交由自定义重排全权处理）
         draggableHelper.registerOrientationRelayout(popupWindow, this::anchorTopRightInGameRight);
         // 按当前 tab 初始化适配器与配色（构造后 currentTab 默认 TAB_LOG）

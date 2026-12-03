@@ -417,8 +417,10 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
                 case MotionEvent.ACTION_CANCEL:
                     if (dragging) {
                         // 区域锚定弹窗不持久化拖拽偏移：下次显示/旋转都按区域重算定位，
-                        // 旧方向的绝对屏幕坐标重放到新方向会把内容推到屏外
-                        if (centerRegionId == View.NO_ID) {
+                        // 旧方向的绝对屏幕坐标重放到新方向会把内容推到屏外；另经
+                        // setDragPersistPosition(false) 的层（右上角锚定的决斗记录等）同样只留
+                        // 会话内平移，全屏包装窗口不吃 showAtLocation 绝对偏移回放
+                        if (centerRegionId == View.NO_ID && dragPersistsPosition) {
                             int[] finalLoc = new int[2];
                             getLocationOnScreen(finalLoc);
                             prefs.edit()

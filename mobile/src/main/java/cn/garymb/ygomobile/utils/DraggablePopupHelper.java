@@ -178,6 +178,18 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
     }
 
     /**
+     * 按 dialog 控制拖拽落点是否持久化（须在 {@link #setupDraggablePopup} 包装生效后调用）：
+     * false 时仍可拖动，但只保留会话内平移，不写 prefs——供右上角区域锚定且未登记
+     * centerRegionId 的浮层（如决斗记录）使用，避免记忆位被 showPopup 回放成全屏窗口的
+     * 绝对偏移把转发层推离屏幕（见 DragFrameLayoutBase#dragPersistsPosition）。
+     */
+    public void setDragPersistPosition(PopupWindow popupWindow, boolean persist) {
+        DragFrameLayout layer = findLayerOfPopup(popupWindow);
+        if (layer == null) return;
+        layer.setDragPersistPosition(persist);
+    }
+
+    /**
      * 为经 {@link #setupDraggablePopup} 包装的弹窗注册自定义旋转重排逻辑：默认重排只按设计
      * 尺寸重解弹窗显示宽度，而选卡/卡片确认类弹窗宽度由 <code>layout_game_right</code> 区域
      * 实时解算并据此烘焙每张卡图尺寸，默认重排无法同步子视图尺寸，会导致横竖屏切换后卡片被裁剪。

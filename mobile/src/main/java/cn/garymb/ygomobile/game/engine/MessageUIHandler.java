@@ -90,6 +90,11 @@ public class MessageUIHandler {
                         + " local=" + engine.localPlayer(player));
                 if (engine.localPlayer(player) == 1)
                     zones = (zones >>> 16) | (zones << 16);
+                // duelclient.cpp L1529-1568 逐位日志段：共享额外格两侧重复声明先去重
+                // （5↔6 互补位清一保本侧），再按位拼「我方/对方+区域名(序号)」记 sys1510；
+                // 只影响日志文本，不改 applyHintZone 入参的既有标注行为
+                int logZones = zones & ~(((zones & 0x20) << 17) | ((zones & 0x40) << 15));
+                logHintZones(logZones);
                 engine.field.applyHintZone(zones);
                 engine.mainHandler.post(() -> {
                     if (engine.listener != null) engine.listener.onFieldChanged();
@@ -202,6 +207,47 @@ public class MessageUIHandler {
         });
         engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
                 System.currentTimeMillis() + 40L * 17L);
+    }
+
+    /**
+     * HINT_ZONE 逐位区域宣告日志（对齐 duelclient.cpp L1536-1568 的 filter 扫位循环）：每个命中位
+     * 拼「我方(102)/对方(103) + 怪兽区(1002)/额外怪兽区(1081)/魔法陷阱区(1003)/场地区(1008)/
+     * 灵摆区(1009) + (序号)」记 sys1510「玩家选择了：[%ls]」；只记日志，桌面版本分支不弹 AC 文本
+     */
+    private void logHintZones(int zones) {
+        ocgcore.StringManager sm = DataManager.get().getStringManager();
+        for (int filter = 1; filter != 0; filter <<= 1) {
+            int s = filter & zones;
+            if (s == 0) continue;
+            StringBuilder str = new StringBuilder();
+            if ((s & 0xffff) != 0) {
+                str.append(sm.getSystemString(102, "我方"));
+            } else if ((s & 0xffff0000) != 0) {
+                str.append(sm.getSystemString(103, "对方"));
+                s >>>= 16;
+            }
+            if ((s & 0x1f) != 0) {
+                str.append(sm.getSystemString(1002, "怪兽区"));
+            } else if ((s & 0x60) != 0) {
+                str.append(sm.getSystemString(1081, "额外怪兽区"));
+            } else if ((s & 0xff00) != 0) {
+                s >>>= 8;
+                if ((s & 0x1f) != 0) {
+                    str.append(sm.getSystemString(1003, "魔法陷阱区"));
+                } else if ((s & 0x20) != 0) {
+                    str.append(sm.getSystemString(1008, "场地区"));
+                } else if ((s & 0xc0) != 0) {
+                    str.append(sm.getSystemString(1009, "灵摆区"));
+                }
+            }
+            int seq = 1;
+            for (int i = 1; i < 0x100; i <<= 1) {
+                if ((s & i) != 0) break;
+                ++seq;
+            }
+            str.append('(').append(seq).append(')');
+            DuelLogDialog.addLog(DuelLogDialog.formatSelected(str.toString()));
+        }
     }
 
     public void onWaiting() {

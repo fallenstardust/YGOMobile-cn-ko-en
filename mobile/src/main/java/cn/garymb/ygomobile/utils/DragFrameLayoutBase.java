@@ -71,6 +71,10 @@ abstract class DragFrameLayoutBase extends FrameLayout {
         /** 本弹窗是否可拖动（默认 true；经 {@link #setDragEnabled(PopupWindow, boolean)} 按 dialog 禁用，
          *  用户规格：建主/局域网/单机/录像/玩家等待对齐 C++ 定位弹窗不可拖） */
         protected boolean dragEnabled = true;
+        /** 拖拽落点是否持久化到 prefs（默认 true）：右上角锚定类层（如决斗记录）不走
+         *  centerRegionId 登记（避免 onSizeChanged/IME 升降误走居中重锚），但全屏包装窗口
+         *  若被回放成 showAtLocation 绝对偏移会把整层推离屏幕，故只保留会话内平移 */
+        protected boolean dragPersistsPosition = true;
         protected boolean touchOnScrollable;
         protected boolean childConsumedDown;
         /** 本层所属 PopupWindow：点击置顶时重排其窗口层级 */
@@ -152,6 +156,11 @@ abstract class DragFrameLayoutBase extends FrameLayout {
                 dragging = false;
                 clearDragOffset();
             }
+        }
+
+        /** 拖拽落点是否写入 prefs 持久化（见 {@link #dragPersistsPosition}） */
+        void setDragPersistPosition(boolean persist) {
+            this.dragPersistsPosition = persist;
         }
 
         /** 把拖拽平移量施加/清零到全部子视图（层自身保持铺满窗口，命中与转发不受拖拽影响） */
