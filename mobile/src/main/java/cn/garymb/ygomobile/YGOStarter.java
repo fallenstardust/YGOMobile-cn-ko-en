@@ -214,6 +214,32 @@ public class YGOStarter {
         Log.e(TAG, "跳转后" + System.currentTimeMillis());
     }
 
+    /**
+     * 回到已在运行的决斗界面（{@link YGOProActivity}）：外部打开 .yrp 被「正在进行游戏」拦下时
+     * 用，让用户直接回到对局，而不是停在刚被系统拉起的首页（需再手点「点此返回决斗」）。
+     * <p>调起时本方法所在页通常正压在决斗界面之上（外部 VIEW intent 命中 MainActivity，而
+     * singleTop 只救栈顶，于是系统在同一个 task 里新建了一个首页实例），故必须带 CLEAR_TOP：
+     * 只给 NEW_TASK 会在决斗界面之上再开一个<b>新的</b> {@link YGOProActivity} 实例，旧实例连同
+     * 正在进行的对局就此作废。CLEAR_TOP 配合清单里的 singleTop 令已有实例回到栈顶、收掉压在其
+     * 上面的页面并回调 onNewIntent；本 intent 不带 -r 等直达参数，onNewIntent 取不到内容即
+     * 原样停在当前对局，既不起播录像也不重建引擎。
+     * <p>不走 {@link #startGame}：那会先铺一层加载背景（本来就没有在启动），且经典界面的
+     * {@link YGOMobileActivity} 未声明 singleTop，CLEAR_TOP 会把它摧毁重建丢掉当前对局，
+     * 因此本方法只服务于新 UI 的 {@link YGOProActivity}。
+     */
+    public static void bringDuelToFront(Context context) {
+        if (context == null) {
+            return;
+        }
+        try {
+            context.startActivity(new Intent(context, YGOProActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        } catch (Exception e) {
+            Log.w(TAG, "bringDuelToFront failed", e);
+        }
+    }
+
     /* 维护activity的用于展示的相关信息 */
     private static final HashMap<Activity, ActivityShowInfo> Infos = new HashMap<>();
 

@@ -401,6 +401,7 @@
     <string name="about_delete_ex">Se precisar excluir todas as cartas de expansão, use esta opção</string>
     <string name="ask_delete_ex">Toque OK para confirmar a exclusão.</string>
     <string name="file_installed">Arquivo instalado</string>
+    <string name="replay_blocked_in_duel">Há um duelo em andamento. Encerre-o antes de assistir à repetição.</string>
     <string name="settings_screen_padding">Altura Reservada (Para Tela Curva)</string>
     <string name="tip_load_cdb_error">Erro ao tentar carregar o banco de dados</string>
     <string name="replay">Repetições</string>

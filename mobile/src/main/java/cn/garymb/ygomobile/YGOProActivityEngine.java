@@ -67,6 +67,7 @@ import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import cn.garymb.ygomobile.utils.RightAlignedTiledDrawable;
+import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
 
@@ -207,6 +208,16 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
                 keepOnReturn = true;
                 exitOnReturn = false;
             } else if ("-r".equals(arg)) {
+                // 正在游戏（局域网对战/人机/残局/观战，含房间等待与结算收尾）时不得从外部强行切去
+                // 播录像：startReplayPlayback 会 hideMainMenu + hideLanDialogsForDuel + enterReplayUI
+                // + resetField 整层接管决斗界面，正在进行的对局会被盖掉且询问弹窗/场面丢失。
+                // 故只提示不动界面（返回 false 走默认分支）；录像回放本身不算对局，回放中
+                // 从外部点播下一个录像仍正常接管（见 isDuelSessionBusy）
+                if (isDuelSessionBusy()) {
+                    Log.i(TAG, "external replay open ignored: duel in progress");
+                    YGOUtil.showTextToast(R.string.replay_blocked_in_duel, Toast.LENGTH_LONG);
+                    return false;
+                }
                 exitOnReturn = !keepOnReturn;
                 String replayName = null;
                 if (i + 1 < args.length && !args[i + 1].startsWith("-")) {

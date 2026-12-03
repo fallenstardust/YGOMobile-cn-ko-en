@@ -318,11 +318,21 @@ public class GameUriManager {
 
                 }
             } else if (isYrp) {
-                if (!YGOStarter.isGameRunning(getActivity())) {
+                // 新 UI 的决斗界面（主进程）正在游戏：不得从外部强行切去播录像，只提示并把对局
+                // 界面带回前台（用户反馈：被拒后停在首页 HomeFragment，还要再手点一次「返回决斗」）；
+                // 录像已导入 replay 目录，退出对局后可在录像列表里看
+                if (YGOProActivityBase.isGameDuelBusy()) {
+                    Log.w(Constants.TAG, "replay open ignored, duel in progress: " + file.getName());
+                    YGOUtil.showTextToast(activity.getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
+                    YGOStarter.bringDuelToFront(activity);
+                } else if (!YGOStarter.isGameRunning(getActivity())) {
+                    // 经典界面对局页（:game 进程）未开：照常起播
                     YGOStarter.startGame(getActivity(), null, "-r", file.getName());
                     YGOUtil.showTextToast(activity.getString(R.string.file_installed), Toast.LENGTH_LONG);
                 } else {
-                    Log.w(Constants.TAG, "game is running");
+                    // 经典界面正在对局：同样不接管，只提示（那个界面不走新 UI 的带回前台，避免误重建）
+                    Log.w(Constants.TAG, "classic game is running, replay open ignored");
+                    YGOUtil.showTextToast(activity.getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
                 }
             } else if (isLua) {
                 if (!YGOStarter.isGameRunning(getActivity())) {

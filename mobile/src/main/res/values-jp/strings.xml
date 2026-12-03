@@ -406,6 +406,7 @@
     <string name="ask_delete_ex">クリアを確認してください</string>
     <string name="about_delete_ex">非公式データによるエーラは非公式データを削除はおすすめです</string>
     <string name="file_installed">ファイル導入成功</string>
+    <string name="replay_blocked_in_duel">現在対局中です。対局を終了してからリプレイを視聴してください。</string>
     <string name="settings_screen_padding">窓の預入高さ</string>
     <string name="tip_load_cdb_error">データロードエラー</string>
     <string name="replay">リプレイを見る</string>

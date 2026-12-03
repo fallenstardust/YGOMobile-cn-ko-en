@@ -138,6 +138,9 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         loadData();
         startWindbotListener();
         setupBackPressedHandler();
+        // 登记存活实例（主进程外部入口据此判「正在游戏」，见 isDuelSessionBusy）：须在派发直达
+        // 参数之前，使同一次 onCreate 里的 -r 判定就落在本实例状态上（新建时尚无对局→不拦）
+        publishLiveInstance();
 
         if (!handleDirectIntent(getIntent())) {
             getMainMenuDialog().showMainMenu();
@@ -552,6 +555,9 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
     protected void onDestroy() {
         super.onDestroy();
         CrashHandler.getInstance().setScene("游戏-销毁中");
+        // 退出决斗界面：先从外部入口的存活登记里摘掉自己（仅当仍是本实例），否则首页的
+        // .yrp 打开会被一个已死界面报为「正在游戏」而永远拒绝
+        revokeLiveInstance();
         // 退出决斗界面：恢复系统边缘手势返回（进入时屏蔽，见 onCreate）
         ScreenEdgeUtil.restoreEdgeBackGesture(this);
         try {

@@ -404,6 +404,7 @@
     <string name="ask_delete_ex">Toca para confirmar</string>
     <string name="about_delete_ex">Eliminar es una solución si hay problemas con el paquete de expansión</string>
     <string name="file_installed">Archivo importado</string>
+    <string name="replay_blocked_in_duel">Hay un duelo en curso. Termínalo antes de ver la repetición.</string>
     <string name="settings_screen_padding">Margen para pantallas curvas</string>
     <string name="tip_load_cdb_error">Error al cargar datos</string>
     <string name="replay">Repeticiones</string>

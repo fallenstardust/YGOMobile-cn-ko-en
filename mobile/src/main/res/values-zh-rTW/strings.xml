@@ -420,6 +420,7 @@
     <string name="ask_delete_ex">點擊確認以清空</string>
     <string name="about_delete_ex">如果遇到擴充卡包問題時刪除是個不錯的办法</string>
     <string name="file_installed">檔案已匯入</string>
+    <string name="replay_blocked_in_duel">目前正在進行對局，請先退出對局再來觀看錄影。</string>
     <string name="settings_screen_padding">瀑布屏預留高度</string>
     <string name="tip_load_cdb_error">載入資料出錯</string>
     <string name="replay">檢視錄影</string>

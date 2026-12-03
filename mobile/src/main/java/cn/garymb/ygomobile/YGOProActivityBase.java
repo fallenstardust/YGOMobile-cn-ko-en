@@ -221,6 +221,68 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
     // 纯单人建主来源区分：仅当由 SingleModeDialog 纯单人页确定时置 true（退出等待应回 MainMenuDialog），
     // 由 LanMode→CreateHostDialog 勾选纯单人时保持 false（退出等待仍回 LanModeDialog）
     public boolean soloLaunchedFromSingleMode = false;
+
+    /**
+     * 主进程内当前存活的决斗界面实例（{@code YGOProActivity} 为 singleTop 且与 MainActivity 同
+     * task/同进程，故至多一个）：外部入口（{@code GameUriManager} 打开 .yrp）据此判「是否正在
+     * 进行游戏」。{@code YGOStarter.isGameRunning} 只认经典界面的 {@code :game} 进程，认不到本 UI，
+     * 不能拿它代替。
+     */
+    private static volatile YGOProActivityBase liveInstance;
+
+    /** 决斗界面存活实例登记（onCreate 末尾写入，onDestroy 仅在仍是自己时清除，避免踩掉重建后的新实例） */
+    protected void publishLiveInstance() {
+        liveInstance = this;
+    }
+
+    protected void revokeLiveInstance() {
+        if (liveInstance == this) liveInstance = null;
+    }
+
+    /**
+     * 当前是否正在进行一场游戏（局域网对战/人机/残局/观战，含房间等待与结算收尾）：
+     * 外部打开 .yrp 一类「整界面接管」的入口据此让位并提示，不得把玩家从对局里拽去播录像。
+     * 无存活实例（尚未进过决斗界面/已销毁）同样为假。
+     */
+    public static boolean isGameDuelBusy() {
+        YGOProActivityBase act = liveInstance;
+        return act != null && act.isDuelSessionBusy();
+    }
+
+    /**
+     * 本实例是否处于对局语境：状态机在连接/入房/开局/猜拳/换side/结算任一节点，或结算收尾待点
+     * 确定（{@code duelEndHandling}），或残局/纯单人会话进行中、与主机链路仍连着。
+     * <p>不用 {@code isGameStarted} 当判据：它只在 returnToLanMain 落下，残局加载失败这类
+     * “引擎已回 IDLE、界面还停在决斗页”的残影会把它变成永久误拦。
+     * <p>录像回放不算对局：回放中再从外部点播 yrp 属「换片」，由 {@code ReplayPlayer} 的会话作废
+     * 链路正常接管（不在此拦，否则用户再也无法从外部切录像）。
+     * <p>主菜单/局域网设置/卡组编辑/资源检查阶段均为假，外部打开照常播放。
+     */
+    public boolean isDuelSessionBusy() {
+        GameEngine eng = engine;
+        if (eng == null) return false;
+        ReplayPlayer rp = eng.replayPlayer;
+        if (eng.replayMode || (rp != null && rp.isUiSessionAlive())) return false;
+        if (engineCallback != null && engineCallback.isDuelEndHandling()) return true;
+        switch (eng.getState()) {
+            case CONNECTING:
+            case LOBBY:
+            case DECK_SELECT:
+            case HAND_SELECT:
+            case TP_SELECT:
+            case DUELING:
+            case SIDING:
+            case DUEL_END:
+                return true;
+            default:
+                break;
+        }
+        // 状态机之外再按会话真实信号兜一层（残局/纯单人不保证走满上面每个节点）
+        return eng.isSingleMode || eng.soloMode || eng.isStarted() || eng.isInDuel()
+                || eng.isSiding() || eng.isSpectator()
+                || (eng.getClient() != null && eng.getClient().isConnected());
+    }
+
     protected void setupFullScreen() {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (getSupportActionBar() != null) {
@@ -341,6 +403,18 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
 
     public void quitReplay() {
         ReplayModeDialog.quitReplay((YGOProActivity) this);
+    }
+
+    /**
+     * 回放会话切换点（退出与起播）的居中特效收口：丢弃上一场在播/排队的召唤、发动、胜负大图与
+     * 阶段文字，并取消青框高亮的到期定时器（委托 {@code EngineCallbackDelegate}）。
+     * <p>为何需要单独入口：该收口原本只挂在 {@code GameState.DUELING} 的回调里，而回放刻意不进
+     * DUELING，整个回放周期里无人调用；不收口则上一场排队的卡片大图会在新录像中央继续播。
+     * <p>必须在主线程调用（覆盖层是 PopupWindow）。必须在 {@code ReplayPlayer.stop()} 之后调用，
+     * 否则被丢弃队列里的旧消息入队动作会把特效重新排回来。
+     */
+    public void clearReplaySpecEffects() {
+        if (engineCallback != null) engineCallback.clearSpecEffectsForNewDuel();
     }
 
     /**
