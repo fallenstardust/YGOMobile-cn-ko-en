@@ -115,6 +115,10 @@ class CardInfoBinder {
 
     // 异步线程池用于关联卡片和高亮词存在性检查
     private final ExecutorService executorService = Executors.newSingleThreadExecutor();
+    /** 已随 Activity 销毁释放（见 {@link #onDestroy()}）：此后迟到的 Handler 回调（防抖计时）与
+     *  静态登记簿通知一律不再提交后台任务、也不再碰视图——池已 shutdown，再 execute 会抛
+     *  RejectedExecutionException 直接崩主线程（用户反馈的 FATAL） */
+    private volatile boolean released;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     /** 关键词点击导航回调（卡组编辑模式复用卡详高亮，点击直接作用到卡组搜索列表） */
@@ -380,7 +384,12 @@ class CardInfoBinder {
 
     /** 释放资源 */
     void onDestroy() {
+        released = true;
         stopGlowBreath();
+        // 挂起的标记刷新（scheduleMarksRefresh 的 40ms 防抖）不得到销毁后再绑一次描述
+        mainHandler.removeCallbacks(marksRefreshTick);
+        // 静态登记簿通知（发动登记/视角切换）不再摸到已销毁的实例
+        if (sActiveBinder == this) sActiveBinder = null;
         executorService.shutdown();
     }
 
@@ -530,7 +539,7 @@ class CardInfoBinder {
     private void bindCardDesc(Card cardData, List<EffectRef> effectRefs,
                               List<Integer> ourGlowOffsets, List<Integer> oppGlowOffsets,
                               boolean plainFirst) {
-        if (tvCardDesc == null) return;
+        if (tvCardDesc == null || released || executorService.isShutdown()) return;
         // 记录当前展示的卡，供关键词 queryable 判定（唯一命中即当前卡自身则视为不可查）
         currentDisplayCard = cardData;
         final int gen = ++bindGen;
@@ -567,7 +576,7 @@ class CardInfoBinder {
                     usedIds, ourGlow, oppGlow);
             List<Card> related = relatedCards(card, keywords);
             mainHandler.post(() -> {
-                if (gen != bindGen || tvCardDesc == null) return;
+                if (released || gen != bindGen || tvCardDesc == null) return;
                 tvCardDesc.setText(marked);
                 tvCardDesc.setMovementMethod(LinkMovementMethod.getInstance());
                 // 背景呼吸驱动环（新规格1/2）：EffectBgBreathSpan 的相位按 uptimeMillis 现算，
@@ -977,6 +986,7 @@ class CardInfoBinder {
      *  容器内、swapField 不会翻转其 controler，而 displayedSide 已随视角切换统一翻转，
      *  场卡/临时卡两条路语义一致（用户规格3） */
     private void refreshShownMarks() {
+        if (released) return;
         if (deckCardListHandler != null || currentDisplayCard == null || currentCardCode <= 0) return;
         ClientCard cc = lastShownClientCard != null && lastShownClientCard.displayCode() == currentCardCode
                 ? lastShownClientCard : null;
@@ -1102,13 +1112,13 @@ class CardInfoBinder {
      */
     void showKeywordSearchResult(String keywords) {
         final String query = keywords == null ? "" : keywords.trim();
-        if (query.isEmpty() || context == null) return;
+        if (query.isEmpty() || context == null || released || executorService.isShutdown()) return;
         // 全卡表扫描放后台线程（与卡组编辑检索一致），回主线程时按当时的 anchor 建弹窗，
         // 避免旋转重建后拿着旧视图的 window token 弹窗
         executorService.execute(() -> {
             List<Card> cards = CardSearcherManager.searchCardsByKeywords(query);
             mainHandler.post(() -> {
-                if (context == null || anchor == null) return;
+                if (released || context == null || anchor == null) return;
                 if (keywordDialog != null) keywordDialog.dismiss();
                 keywordDialog = new KeywordCardListDialog(context, imageLoader, anchor, cards, query, this::showCard);
                 keywordDialog.show();
