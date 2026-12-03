@@ -43,9 +43,13 @@
 
         </activity>
 
+        <!-- screenLayout 必须声明：决斗界面（YGOProActivity screenOrientation=user）横屏结束后返回
+             本页，task 的有效方向由横转竖，Configuration.screenLayout 的 long/orientation 位随之翻转；
+             本位不在 configChanges 里时系统会销毁重建本页——于是每次退出决斗界面都重走一遍
+             onCreate 的资源复制检查（顶部进度浮窗）并落回默认首页（用户反馈） -->
         <activity
             android:name="cn.garymb.ygomobile.ui.home.MainActivity"
-            android:configChanges="orientation|keyboardHidden|navigation|screenSize"
+            android:configChanges="orientation|keyboardHidden|navigation|screenSize|screenLayout"
             android:exported="true"
             android:screenOrientation="portrait"
             android:launchMode="singleTop"
