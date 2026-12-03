@@ -75,6 +75,14 @@ public final class SingleModeRunner {
 
     private final GameEngine engine;
 
+    /**
+     * 本局残局的会话代次（{@code GameEngine.sessionEpoch} 的快照，start 时刷新）：所有投向主线程
+     * 的派发都先比对本值，代次已变即丢弃。残局与联机/观战/录像共用同一个 {@code GameEngine} 与
+     * 同一个 {@code GameField}，pump 线程 post 与实际执行之间的窗口里若会话已切走（开局、点播
+     * 录像、再开一局残局都会推进代次），残局的卡码/张数就会写进另一场会话的场地（串片）。
+     */
+    private volatile long epoch;
+
     private volatile Thread pump;
     private volatile boolean running;
     private volatile boolean finished;
@@ -106,6 +114,10 @@ public final class SingleModeRunner {
             Log.w(TAG, "残局已在运行，忽略重复 start");
             return;
         }
+        // 新一局残局从空链开始：推进代次使上一场（残局/联机/录像）已投递未执行的消息与延时
+        // 演出全部作废，本局随后的投递按新代次放行（见 feedMessage / postIfCurrentSession）
+        engine.advanceSessionEpoch();
+        epoch = engine.sessionEpoch();
         engine.isSingleMode = true;
         running = true;
         finished = false;
@@ -116,7 +128,11 @@ public final class SingleModeRunner {
         t.start();
     }
 
-    /** 停止 pump（disconnect / release 调用，幂等）：不作为「结算收尾」，收尾走 IDLE。 */
+    /** 停止 pump（disconnect / release 调用，幂等）：不作为「结算收尾」，收尾走 IDLE。
+     *  <p>不在此推进会话代次也不排空 pendingMsgs：{@code DUEL_END} 正是由 disconnect 触发，而结算
+     *  尾巴的 MSG_WIN 可能还压在动画闸门后待派发，硬清会丢掉残局的胜负与结算窗；跨会话串片已由
+     *  下一场会话自己的入口拦住（开局 {@code prepareNewDuel}、录像 {@code abandonPendingMsgs}、
+     *  再开残局 {@code start} 都推进代次）。 */
     public void stop() {
         running = false;
         Thread t = pump;
@@ -293,14 +309,14 @@ public final class SingleModeRunner {
             case MSG_AI_NAME: {
                 String name = decodeUtf8Payload(body);
                 engine.playerInfos[1].name = name;   // 残局：引擎 P0=我方、P1=AI(对手)
-                engine.mainHandler.post(() -> {
+                postIfCurrentSession(() -> {
                     if (engine.listener != null) engine.listener.onPlayerInfoUpdated(1);
                 });
                 return;
             }
             case MSG_SHOW_HINT: {
                 String hint = decodeUtf8Payload(body);
-                engine.mainHandler.post(() -> {
+                postIfCurrentSession(() -> {
                     if (engine.listener != null) engine.listener.onNoticeMessage(hint);
                 });
                 return;
@@ -370,7 +386,7 @@ public final class SingleModeRunner {
                 return;
             case MSG_RELOAD_FIELD:
                 refreshReloadAll();
-                engine.mainHandler.post(() -> {
+                postIfCurrentSession(() -> {
                     if (engine.listener != null) engine.listener.onFieldChanged();
                 });
                 return;
@@ -458,7 +474,7 @@ public final class SingleModeRunner {
         sb.putShort((short) extra0);
         sb.putShort((short) deck1);
         sb.putShort((short) extra1);
-        engine.mainHandler.post(() -> {
+        postIfCurrentSession(() -> {
             engine.duelStarted = true;
             engine.duelStage = YGOProtocol.DUEL_STAGE_DUELING;
             engine.soundManager.playBGM(SoundManager.BGM.DUEL);
@@ -481,9 +497,26 @@ public final class SingleModeRunner {
         }
     }
 
-    /** 主线程投递消息进实况管线（队列/动画闸门均为主线程态，必须 post；post 天然保序） */
+    /**
+     * 带会话代次闸门的主线程投递：post 时捕获 {@link #epoch}，执行时代次已变（会话被切走）即丢弃。
+     * 残局所有影响实况管线/场地/会话标志的投递一律走本入口，代次口径与 {@code ReplayPlayer} 一致。
+     */
+    private void postIfCurrentSession(Runnable action) {
+        final long e = epoch;
+        engine.mainHandler.post(() -> {
+            if (engine.sessionEpoch() != e) return;
+            action.run();
+        });
+    }
+
+    /**
+     * 主线程投递消息进实况管线（队列/动画闸门均为主线程态，必须 post；post 天然保序）。
+     * <p>会话代次闸门：退出/切会话恰好落在 post 与本 Runnable 执行之间时，不拦住则残局的
+     * UPDATE_DATA/MOVE/DRAW 会入队并在另一场会话里派发（上一轮修的同类残影，见
+     * {@code ReplayPacer.feedMessage}）。正常结算尾巴代次不变，照常投递。
+     */
     private void feedMessage(int msgType, byte[] body) {
-        engine.mainHandler.post(() ->
+        postIfCurrentSession(() ->
                 engine.enqueueGameMsg(msgType, ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN)));
     }
 
@@ -506,14 +539,16 @@ public final class SingleModeRunner {
         endWithResult = false;
         running = false;
         finished = true;
-        engine.mainHandler.post(() -> {
+        postIfCurrentSession(() -> {
             if (engine.listener != null) engine.listener.onNoticeMessage(message);
         });
     }
 
     private void postCleanup() {
         running = false;
-        engine.mainHandler.post(() -> {
+        // 代次闸门：本 Runnable 晚于一场新会话（再开残局 / 点播录像 / 开局）落地时不得再把
+        // isSingleMode/duelStarted/会话状态改回残局收尾值，否则会把刚开始的新会话直接弄死
+        postIfCurrentSession(() -> {
             engine.duelStarted = false;
             engine.inDuel = false;
             engine.siding = false;
