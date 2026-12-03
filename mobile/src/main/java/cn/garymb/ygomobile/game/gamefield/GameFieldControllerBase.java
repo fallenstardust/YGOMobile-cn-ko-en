@@ -378,7 +378,8 @@ abstract class GameFieldControllerBase implements GameFieldView.OnCardClickListe
 
     /**
      * 提示带在窗口坐标的矩形 int[]{left, top(=底边), width}：取 layout_top_info（与内层决斗场 FrameLayout
-     * 同宽，横屏不跨左侧六按钮列）的左/底边/宽，使覆盖层提示与原布局 tv_hint_message 逐像素对齐
+     * 同宽，横屏六按钮已移入底部功能行、不再单独占左侧一列）的左/底边/宽，使覆盖层提示与原布局
+     * tv_hint_message 逐像素对齐
      * （居中基准=场地区而非全屏）；未布局时回退双方血条矩形并集。
      */
     protected int[] hintBandRectInWindow() {
