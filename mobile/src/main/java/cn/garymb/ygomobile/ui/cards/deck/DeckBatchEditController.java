@@ -16,6 +16,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
 import java.util.List;
 
+import cn.garymb.ygomobile.Constants;
+
 /**
  * 卡组编辑页“批量勾选模式”的控制器（长按进入 / 点击勾选 / 按住整组拖动）。
  * <p>
@@ -102,6 +104,8 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
     /** hitPoint 的复用容器，避免每次 MOVE 新建数组 */
     private final float[] hit = new float[2];
     private float downRawX, downRawY;
+    /** 本次按下的事件时间戳（长按门槛判定基准；0 = 手指已抬起或本监听没收到过 DOWN） */
+    private long downEventTime;
     private int anchorPos = RecyclerView.NO_POSITION;
     private boolean dragging;
     /**
@@ -222,6 +226,10 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
         }
         //同一手势可能被两条长按链路先后回调，短窗口内只认第一次
         long now = android.os.SystemClock.uptimeMillis();
+        // 长按门槛闸门：GestureDetector 那条固定在系统 500ms 到点，不拦就会抢在门槛之前进多选，
+        // 把「按住—看清—再拖动」打断成整组搬运；未达门槛一律不认，到点由 ItemTouchHelperPlus
+        // 那条（按 Constants.LONG_PRESS_DRAG 计时）统一触发
+        if (downEventTime <= 0L || now - downEventTime < Constants.LONG_PRESS_DRAG) return false;
         if (now - lastLongPressHandledAt < LONG_PRESS_DEBOUNCE_MS) return false;
         if (!deckAdapater.isBatchMode()) {
             if (pos < 0 || deckAdapater.batchCardAt(pos) == null) return false;
@@ -284,6 +292,13 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
             return true;
         }
         final int action = e.getActionMasked();
+        // 按住时长基准任何模式都要记：非批量模式下下面会提前 return，而 GestureDetector
+        // 那条固定 500ms 的长按链正是靠这里的时间戳被上面的门槛拦下
+        if (action == MotionEvent.ACTION_DOWN) {
+            downEventTime = e.getEventTime();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            downEventTime = 0L;
+        }
         // 抬手兜底：部分 RecyclerView 版本只把 UP/CANCEL 回灌给 onInterceptTouchEvent（见
         // ItemTouchHelperPlus 的同样写法），此处一并交给 onTouchEvent 收尾；
         // onTouchEvent 以 dragging 作门，重复调用不会二次落子

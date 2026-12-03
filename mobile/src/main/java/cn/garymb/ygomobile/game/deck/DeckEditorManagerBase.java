@@ -664,7 +664,9 @@ abstract class DeckEditorManagerBase {
             // 批量模式下拖动语义变为“整组搬运”，由 batchSelection 提供触摸监听；
             // 未进入批量模式时维持原单卡拖拽路径不变
             if (batchMode) {
-                cardView.setOnTouchListener(batchSelection.createBatchTouchListener(type, index, cardView));
+                // 同样套长按计时：模式内长按走与模式外同一门槛（见 withHoldLongPress）
+                cardView.setOnTouchListener(batchSelection.withHoldLongPress(
+                        batchSelection.createBatchTouchListener(type, index, cardView), type, index));
             } else {
                 DeckCardAdapter adapter = cardSearcherManager.getSearchAdapter();
                 if (adapter != null) {

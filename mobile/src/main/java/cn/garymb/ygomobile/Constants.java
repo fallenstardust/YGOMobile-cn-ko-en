@@ -283,9 +283,12 @@ public interface Constants {
     boolean DECK_SINGLE_PRESS_DRAG = true;
 
     /***
-     * 长按删除
+     * 卡组区「按住进批量勾选」的长按门槛（ms）：系统默认的 500ms 对「按住—看清—再拖动」太急，
+     * 手指还没移动就先进了多选，随后的拖动就成了整组搬运。决斗内卡组编辑器（DeckBatchSelectionManager）
+     * 与卡组管理页（DeckItemTouchHelper / DeckBatchEditController）共用本值：两处所有长按链都按它
+     * 结算（GestureDetector 与 View 内建长按的固定 500ms 只吞事件，不作为生效判据），调手感只改这里
      */
-    long LONG_PRESS_DRAG = 500;
+    long LONG_PRESS_DRAG = 900;
     /***
      * adb shell am start -n cn.garymb.ygomobile/cn.garymb.ygomobile.ui.home.MainActivity -a ygomobile.intent.action.DECK --es android.intent.extra.TEXT 青眼白龙.ydk
      * <p>
