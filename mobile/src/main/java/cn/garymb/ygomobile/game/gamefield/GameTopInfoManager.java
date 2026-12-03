@@ -409,12 +409,31 @@ public class GameTopInfoManager extends GameTopInfoManagerBase {
 
     // === 玩家名称 / LP（drawing.cpp L1027-1050） ===
 
-    public void setPlayerDisplay(int player, String name, String lpText) {
-        // 对齐 gframe chkHidePlayerName：勾选隐藏昵称时决斗内名字以 ******** 显示
-        String displayName = name;
-        if (AppsSettings.get().getIntSettings("chkHideNickName", 0) == 1) {
-            displayName = "********";
+    /**
+     * 两侧最近一次写入的原始昵称（下标 0=我方、1=对方）：席位名框里存的是按设置遮蔽后的
+     * 展示文本，开关切换时需拿原名重算，否则关掉开关后名字停在 ******** 上不恢复。
+     */
+    private final String[] seatRawNames = new String[2];
+
+    /** 对齐 gframe chkHidePlayerName：勾选隐藏昵称时决斗内名字以 ******** 显示 */
+    private static String nickDisplayName(String name) {
+        return AppsSettings.get().getIntSettings("chkHideNickName", 0) == 1 ? "********" : name;
+    }
+
+    /** 隐藏玩家昵称开关切换后即时重渲染两侧昵称（由 {@code GameSettingsApplier.apply} 调用） */
+    public void refreshPlayerNames() {
+        if (tvPlayerName != null && seatRawNames[0] != null) {
+            tvPlayerName.setText(nickDisplayName(seatRawNames[0]));
         }
+        if (tvOpponentName != null && seatRawNames[1] != null) {
+            tvOpponentName.setText(nickDisplayName(seatRawNames[1]));
+        }
+    }
+
+    public void setPlayerDisplay(int player, String name, String lpText) {
+        int slot = player == 0 ? 0 : 1;
+        seatRawNames[slot] = name;
+        String displayName = nickDisplayName(name);
         if (player == 0) {
             if (tvPlayerName != null) tvPlayerName.setText(displayName);
         } else {

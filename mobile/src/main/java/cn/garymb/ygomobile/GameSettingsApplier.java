@@ -61,6 +61,12 @@ class GameSettingsApplier {
         if (appsSettings.getIntSettings("chkDisableChatting", 0) == 1 && activity.fieldCtl != null) {
             activity.fieldCtl.clearChatMessages();
         }
+        // 隐藏玩家昵称（chkHideNickName，对齐 gframe chkHidePlayerName）随开关即时生效：
+        // 等待界面席位名、决斗顶部双方昵称，以及全部聊天文本（大厅列表/决斗内双方聊天行/
+        // 消息记录·聊天tab）均按新状态重渲染，不必等下一次玩家进出/消息到达才改写
+        if (activity.playerWaitingDialog != null) activity.playerWaitingDialog.refreshSeatNames();
+        if (activity.fieldCtl != null) activity.fieldCtl.refreshChatNicknames();
+        if (activity.topInfoManager != null) activity.topInfoManager.refreshPlayerNames();
         // 动画速度随 chkQuickAnimation 即时生效（启动初始化与设置对话框变更均经此）
         applyAnimationSpeed();
         if (activity.deckEditorManager != null) {

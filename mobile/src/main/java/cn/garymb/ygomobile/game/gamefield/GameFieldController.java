@@ -439,6 +439,14 @@ public class GameFieldController extends GameFieldControllerBase {
     }
 
     /**
+     * 隐藏玩家昵称开关切换：重渲染全部聊天文本的玩家昵称（大厅列表 / 决斗内双方聊天行 /
+     * 消息记录·聊天tab，转发 FieldChatBoard）
+     */
+    public void refreshChatNicknames() {
+        if (chat != null) chat.refreshChatNicknameDisplay();
+    }
+
+    /**
      * 全局触摸转发给聊天协作类，用于决斗内「长按聊天行/弹幕复制、按住弹幕减速」的命中观察。
      * 聊天行/弹幕宿主为事件穿透的透明弹窗（setTouchable(false)），收不到触摸，故由 Activity
      * 的 dispatchTouchEvent 非消费式转发（不影响普通点按继续穿透到决斗场）。由 YGOProActivity 调用。

@@ -601,6 +601,9 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
     /** 由外部（MainMenuNavigator.showPlayerWaiting）在建主完成后同步开/关 solo UI */
     public void setSoloMode(boolean solo) {
         this.soloMode = solo;
+        // solo 开关直接决定席位是否遮蔽（见 seatDisplayName 的 solo 例外），而建主入口都是先
+        // setPlayerName 再本方法，早写入的席位文本是按非 solo 算的，需按新模式重渲染一次
+        refreshSeatNames();
         // 子标签与对方选卡按钮在 initPlayerWaitingViews 中已统一置为 GONE，此处不再恢复；
         // solo 时席位自行接收选卡交互，非 solo 时则当任何玩家自己发送 STC_DECK_UPDATE。
         if (solo) {

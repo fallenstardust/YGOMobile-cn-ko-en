@@ -89,6 +89,14 @@ abstract class PlayerWaitingDialogBase {
     protected final String[] soloSeatDeckNames = new String[]{"", "", "", ""};
 
     protected TextView etPwPlayer1Name, etPwPlayer2Name, etPwPlayer3Name, etPwPlayer4Name;
+    /**
+     * 四个席位的原始昵称：席位名框只放展示文本（开启「隐藏玩家昵称」时为 {@link #HIDDEN_SEAT_NAME}），
+     * 观战登记/踢人/席位占用判定一律读本数组，避免遮蔽后拿不到真名。
+     * 对齐 gframe duelclient.cpp STOC_HS_PLAYER_ENTER：setText 走遮蔽名、setToolTipText 保留真名。
+     */
+    protected final String[] seatRawNames = new String[4];
+    /** 隐藏玩家昵称时的席位展示名（对齐 gframe stHostPrepDuelist 的 [********]） */
+    protected static final String HIDDEN_SEAT_NAME = "[********]";
     /** 大厅席位表情气泡（用户规格：在 player waiting 发送表情，气泡跟随对应席位名右对齐显示） */
     protected final ImageView[] pwSeatEmoteBubbles = new ImageView[4];
     /** 气泡定时隐藏任务（按席位下标，重复发送时先撤销上一条再重新计时） */
@@ -277,10 +285,8 @@ abstract class PlayerWaitingDialogBase {
     public void resetPlayerWaitingState() {
         hideAllSeatEmotes();
         stopScriptLoadMonitor();
-        if (etPwPlayer1Name != null) etPwPlayer1Name.setText("");
-        if (etPwPlayer2Name != null) etPwPlayer2Name.setText("");
-        if (etPwPlayer3Name != null) etPwPlayer3Name.setText("");
-        if (etPwPlayer4Name != null) etPwPlayer4Name.setText("");
+        for (int i = 0; i < seatRawNames.length; i++) seatRawNames[i] = "";
+        refreshSeatNames();
         if (chkPwPlayer1Ready != null) {
             chkPwPlayer1Ready.setChecked(false);
             chkPwPlayer1Ready.setOnCheckedChangeListener(null);
@@ -319,47 +325,65 @@ abstract class PlayerWaitingDialogBase {
         updateSelfCheckboxInteractivity();
     }
 
-    public void setPlayerName(int pos, String name) {
-        TextView seat = null;
+    /** 按席位下标取席位名框视图，未创建/越界返回 null */
+    protected TextView seatNameView(int pos) {
         switch (pos) {
             case 0:
-                seat = etPwPlayer1Name;
-                break;
+                return etPwPlayer1Name;
             case 1:
-                seat = etPwPlayer2Name;
-                break;
+                return etPwPlayer2Name;
             case 2:
-                seat = etPwPlayer3Name;
-                break;
+                return etPwPlayer3Name;
             case 3:
-                seat = etPwPlayer4Name;
-                break;
+                return etPwPlayer4Name;
+            default:
+                return null;
         }
+    }
+
+    /** 当前是否开启「隐藏玩家昵称」（设置页 chkHideNickName，对齐 gframe hide_player_name） */
+    protected static boolean isHideNickName() {
+        return AppsSettings.get().getIntSettings("chkHideNickName", 0) == 1;
+    }
+
+    /**
+     * 席位展示文本：空位为空串，开启隐藏昵称时以 [********] 代替真名。
+     * <p>纯单人（左右互搏）建主例外：该模式下房主一人代控全部席位，席位上展示的是房主
+     * 自己代选的卡组名而非他人昵称，遮蔽后会无法分辨哪席位挂了哪套卡组，故 solo 不遮蔽。
+     */
+    protected String seatDisplayName(int pos) {
+        String name = getPlayerName(pos);
+        if (name.isEmpty()) return "";
+        if (soloMode || !isHideNickName()) return name;
+        return HIDDEN_SEAT_NAME;
+    }
+
+    /**
+     * 隐藏玩家昵称开关切换后即时重渲染四个席位名（由 {@code GameSettingsApplier.apply} 调用）：
+     * 真名留在 {@link #seatRawNames}，此处只按新设置重写展示文本。
+     */
+    public void refreshSeatNames() {
+        for (int i = 0; i < seatRawNames.length; i++) {
+            TextView seat = seatNameView(i);
+            if (seat != null) seat.setText(seatDisplayName(i));
+        }
+    }
+
+    public void setPlayerName(int pos, String name) {
+        if (pos < 0 || pos >= seatRawNames.length) return;
+        seatRawNames[pos] = name == null ? "" : name;
+        TextView seat = seatNameView(pos);
         if (seat == null) return;
-        seat.setText(name);
+        seat.setText(seatDisplayName(pos));
         // 玩家加入(名字非空)时叠加半透明色提醒该席位已被占据，离开/清空时恢复透明
-        seat.setBackground(TextUtils.isEmpty(name) ? context.getDrawable(R.drawable.ygopro_selected_background) : context.getDrawable(R.drawable.ygopro_base_background));
+        seat.setBackground(TextUtils.isEmpty(seatRawNames[pos]) ? context.getDrawable(R.drawable.ygopro_selected_background) : context.getDrawable(R.drawable.ygopro_base_background));
         // 席位占用/释放即时重估“/ai”按钮：玩家进入/离开/换席都会经过这里
         updateAiSummonButtonState();
     }
 
+    /** 席位原始昵称（非展示名）：遮蔽只作用于席位文本，观战登记与踢人判定需真名 */
     public String getPlayerName(int pos) {
-        TextView nameField = null;
-        switch (pos) {
-            case 0:
-                nameField = etPwPlayer1Name;
-                break;
-            case 1:
-                nameField = etPwPlayer2Name;
-                break;
-            case 2:
-                nameField = etPwPlayer3Name;
-                break;
-            case 3:
-                nameField = etPwPlayer4Name;
-                break;
-        }
-        return nameField != null ? nameField.getText().toString() : "";
+        return (pos >= 0 && pos < seatRawNames.length) ? seatRawNames[pos] : "";
     }
 
     public void setPlayerReady(int pos, boolean ready) {
@@ -387,23 +411,8 @@ abstract class PlayerWaitingDialogBase {
     }
 
     public void movePlayer(int fromPos, int toPos) {
-        String name;
-        switch (fromPos) {
-            case 0:
-                name = etPwPlayer1Name != null ? etPwPlayer1Name.getText().toString() : "";
-                break;
-            case 1:
-                name = etPwPlayer2Name != null ? etPwPlayer2Name.getText().toString() : "";
-                break;
-            case 2:
-                name = etPwPlayer3Name != null ? etPwPlayer3Name.getText().toString() : "";
-                break;
-            case 3:
-                name = etPwPlayer4Name != null ? etPwPlayer4Name.getText().toString() : "";
-                break;
-            default:
-                name = "";
-        }
+        // 取真名而非席位文本：开启隐藏昵称后席位框里是 [********]，直接读会把遮蔽名搬进目标席位
+        String name = getPlayerName(fromPos);
 
         boolean wasReady = false;
         CheckBox[] checkboxes = {chkPwPlayer1Ready, chkPwPlayer2Ready, chkPwPlayer3Ready, chkPwPlayer4Ready};
@@ -417,13 +426,7 @@ abstract class PlayerWaitingDialogBase {
     }
 
     public void refreshPlayerDisplay() {
-        for (int i = 0; i < 4; i++) {
-            String name = getPlayerName(i);
-            if (etPwPlayer1Name != null && i == 0) etPwPlayer1Name.setText(name);
-            if (etPwPlayer2Name != null && i == 1) etPwPlayer2Name.setText(name);
-            if (etPwPlayer3Name != null && i == 2) etPwPlayer3Name.setText(name);
-            if (etPwPlayer4Name != null && i == 3) etPwPlayer4Name.setText(name);
-        }
+        refreshSeatNames();
 
         if (selfPos < 4) {
             if (btnPwReady != null) {

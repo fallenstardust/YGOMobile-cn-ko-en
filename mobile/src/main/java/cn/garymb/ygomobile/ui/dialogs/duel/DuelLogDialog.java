@@ -59,13 +59,29 @@ public class DuelLogDialog {
     public static final StringManager mStringManager = DataManager.get().getStringManager();
 
     public static class LogItem {
-        public final String text;
+        /** 展示文本：聊天条目可按「隐藏玩家昵称」设置重算（见 {@link #refreshChatLines}） */
+        public String text;
         public final int cardCode;
+        /** 聊天条目的发送方类型与消息原文：日志条目不用（-1/null），
+         *  文本由记录点格式化，开关切换时按新设置重算（格式化口径由调用方传入） */
+        public final int chatType;
+        public final String chatMsg;
 
         public LogItem(String text, int cardCode) {
+            this(text, cardCode, -1, null);
+        }
+
+        LogItem(String text, int cardCode, int chatType, String chatMsg) {
             this.text = text;
             this.cardCode = cardCode;
+            this.chatType = chatType;
+            this.chatMsg = chatMsg;
         }
+    }
+
+    /** 聊天条目文本的格式化器：由掌握取名/前缀口径的调用方（FieldChatBoard）传入 */
+    public interface ChatLineFormatter {
+        String format(int chatType, String message);
     }
 
     /** 日志在对局期间持续累积，独立于对话框是否显示（对齐 lstLog/logParam 生命周期） */
@@ -97,10 +113,29 @@ public class DuelLogDialog {
         if (showingInstance != null) showingInstance.refresh();
     }
 
-    /** 聊天tab追加一条已格式化的聊天文本（「昵称: 内容」/「[System]: …」等，格式化在记录点完成） */
-    public static void addChat(String line) {
+    /**
+     * 聊天tab追加一条记录：同时存发送方类型与原文（文本由记录点按当时的隐藏昵称设置格式化好），
+     * 开关切换时经 {@link #refreshChatLines} 整表重算。
+     *
+     * @param line 已格式化的展示文本（「昵称: 内容」/「[System]: …」等）
+     */
+    public static void addChat(int chatType, String message, String line) {
         if (line == null || line.isEmpty()) return;
-        chatLines.add(new LogItem(line, 0));
+        chatLines.add(new LogItem(line, 0, chatType, message == null ? "" : message));
+        if (showingInstance != null) showingInstance.refresh();
+    }
+
+    /**
+     * 按传入格式化器重算全部聊天条目的展示文本（隐藏玩家昵称开关切换即时生效）：
+     * 只处理聊天条目（{@code chatMsg} 非空），消息tab日志条目不受影响；
+     * 原地改文本不重排，选中位与滚动位置保持。
+     */
+    public static void refreshChatLines(ChatLineFormatter formatter) {
+        if (formatter == null || chatLines.isEmpty()) return;
+        for (LogItem item : chatLines) {
+            if (item.chatMsg == null) continue;
+            item.text = formatter.format(item.chatType, item.chatMsg);
+        }
         if (showingInstance != null) showingInstance.refresh();
     }
 

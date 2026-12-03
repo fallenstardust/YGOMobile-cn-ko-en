@@ -59,11 +59,20 @@ abstract class FieldChatBoardBase {
     /** 聊天过期轮询周期（毫秒）：每 500ms 检查一次是否有最旧行超时需清除 */
     protected static final long CHAT_EXPIRE_CHECK_MS = 500L;
 
-    /** 一条带入场时间戳的血条下方聊天行（供按时间从最早行自动清除） */
+    /**
+     * 一条带入场时间戳的血条下方聊天行（供按时间从最早行自动清除）。
+     * <p>同时登记发送方 chatType 与消息原文：{@link #text} 只是按当时「隐藏玩家昵称」设置算出的
+     * 展示文本，开关切换时据此原地重算并整列重挂，不必等下一条消息到达。
+     */
     protected static final class TimedLine {
-        final String text;
+        String text;
         final long addedAt;
-        TimedLine(String text, long addedAt) {
+        /** 发送方 chatType（0-3）；-1 表示本行前缀不由玩家昵称拼成，切换设置时跳过 */
+        final int chatType;
+        final String message;
+        TimedLine(int chatType, String message, String text, long addedAt) {
+            this.chatType = chatType;
+            this.message = message;
             this.text = text;
             this.addedAt = addedAt;
         }
@@ -194,6 +203,23 @@ abstract class FieldChatBoardBase {
         }
     }
     protected final LinkedList<PendingLobbyMsg> pendingLobbyMsgs = new LinkedList<>();
+
+    /** 开启「隐藏玩家昵称」时的聊天前缀（对齐 gframe game.cpp AddChatMsg L2295 玩家归一为 10） */
+    protected static final String HIDDEN_CHAT_NAME = "[********]";
+
+    /** 当前是否开启「隐藏玩家昵称」（设置页 chkHideNickName，对齐 gframe hide_player_name） */
+    protected static boolean isHideNickName() {
+        return AppsSettings.get().getIntSettings("chkHideNickName", 0) == 1;
+    }
+
+    /**
+     * 玩家聊天前缀：开启隐藏昵称时一律返回 {@link #HIDDEN_CHAT_NAME}，否则取真名。
+     * 大厅聊天行、决斗内双方聊天行、消息记录·聊天tab 共用同一口径。
+     */
+    protected String chatNickPrefix(String realName) {
+        return isHideNickName() ? HIDDEN_CHAT_NAME : realName;
+    }
+
     /** 聊天昵称：优先 STOC_HS_PLAYER_ENTER 记录的座位名（对齐 game.cpp AddChatMsg 的昵称前缀） */
     protected String chatNickname(int seat) {
         if (ctl.engine != null && seat >= 0 && seat < ctl.engine.seatNames.length) {
