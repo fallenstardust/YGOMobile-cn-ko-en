@@ -19,6 +19,7 @@ import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ImageSpan;
 import android.text.style.LineBackgroundSpan;
+import android.util.Log;
 import android.util.SparseArray;
 import android.view.View;
 import android.widget.ImageView;
@@ -547,6 +548,10 @@ class CardInfoBinder {
                 ? Collections.<Integer>emptyList() : new ArrayList<>(ourGlowOffsets);
         final List<Integer> oppGlow = oppGlowOffsets == null || oppGlowOffsets.isEmpty()
                 ? Collections.<Integer>emptyList() : new ArrayList<>(oppGlowOffsets);
+        // 诊断（统一 tag EffectMark）：卡详每次绑定把两份输入原样落盘——上面无论报文、
+        // 登记还是记账哪一环断了，在此都能一眼看出（ours/opps 空即可发动没登记，usedIds 空即没记账）
+        Log.d(EffectActivatableHints.MARK_TAG, "bind code=" + cardData.Code + " side=" + displayedSide
+                + " refs=" + usedIds.size() + " ourGlow=" + ourGlow + " oppGlow=" + oppGlow);
         // 纯文本立即显示（描述先可读，不等待任何扫描）；刷新态保留旧标记文本不铺纯文本
         if (plainFirst) tvCardDesc.setText(desc);
         // 关键词解析 + 高亮 spannable 构建 + queryable 判定（缓存未命中为全卡表扫描）+
@@ -612,6 +617,8 @@ class CardInfoBinder {
         // 拆行/分段/分框/文档序映射与「决斗中只能使用1次」条款判定统一由 EffectParagraphs 承载
         //（与持续适用效果提示同源，规则详见该类注释），本处只取其只读结果做标记与铺色
         EffectParagraphs model = EffectParagraphs.build(desc);
+        Log.d(EffectActivatableHints.MARK_TAG, "mark paras=" + model.paragraphCount
+                + " lines=" + model.paraOf.length + " nowTurn=" + EffectActivationLedger.getCurrentTurn());
         List<int[]> lines = model.lines;
         int[] paraOf = model.paraOf;
         int lineCount = paraOf.length;
@@ -627,11 +634,21 @@ class CardInfoBinder {
             if (uid <= DataManager.MAX_STRING_ID) continue;
             int offset = (int) (uid & 0xf);
             int head = model.firstLineOf(offset);
-            if (head < 0) continue;
+            if (head < 0) {
+                Log.d(EffectActivatableHints.MARK_TAG, "ref no-para offset=" + offset
+                        + " paras=" + model.paragraphCount + " side=" + ref.side + " turn=" + ref.turn);
+                continue;
+            }
             // 回合门控（用户规格3）：1回合1次类标记随回合轮转过期（MSG_WIN/MSG_START 整账
             // 清空后只剩当回合）；引擎不下发限制类别（MSG_CHAINING 仅 code/loc/desc），
             // 故非当回合记录需命中段落块的「决斗中只能使用1次」类条款才持续显示
-            if (ref.turn != nowTurn && !model.isPerDuel(offset)) continue;
+            if (ref.turn != nowTurn && !model.isPerDuel(offset)) {
+                Log.d(EffectActivatableHints.MARK_TAG, "ref expired offset=" + offset
+                        + " turn=" + ref.turn + " now=" + nowTurn + " perDuel=false");
+                continue;
+            }
+            Log.d(EffectActivatableHints.MARK_TAG, "ref mark offset=" + offset
+                    + " headLine=" + head + " side=" + ref.side);
             markParagraph(mark, paraOf, head, ref.side == 0 ? 2 : 1);
         }
         // 通讯可发动效果段落（绿/黄呼吸点与 conti_act 动画同源数据：MSG_SELECT_* 选项 desc

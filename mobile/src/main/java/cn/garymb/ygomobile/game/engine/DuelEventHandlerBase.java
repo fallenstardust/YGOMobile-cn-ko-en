@@ -410,6 +410,11 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         // 同一笔发动的原始派发已计数，重放再计会使客户端账本条数超过服务端保留前缀计数
         //（配合 EffectActivationLedger.record 幂等去重，双保险评审 Minor①）
         if (!engine.suppressLedgerRecord) {
+            // 诊断（统一 tag EffectMark）：本条报文的 desc 就是「已发动」唯一可靠数据源，
+            // 落到日志后才能分清是「报文没 desc」、「入账了但段落不对」还是「卡详没重绑」
+            Log.d(EffectActivatableHints.MARK_TAG, "chaining code=" + code + " desc=0x"
+                    + Integer.toHexString(desc) + " side=" + localCc + " turn=" + engine.field.turnCount
+                    + " loc=0x" + Integer.toHexString(cl));
             // 发动区域复原：协议里的 triggering_location 对两种发动都是魔陷区（核心先 move_to_field /
             // change_position 再发链），改用上面的两条场地痕迹：手卡发动→0x02、盖放发动→0x08，
             // 两个痕迹都没看到（重同步重建卡对象等）才退回协议值
