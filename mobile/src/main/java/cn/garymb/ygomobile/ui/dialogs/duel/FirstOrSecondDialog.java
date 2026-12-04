@@ -16,6 +16,7 @@ import android.widget.PopupWindow;
 import cn.garymb.ygomobile.YGOProActivity;
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import ocgcore.DataManager;
 
@@ -172,7 +173,13 @@ public class FirstOrSecondDialog {
         int[] loc = new int[2];
         gameRight.getLocationInWindow(loc);
         int x = loc[0] + (gameRight.getWidth() - popupW) / 2;
-        int y = loc[1] + (gameRight.getHeight() - popupH) / 2;
+        // 垂直居中于「区域顶 ~ 底部功能行上沿」的可用区：聊天输入框与六按钮恒露在弹窗之外
+        // （用户规格：该行优先于一切 dialog）；内容高于可用区时底部贴底行上沿、顶部出界
+        int rowH = DraggablePopupHelper.bottomActionRowHeight(gameRight);
+        int availH = Math.max(0, gameRight.getHeight() - rowH);
+        int y = popupH <= availH
+                ? loc[1] + (availH - popupH) / 2
+                : loc[1] + availH - popupH;
         if (x < 0) x = 0;
         if (y < 0) y = 0;
         return new int[]{x, y};

@@ -658,6 +658,10 @@ public class YesOrNoDialog extends YesOrNoDialogBase {
         dialog.setType(TYPE_MESSAGE)
                 .setPositiveButtonText("取消")
                 .setPositiveButton(v -> activity.getEngine().disconnect())
+                // 卡组选择窗提升为顶层窗口（TYPE_APPLICATION_ATTACHED_DIALOG，高于默认
+                // PANEL）：决斗开局前选卡组期间即使再弹出询问/选卡等弹窗，它也恒在它们
+                // 前面，不会被完全遮挡后无法调回（用户规格）
+                .setTopmostLayer(true)
                 .setCancelable(false);
         dialog.show();
     }
