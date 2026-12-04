@@ -20,6 +20,7 @@ import android.widget.Toast;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -133,7 +134,7 @@ public class FieldChatBoard extends FieldChatBoardBase {
             // tag 同伴”在 hostname/hostname_tag 两个槽位上不错位。
             int chatType = chatLocalType(playerType);
             boolean selfSide = isChatOurTeam(playerType);
-            appendSideChat(selfSide, chatType, message);
+            appendSideChat(selfSide, chatType, playerType, message);
         } else {
             // 系统/脚本错误/观战消息：门控与归一已在方法开头按 gframe 分组完成，此处只渲染
             showChatDanmaku(showType, message);
@@ -150,10 +151,11 @@ public class FieldChatBoard extends FieldChatBoardBase {
      * 仅系统/观战消息在 showChatDanmaku 中以弹幕形式横向滚动。
      *
      * @param chatType 发送方命名槽位（{@code chatLocalType} 结果，0-3），开关切换时据此重算前缀
+     * @param playerType 发送方原始 chat_player_type（0-3），视角切换时据此按新视角重新分侧
      */
-    protected void appendSideChat(boolean selfSide, int chatType, String message) {
-        TimedLine entry = new TimedLine(chatType, message, sideChatText(chatType, message),
-                System.currentTimeMillis());
+    protected void appendSideChat(boolean selfSide, int chatType, int playerType, String message) {
+        TimedLine entry = new TimedLine(chatType, playerType, message,
+                sideChatText(chatType, message), System.currentTimeMillis());
         LinkedList<TimedLine> lines = selfSide ? myChatLines : opChatLines;
         lines.addLast(entry);
         while (lines.size() > MAX_CHAT_LINES) {
@@ -206,13 +208,33 @@ public class FieldChatBoard extends FieldChatBoardBase {
         }
     }
     /**
-     * 切换视角（观战/录像 ReplaySwap）时左右对调双方聊天内容：仅对调 gametopinfo 昵称会让
-     * player1 的消息错显示到 player2 一侧，故连同两侧聊天行一并对调，再按新视角整列重挂。
-     * 聊天行文本内已内嵌发送者昵称前缀，整行随左右搬迁即与对调后的玩家名天然对齐。
+     * 切换视角（观战/录像 ReplaySwap）时把双方聊天行按新视角重新分侧。
+     * <p>
+     * 旧实现直接对调两侧列表（“翻转一次 = 交换两侧”的对称假设）：只要有一次历史与视角
+     * 不同步（交换调用落空、交换时血条尚未布局被丢弃、手动与自动翻转交错等），旧消息就会
+     * 留在原侧，而后续新消息已按新视角分边——连续切换后两侧都会出现同一玩家的消息，
+     * 双方血条下的聊天信息彻底混乱（用户反馈）。
+     * <p>
+     * 现改为幂等重算：两侧历史取并集按到达顺序重排，逐条按发送者 {@code playerType} 用当前
+     * 视角的 {@link #isChatOurTeam(int)} 重新归位。无论此前交换偏了几次，下一次都用
+     * {@code duelIsFirst} 真值重算，不会累积错位；昵称前缀已随行固定，不受影响。
      */
     public void swapChatSides() {
-        swapListContent(myChatLines, opChatLines);
-        swapListContent(myChatPending, opChatPending);
+        List<TimedLine> all = new ArrayList<>(myChatLines.size() + opChatLines.size());
+        all.addAll(myChatLines);
+        all.addAll(opChatLines);
+        // 稳定排序保留同一毫秒内的到达先后（Collections.sort 为稳定排序）
+        Collections.sort(all, (a, b) -> Long.compare(a.addedAt, b.addedAt));
+        myChatLines.clear();
+        opChatLines.clear();
+        for (TimedLine line : all) {
+            (isChatOurTeam(line.playerType) ? myChatLines : opChatLines).add(line);
+        }
+        while (myChatLines.size() > MAX_CHAT_LINES) myChatLines.removeFirst();
+        while (opChatLines.size() > MAX_CHAT_LINES) opChatLines.removeFirst();
+        // pending 与 lines 同源：随后整列重挂走 lines 全量渲染，清空防重复补挂
+        myChatPending.clear();
+        opChatPending.clear();
         relayoutSideChatRows(true, 0);
         relayoutSideChatRows(false, 0);
     }

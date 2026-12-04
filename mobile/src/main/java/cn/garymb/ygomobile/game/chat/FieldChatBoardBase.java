@@ -69,9 +69,13 @@ abstract class FieldChatBoardBase {
         final long addedAt;
         /** 发送方 chatType（0-3）；-1 表示本行前缀不由玩家昵称拼成，切换设置时跳过 */
         final int chatType;
+        /** 发送方原始 chat_player_type（0-3）：视角切换时据此按当前视角重新分侧（幂等），
+         *  不依赖“翻转一次=交换两侧”的对称假设 */
+        final int playerType;
         final String message;
-        TimedLine(int chatType, String message, String text, long addedAt) {
+        TimedLine(int chatType, int playerType, String message, String text, long addedAt) {
             this.chatType = chatType;
+            this.playerType = playerType;
             this.message = message;
             this.text = text;
             this.addedAt = addedAt;
