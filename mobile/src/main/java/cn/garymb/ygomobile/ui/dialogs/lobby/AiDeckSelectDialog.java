@@ -10,6 +10,7 @@ import android.widget.Button;
 import android.widget.ListView;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -134,10 +135,17 @@ class AiDeckSelectDialog {
         if (btnOk != null) btnOk.setEnabled(selected >= 0);
     }
 
-    /** 点星切换收藏（落 SharedPreference），重排列表并保持当前选中项 */
+    /** 点星切换收藏（落 SharedPreference），重排列表并保持当前选中项；
+     *  与人机模式列表同一口径用 toast 告知去向 */
     private void toggleFavorite(String name) {
-        SharedPreferenceUtil.setBotFavorite(name, !SharedPreferenceUtil.getFavoriteBotNames().contains(name));
+        boolean favorite = !SharedPreferenceUtil.getFavoriteBotNames().contains(name);
+        SharedPreferenceUtil.setBotFavorite(name, favorite);
         adapter.setFavoriteNames(SharedPreferenceUtil.getFavoriteBotNames());
         refreshList();
+        // 收藏重排会把条目移出当前视口（收藏置顶 / 取消后回原位），不同时提示的话用户会
+        // 以为刚操作的人机“不见了”；文案与 SingleModeDialog 人机列表保持一致
+        Toast.makeText(context, context.getString(
+                        favorite ? R.string.bot_favorite_added : R.string.bot_favorite_removed, name),
+                Toast.LENGTH_SHORT).show();
     }
 }
