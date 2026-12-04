@@ -612,27 +612,8 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
                 .setRightButtonText(R.string.agree) // 同意按钮
                 .setOnCloseLinster(null); // 禁止通过关闭按钮退出
 
-        // 根据系统语言加载特定的隐私政策文件
-        String language = getContext().getResources().getConfiguration().locale.getLanguage();
-        String fileaddr = "";
-        if (!language.isEmpty()) {
-            if (language.equals(AppsSettings.languageEnum.Chinese.name)) {
-                fileaddr = "file:///android_asset/user_Privacy_Policy_CN.html";
-            } else if (language.equals(AppsSettings.languageEnum.Korean.name)) {
-                fileaddr = "file:///android_asset/user_Privacy_Policy_KO.html";
-            } else if (language.equals(AppsSettings.languageEnum.Spanish.name)) {
-                fileaddr = "file:///android_asset/user_Privacy_Policy_ES.html";
-            } else if (language.equals(AppsSettings.languageEnum.Japanese.name)) {
-                fileaddr = "file:///android_asset/user_Privacy_Policy_JP.html";
-            } else if (language.equals(AppsSettings.languageEnum.Portuguese.name)) {
-                fileaddr = "file:///android_asset/user_Privacy_Policy_PT.html";
-            } else {
-                fileaddr = "file:///android_asset/user_Privacy_Policy_EN.html";
-            }
-        }
-
-        // 加载URL，这样会初始化WebView并设置默认的按钮监听器
-        dialogPlus.loadUrl(fileaddr, Color.TRANSPARENT);
+        // 隐私政策已合并为单页多语言文本，具体语言由页面根据当前系统语言自行选择
+        dialogPlus.loadUrl("file:///android_asset/user_privacy_policy.html", Color.TRANSPARENT);
 
         // 在loadUrl之后按钮监听器，覆盖默认的监听器，才能实现自定义的监听方法
         dialogPlus.setRightButtonListener((dlg, i) -> {

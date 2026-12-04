@@ -354,10 +354,10 @@ public class DialogPlus extends Dialog {
         if (mWebView == null) {
             mWebView = initWebView();
             mWebView.setBackgroundColor(bgColor);
-            // 启用 JavaScript 来支持版本号注入
+            // 启用 JavaScript 来支持版本号、语言等信息的注入
             mWebView.getSettings().setJavaScriptEnabled(true);
-            // 添加 JavaScript 接口提供版本号
-            mWebView.addVersionJavaScriptInterface();
+            // 添加 JavaScript 接口（AppInterface）
+            mWebView.addAppJavaScriptInterface();
         }
         mUrl = url;
         return this;

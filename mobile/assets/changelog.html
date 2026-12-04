@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Change log</title>
     <style type="text/css">
         /* 对话框里的 WebView 宽约屏宽 80% 且自身没有内边距，
-           这里统一给正文留出左右呼吸空间，行高按中文阅读习惯放宽 */
+           这里统一给正文留出左右呼吸空间，行高按阅读习惯放宽 */
         html, body {
             margin: 0;
             padding: 0;
@@ -24,6 +25,16 @@
             word-break: break-word;
         }
 
+        /* 多语言合并页：所有语言都不预置 display，由页面末尾脚本按当前语言
+           给命中那一段加 .active，其余保持隐藏，避免几种语言同时出现 */
+        .lang-section {
+            display: none;
+        }
+
+        .lang-section.active {
+            display: block;
+        }
+
         h3 {
             margin: 14px 0 8px;
             font-size: 15px;
@@ -39,7 +50,7 @@
             margin-top: 20px;
         }
 
-        /* 小节标题：左侧金色竖条，比原文的一行纯文字更醒目 */
+        /* 小节标题：左侧金色竖条，比一行纯文字更醒目 */
         h4 {
             margin: 16px 0 6px;
             padding-left: 8px;
@@ -98,30 +109,40 @@
     </style>
 </head>
 <body>
-<h3 class="warn">敬告</h3>
-<p>本软件基于圆神开发组的电脑版源码，采用 OpenGL 适配安卓 + 安卓客户端 UI 开发而成。</p>
-<p>注意：本软件使用图片音响素材仅供个人学习交流之用，本身不用于商业用途。</p>
-<p>如果您是通过付费购买或者付费获得下载渠道而获得本软件的话，您已经上当受骗。本软件——免费！</p>
-<p>特别感谢：尸体233、废话多、大毛、zhuhongbo、JSY1728、幻兽L、今晚有宵夜吗 等贡献者的支持与努力。</p>
 
-<p class="version">版本 <span id="versionName"></span></p>
+<!-- ==================== 简体中文 ==================== -->
+<section class="lang-section" data-lang="zh">
+    <h3 class="warn">敬告</h3>
+    <p>本软件基于圆神开发组的电脑版源码，采用 OpenGL 适配安卓 + 安卓客户端 UI 开发而成。</p>
+    <p>注意：本软件使用图片音响素材仅供个人学习交流之用，本身不用于商业用途。</p>
+    <p>如果您是通过付费购买或者付费获得下载渠道而获得本软件的话，您已经上当受骗。本软件——免费！</p>
+    <p>特别感谢：尸体233、废话多、大毛、zhuhongbo、JSY1728、幻兽L、今晚有宵夜吗 等贡献者的支持与努力。</p>
 
-<!-- 正文由下面那段纯文本自动排版生成，不需要在这里写任何标签 -->
-<div id="log"></div>
+    <p class="version">版本 <span class="version-name"></span></p>
 
-<!--
-    ============================================================
-    更新日志正文：每个版本只需要改这一段纯文本，别动上面的样式和下面的脚本。
-    书写约定：
-      ## 标题            小节标题（更新 / 变更 ……）
-      1. 内容            编号条目（数字只是占位，页面会按顺序自动重排）
-      ● 内容 / - 内容    圆点条目；紧跟在编号条目后面会自动缩进成它的子项
-      （内容）           说明行，会比正文略淡
-      其余行             普通段落
-    空行只为了好读，不影响排版。
-    ============================================================
--->
-<script type="text/plain" id="log-source">
+    <!-- 正文由下面那段纯文本自动排版生成，不需要在这里写任何标签 -->
+    <div class="log"></div>
+
+    <h3 class="notice">注意</h3>
+    <ul class="notes">
+        <li>①：请注意阅读用户隐私政策；</li>
+        <li>②：安装本软件时会根据系统语言来设置 ygopro 的语言，如果觉得不便可以在“我的”里修改资料语言；</li>
+        <li>③：卸载本软件将删除包含卡组在内的重要文件，卸载前请慎重；</li>
+    </ul>
+
+    <!--
+        ============================================================
+        更新日志正文：每个版本只需要改这一段纯文本，别动上面的样式和下面的脚本。
+        书写约定：
+          ## 标题            小节标题（更新 / 变更 ……）
+          1. 内容            编号条目（数字只是占位，页面会按顺序自动重排）
+          ● 内容 / - 内容    圆点条目；紧跟在编号条目后面会自动缩进成它的子项
+          （内容）           说明行，会比正文略淡
+          其余行             普通段落
+        空行只为了好读，不影响排版。
+        ============================================================
+    -->
+    <script type="text/plain" class="log-source">
 ## 更新
 1. 更新 ygopro 内核；
 2. 2026.10 TCG 禁卡表；
@@ -171,14 +192,414 @@
 6. 修正用异画卡 id 规定起源点数造成原画卡点数错误的问题；
 7. 修正一些情况下关键词记录列表错误停留在首页的问题；
 8. 修正开启起源点数模式后，用「上一次/下一次」撤回到关联卡片或高亮词的搜索结果时，开关被自动切回禁限常规模式的问题；
-</script>
+    </script>
+</section>
 
-<h3 class="notice">注意</h3>
-<ul class="notes">
-    <li>①：请注意阅读用户隐私政策；</li>
-    <li>②：安装本软件时会根据系统语言来设置 ygopro 的语言，如果觉得不便可以在“我的”里修改资料语言；</li>
-    <li>③：卸载本软件将删除包含卡组在内的重要文件，卸载前请慎重；</li>
-</ul>
+<!-- ==================== English ==================== -->
+<section class="lang-section" data-lang="en">
+    <h3 class="warn">Warning</h3>
+    <p>This software is developed from the PC version source code of the Yuanshen Dev Group, adapted to Android with OpenGL, plus an Android client UI developed for it.</p>
+    <p>Note: the images and audio materials used in this software are for personal study and exchange only; the software itself is not for commercial use.</p>
+    <p>If you obtained this software by paying for it or by paying for a download channel, you have been scammed. This software is free!</p>
+    <p>Special thanks to 尸体233, 废话多, 大毛, zhuhongbo, JSY1728, 幻兽L, 今晚有宵夜吗 and other contributors for their support and effort.</p>
+
+    <p class="version">Version <span class="version-name"></span></p>
+
+    <!-- The content below is laid out automatically from the plain text block -->
+    <div class="log"></div>
+
+    <h3 class="notice">Notice</h3>
+    <ul class="notes">
+        <li>①: Please read the User Privacy Policy carefully;</li>
+        <li>②: When this software is installed, the ygopro language is set according to the system language. If that is inconvenient, you can change the data language in "My";</li>
+        <li>③: Uninstalling this software will delete important files, including decks. Please think twice before uninstalling;</li>
+    </ul>
+
+    <!--
+        Change log text: each release only needs the plain text below.
+          ## Heading        → section heading (Update / Changes ...)
+          1. text          → numbered item (numbers are placeholders, auto-renumbered)
+          ● / - / * text   → bullet item; indented under the numbered item before it
+          (text)           → dimmed note line
+          other lines      → normal paragraphs
+        Empty lines are only for readability.
+    -->
+    <script type="text/plain" class="log-source">
+## Update
+1. Updated the ygopro core;
+2. October 2026 TCG forbidden / limited list;
+3. New bot decks: Ashtra, Dark Magician
+
+## Changes
+1. Added the native UI game mode, which can be enabled in My Settings;
+(New features added by the native UI game mode below)
+● Added portrait display support for high refresh rate screens (beyond 60 FPS);
+● Bot mode supports 3-duel and 22-duel matches; adjustable starting LP, starting hand and draw count;
+● Bot mode supports adjusting starting LP, starting hand and draw count;
+● Added favorites and pin-to-top to the bot list;
+● Added the left/right hand mode with 3-duel and 22-duel matches; adjustable starting LP, starting hand and draw count;
+● Bot mode and left/right hand mode support undoing the previous step;
+● The host can directly tap the /ai button and call a specified AI to join the room;
+● Improved replay system, replays can be played without the core and scripts;
+● Replays can save chat logs;
+● Replays automatically replace pre-release cards with official cards and continue playing;
+● New replays can still be played on other original clients (including older ygopro versions);
+● Added prompts for continuously applied effects (including self-restrictions and other pledges);
+● Added breathing dot animation at the corner of actionable cards (green for activation, blue for others);
+● Card details now mark activatable and activated effect paragraphs;
+● Monster ATK/DEF on the field are enlarged according to battle position;
+● Confirmation dialogs show the related card image and cards that can be chained;
+● Added toggles for confirmation prompts before Summon, Set and Pendulum activation;
+● Added a toggle to show a separate Pendulum Scale activation button in hand;
+● Viewing Graveyard, Banished and Extra Deck no longer closes automatically when you perform an action;
+● Duel log supports viewing chat logs and system messages;
+● Real-time updates of card changes in Graveyard, Banished and Extra Deck;
+● Deck editing supports long-press multi-select and drag to add or remove cards;
+● Spectating supports one-tap jump to the current state;
+● "Yes/No" buttons can be swapped left and right;
+● All in-duel windows can be minimized;
+● Disabling chat during a duel also enables keyword card search;
+● Card details add a related-card view;
+● Deck editing supports batch selection, dragging and deleting cards, with undo and redo;
+● Side Deck changes between matches support multi-select batch drag replacement;
+2. Card search and deck editing search results gain the following new features:
+● Filter search results by card release timeline;
+● Switch search results to grid display;
+● Switch between multiple sort rules (date, level, ATK, DEF, name);
+● Press and drag cards from search results into the deck;
+● After selecting cards, drag them or tap the trash icon to delete them;
+3. Optimized start-of-duel lag and card image loading speed;
+4. My Settings layout changed to a grid layout;
+5. Restored the device debugging group entry;
+6. Fixed an issue where using an alternate art card id to set Genesis points caused incorrect points on the original art card;
+7. Fixed an issue where the keyword history list sometimes stayed on the home page by mistake;
+8. Fixed an issue where, after enabling Genesis points mode, using "Previous/Next" to go back to related cards or highlighted keyword search results automatically switched the toggle back to the regular banlist mode;
+    </script>
+</section>
+
+<!-- ==================== 日本語 ==================== -->
+<section class="lang-section" data-lang="ja">
+    <h3 class="warn">ご注意</h3>
+    <p>本ソフトは円神開発チームの PC 版ソースコードを基に、OpenGL で Android に移植し、Android クライアント UI を開発したものです。</p>
+    <p>注意：本ソフトで使用している画像・音声素材は個人の学習・交流目的のみに使用しており、本ソフト自体は商業目的では使用しません。</p>
+    <p>本ソフトを有料で購入したり、有料のダウンロード経路で入手した場合、それは詐欺です。本ソフトは無料です！</p>
+    <p>特別感謝：尸体233、废话多、大毛、zhuhongbo、JSY1728、幻兽L、今晚有宵夜吗 などの貢献者の皆様のご支援とご尽力に感謝します。</p>
+
+    <p class="version">バージョン <span class="version-name"></span></p>
+
+    <!-- 本文は下のプレーンテキストから自動でレイアウトされます -->
+    <div class="log"></div>
+
+    <h3 class="notice">注意</h3>
+    <ul class="notes">
+        <li>①：ユーザープライバシーポリシーを必ずお読みください；</li>
+        <li>②：本ソフトのインストール時、システム言語に基づいて ygopro の言語が設定されます。不便な場合は「マイページ」でデータ言語を変更できます；</li>
+        <li>③：本ソフトをアンインストールすると、デッキを含む重要なファイルが削除されます。アンインストール前にご注意ください；</li>
+    </ul>
+
+    <!--
+        更新履歴の本文：各リリースでは下のプレーンテキストだけを編集してください。
+          ## 見出し        → セクション見出し（更新 / 変更 ……）
+          1. 内容          → 番号付き項目（番号は仮で、順番に振り直されます）
+          ● / - / * 内容   → 箇条書き項目（直前の番号付き項目の下に字下げされます）
+          （内容）         → 薄い説明行
+          その他の行       → 通常の段落
+    -->
+    <script type="text/plain" class="log-source">
+## 更新
+1. ygopro コアを更新；
+2. 2026.10 TCG リミットレギュレーション；
+3. 新しい BOT デッキ：艮鬼（Ashtra）、ブラック・マジシャンを追加
+
+## 変更
+1. ネイティブ UI ゲームモードを追加（「マイ設定」で有効化可能）；
+（以下はネイティブ UI ゲームモードで追加された新機能）
+● 縦画面表示で高リフレッシュレート画面に対応（60 フレームを突破）；
+● BOT モードで 3 戦、22 戦のゲームモードに対応；初期ライフ、初期手札、ドロー枚数を変更可能；
+● BOT モードで初期ライフ、初期手札、ドロー枚数を変更可能；
+● BOT リストにお気に入り・ピン留め機能を追加；
+● 左右互闘モードで 3 戦、22 戦のゲームモードに対応；初期ライフ、初期手札、ドロー枚数を変更可能；
+● BOT モード、左右互闘モードで一手戻しに対応；
+● ホストは /ai ボタンを直接押して指定した AI を部屋に呼べる；
+● リプレイ機構を改善し、コアやスクリプトなしで再生可能；
+● リプレイでチャットログを保存可能；
+● リプレイで先行カードを正式カードに自動置換して再生を継続；
+● 新形式のリプレイは他のオリジナルクライアント（旧バージョンの ygopro を含む）でも再生可能；
+● 持続適用中の効果（自粛などの誓約を含む）の表示を追加；
+● 操作可能なカードの角に呼吸するドットのアニメーションを追加（発動は緑、その他は青）；
+● カード詳細で発動可能・発動済みの効果段落を表示；
+● フィールドのモンスターの攻守を表示形式に応じて拡大表示；
+● 確認ダイアログに関連カードの画像とチェーン可能なカードの画像を表示；
+● 召喚・セット・ペンデュラム発動前の確認ダイアログをオン/オフ可能；
+● 手札のペンデュラムスケール発動ボタンを単独表示するかオン/オフ可能；
+● 墓地・除外・エクストラの表示は操作しても自動で閉じない；
+● デュエルログでチャットログとシステムメッセージを表示可能；
+● 墓地・除外・エクストラのカードの変動をリアルタイムに更新；
+● デッキ編集で長押しによる一括選択とドラッグでのカード追加・削除に対応；
+● 観戦時にワンタップで現在の状況へジャンプ可能；
+● 「はい/いいえ」ボタンを左右入れ替え可能；
+● デュエル中のウィンドウをすべて最小化可能；
+● デュエル中にチャットを無効化すると同時にキーワードカード検索を有効化；
+● カード詳細に関連カードの表示機能を追加；
+● デッキ編集でカードの一括選択、ドラッグ、削除に対応し、元に戻す・やり直しに対応；
+● 3 戦の間のサイドチェンジを複数選択して一括ドラッグで交換可能；
+2. カード検索・デッキ編集の検索結果に以下の新機能を追加：
+● カードの発売日タイムラインで検索結果を絞り込み；
+● 検索結果をグリッド表示に切り替え可能；
+● 複数の並び替えルール（日時、レベル、攻撃力、守備力、名前）を切り替え可能；
+● 検索結果からカードを押したままドラッグしてデッキへ；
+● カードを選択後、ドラッグまたはゴミ箱アイコンをタップして削除；
+3. デュエル開始時のカクつきとカード画像の読み込み速度を最適化；
+4. 「マイ設定」のレイアウトをグリッド形式に変更；
+5. 機種デバッググループの入口を復活；
+6. 異画カードの ID で起源点数を指定すると元絵カードの点数が誤る問題を修正；
+7. 一部の状況でキーワード履歴リストが誤ってホームページに留まる問題を修正；
+8. 起源点数モードを有効にした後、「前へ/次へ」で関連カードやハイライトキーワードの検索結果に戻ると、スイッチが自動的に制限カード通常モードへ切り替わる問題を修正；
+    </script>
+</section>
+
+<!-- ==================== 한국어 ==================== -->
+<section class="lang-section" data-lang="ko">
+    <h3 class="warn">경고</h3>
+    <p>본 소프트웨어는 圆神 개발팀(Yuanshen Dev Group)의 PC 버전 소스 코드를 기반으로 OpenGL로 안드로이드에 이식하고 안드로이드 클라이언트 UI를 개발한 것입니다.</p>
+    <p>주의: 본 소프트웨어에서 사용하는 이미지와 음향 소재는 개인 학습 및 교류용으로만 사용되며, 소프트웨어 자체는 상업적 목적으로 사용되지 않습니다.</p>
+    <p>본 소프트웨어를 유료로 구매하거나 유료 다운로드 경로로 획득한 경우, 사기를 당한 것입니다. 본 소프트웨어는 무료입니다!</p>
+    <p>특별 감사: 尸体233, 废话多, 大毛, zhuhongbo, JSY1728, 幻兽L, 今晚有宵夜吗 등 기여자분들의 지원과 노력에 감사드립니다.</p>
+
+    <p class="version">버전 <span class="version-name"></span></p>
+
+    <!-- 본문은 아래 일반 텍스트에서 자동으로 배치됩니다 -->
+    <div class="log"></div>
+
+    <h3 class="notice">주의</h3>
+    <ul class="notes">
+        <li>①: 사용자 개인정보 보호정책을 꼭 읽어 주세요;</li>
+        <li>②: 본 소프트웨어 설치 시 시스템 언어에 따라 ygopro 언어가 설정됩니다. 불편하면 '개인 설정'에서 데이터 언어를 변경할 수 있습니다;</li>
+        <li>③: 본 소프트웨어를 삭제하면 덱을 포함한 중요한 파일이 삭제됩니다. 삭제 전에 신중히 결정하세요;</li>
+    </ul>
+
+    <!--
+        업데이트 기록 본문: 릴리스마다 아래 일반 텍스트만 수정하세요.
+          ## 제목        → 섹션 제목 (업데이트 / 변경 ......)
+          1. 내용        → 번호 항목 (번호는 자리 표시자이며 순서대로 다시 매겨짐)
+          ● / - / * 내용 → 글머리 기호 항목 (앞의 번호 항목 아래로 들여쓰기됨)
+          (내용)         → 흐린 설명 줄
+          그 외 줄       → 일반 문단
+    -->
+    <script type="text/plain" class="log-source">
+## 업데이트
+1. ygopro 코어 업데이트;
+2. 2026.10 TCG 금제 리스트;
+3. 신규 봇 덱: 艮鬼(Ashtra), 블랙 매지션
+
+## 변경
+1. 네이티브 UI 게임 모드 추가, '내 설정'에서 활성화 가능;
+(아래는 네이티브 UI 게임 모드에서 추가된 신규 기능)
+● 세로 화면 표시로 고주사율 화면 지원(60프레임 돌파);
+● 봇 모드에서 3판, 22판 게임 모드 지원; 초기 LP, 초기 패, 드로우 수 변경 가능;
+● 봇 모드에서 초기 LP, 초기 패, 드로우 수 변경 지원;
+● 봇 목록에 즐겨찾기 및 상단 고정 기능 추가;
+● 좌우 대전 모드에서 3판, 22판 게임 모드 지원; 초기 LP, 초기 패, 드로우 수 변경 가능;
+● 봇 모드, 좌우 대전 모드에서 한 단계 되돌리기 지원;
+● 방장이 /ai 버튼을 직접 눌러 지정한 AI를 방에 초대 가능;
+● 리플레이 구조 개선, 코어와 스크립트 없이 재생 가능;
+● 리플레이에서 채팅 기록 저장 지원;
+● 리플레이에서 선행 카드를 정식 카드로 자동 교체하여 계속 재생;
+● 새 리플레이는 다른 원본 클라이언트(자체 구버전 ygopro 포함)에서도 재생 가능;
+● 지속 적용 중인 효과(자숙 등 맹세 포함) 표시 추가;
+● 조작 가능한 카드 모서리에 숨쉬는 점 애니메이션 추가(발동은 녹색, 그 외는 파란색);
+● 카드 상세에서 발동 가능/발동 완료 효과 문단 표시;
+● 필드 몬스터의 공수 표시를 표시 형식에 따라 확대;
+● 확인 팝업에 관련 카드 이미지와 체인 가능 카드 이미지 표시;
+● 일반 소환/세트/펜듈럼 발동 전 확인 팝업을 켜고 끌 수 있음;
+● 패의 펜듈럼 스케일 발동 버튼을 따로 표시할지 켜고 끌 수 있음;
+● 묘지/제외/엑스트라 보기는 조작해도 자동으로 닫히지 않음;
+● 듀얼 기록에서 채팅 기록과 시스템 메시지 확인 지원;
+● 묘지/제외/엑스트라의 카드 변동 상황 실시간 업데이트;
+● 덱 편집에서 길게 눌러 일괄 선택 및 드래그로 카드 추가/삭제 지원;
+● 관전 시 원터치로 현재 시점으로 이동 가능;
+● '예/아니오' 버튼을 좌우로 교체 가능;
+● 듀얼 중 모든 창 최소화 지원;
+● 듀얼 중 채팅 비활성화 시 키워드 카드 검색 동시 활성화;
+● 카드 상세에 관련 카드 보기 기능 추가;
+● 덱 편집에서 카드 일괄 선택, 드래그, 삭제 지원 및 실행 취소/다시 실행 지원;
+● 3판 사이 사이드 덱 교체를 다중 선택 후 일괄 드래그로 교체 지원;
+2. 카드 검색, 덱 편집 검색 결과에 다음 신규 기능 추가:
+● 카드 발매 시점 타임라인으로 검색 결과 필터링;
+● 검색 결과를 격자 보기 모드로 전환;
+● 여러 정렬 규칙 전환(시간, 레벨, 공격력, 수비력, 이름);
+● 검색 결과에서 카드를 길게 눌러 덱으로 드래그;
+● 카드 선택 후 드래그하거나 휴지통 아이콘을 눌러 삭제;
+3. 듀얼 시작 시 끊김과 카드 이미지 로딩 속도 최적화;
+4. '내 설정' 레이아웃을 격자 형식으로 변경;
+5. 기종 디버그 그룹 입구 복구;
+6. 이형 카드 id로 기원제식 포인트를 지정할 때 원화 카드 포인트가 잘못되는 문제 수정;
+7. 일부 상황에서 키워드 기록 목록이 잘못 홈 화면에 머무는 문제 수정;
+8. 기원제식 모드를 켠 후 '이전/다음'으로 관련 카드나 하이라이트 키워드 검색 결과로 되돌아갈 때 스위치가 자동으로 금제 일반 모드로 전환되는 문제 수정;
+    </script>
+</section>
+
+<!-- ==================== Español ==================== -->
+<section class="lang-section" data-lang="es">
+    <h3 class="warn">Aviso</h3>
+    <p>Este software se basa en el código fuente de la versión para PC del grupo de desarrollo Yuanshen, adaptado a Android con OpenGL, y cuenta con una interfaz de cliente Android desarrollada para él.</p>
+    <p>Nota: las imágenes y los materiales de audio utilizados en este software son solo para aprendizaje e intercambio personal; el software en sí no tiene fines comerciales.</p>
+    <p>Si obtuvo este software pagando por él o pagando por un canal de descarga, ha sido estafado. ¡Este software es gratuito!</p>
+    <p>Agradecimiento especial a 尸体233, 废话多, 大毛, zhuhongbo, JSY1728, 幻兽L, 今晚有宵夜吗 y demás colaboradores por su apoyo y esfuerzo.</p>
+
+    <p class="version">Versión <span class="version-name"></span></p>
+
+    <!-- El contenido se genera automáticamente a partir del texto plano de abajo -->
+    <div class="log"></div>
+
+    <h3 class="notice">Aviso</h3>
+    <ul class="notes">
+        <li>①: Lea atentamente la Política de privacidad del usuario;</li>
+        <li>②: Al instalar este software, el idioma de ygopro se establece según el idioma del sistema. Si le resulta inconveniente, puede cambiar el idioma de los datos en «My»;</li>
+        <li>③: Desinstalar este software eliminará archivos importantes, incluidos los Decks. Tenga cuidado antes de desinstalarlo;</li>
+    </ul>
+
+    <!--
+        Texto del historial de cambios: en cada versión solo hay que editar el texto plano de abajo.
+          ## Título       → título de sección (Actualización / Cambios ...)
+          1. texto        → elemento numerado (los números son provisionales y se renumeran)
+          ● / - / * texto → viñeta; se sangra bajo el elemento numerado anterior
+          (texto)         → línea de nota atenuada
+          otras líneas    → párrafos normales
+    -->
+    <script type="text/plain" class="log-source">
+## Actualización
+1. Se actualizó el núcleo de ygopro;
+2. Lista de cartas prohibidas/limitadas TCG 2026.10;
+3. Nuevos mazos de bots: Ashtra y Mago Oscuro
+
+## Cambios
+1. Se añadió el modo de juego con interfaz nativa, que se puede activar en Mi configuración;
+(Nuevas funciones añadidas por el modo de juego con interfaz nativa)
+● Se añadió soporte de pantalla vertical para pantallas de alta frecuencia de actualización (más de 60 FPS);
+● El modo bot admite partidas de 3 y 22 duelos; se pueden modificar los LP iniciales, la mano inicial y el número de robos;
+● El modo bot permite modificar los LP iniciales, la mano inicial y el número de robos;
+● Se añadieron favoritos y fijar arriba a la lista de bots;
+● Se añadió el modo de ambos lados con partidas de 3 y 22 duelos; se pueden modificar los LP iniciales, la mano inicial y el número de robos;
+● El modo bot y el modo de ambos lados admiten deshacer el paso anterior;
+● El anfitrión puede pulsar el botón /ai y llamar a un AI concreto para que se una a la sala;
+● Se mejoró el sistema de repeticiones: se pueden reproducir sin el núcleo ni los scripts;
+● Las repeticiones permiten guardar el historial de chat;
+● Las repeticiones sustituyen automáticamente las cartas preliminares por las cartas oficiales y continúan la reproducción;
+● Las nuevas repeticiones se pueden reproducir en otros clientes originales (incluida la versión antigua del propio ygopro);
+● Se añadió el aviso de efectos en aplicación continua (incluidas las restricciones propias y otros compromisos);
+● Se añadió una animación de punto respirante en la esquina de las cartas accionables (verde para activación, azul para el resto);
+● Los detalles de la carta marcan los párrafos de efectos activables y activados;
+● El ATK/DEF de los monstruos en el campo se amplía según la posición de batalla;
+● Los diálogos de confirmación muestran la imagen de la carta relacionada y las cartas encadenables;
+● Se puede activar o desactivar el aviso de confirmación antes de Invocar, Colocar y activar Péndulo;
+● Se puede activar o desactivar el botón independiente de activación de la Escala de Péndulo en la mano;
+● Ver el Cementerio, el Destierro y el Deck Extra ya no se cierra automáticamente al realizar acciones;
+● El registro del duelo permite ver el historial de chat y los mensajes del sistema;
+● Actualización en tiempo real de los cambios de cartas en el Cementerio, el Destierro y el Deck Extra;
+● La edición del Deck admite selección múltiple con pulsación larga y arrastrar para añadir o quitar cartas;
+● Al observar, se puede saltar al estado actual con un toque;
+● Los botones «Sí/No» se pueden intercambiar de izquierda a derecha;
+● Todas las ventanas dentro del duelo se pueden minimizar;
+● Desactivar el chat durante el duelo activa también la búsqueda de cartas por palabra clave;
+● Los detalles de la carta añaden la vista de cartas relacionadas;
+● La edición del Deck admite selección por lotes, arrastrar y eliminar cartas, con deshacer y rehacer;
+● El cambio de Side Deck entre partidas admite selección múltiple y arrastre por lotes;
+2. La búsqueda de cartas y los resultados de búsqueda de la edición del Deck añaden las siguientes funciones:
+● Filtrar los resultados por la línea de tiempo de lanzamiento de las cartas;
+● Cambiar los resultados de búsqueda a vista de cuadrícula;
+● Cambiar entre varios criterios de ordenación (fecha, nivel, ATK, DEF, nombre);
+● Mantener pulsada una carta de los resultados y arrastrarla al Deck;
+● Tras seleccionar cartas, arrastrarlas o pulsar el icono de papelera para eliminarlas;
+3. Se optimizó el lag al inicio del duelo y la velocidad de carga de las imágenes de cartas;
+4. El diseño de Mi configuración cambió a formato de cuadrícula;
+5. Se restauró la entrada del grupo de depuración de dispositivos;
+6. Se corrigió el problema por el que usar el id de una carta con ilustración alternativa para fijar puntos de GENESYS provocaba puntos incorrectos en la carta con ilustración original;
+7. Se corrigió el problema por el que, en algunos casos, la lista de historial de palabras clave se quedaba erróneamente en la página de inicio;
+8. Se corrigió el problema por el que, tras activar el modo GENESYS, al usar «Anterior/Siguiente» para volver a cartas relacionadas o resultados de búsqueda de palabras clave resaltadas, el interruptor volvía automáticamente al modo normal de lista de prohibidas;
+    </script>
+</section>
+
+<!-- ==================== Português ==================== -->
+<section class="lang-section" data-lang="pt">
+    <h3 class="warn">Aviso</h3>
+    <p>Este software é baseado no código-fonte da versão para PC do grupo de desenvolvimento Yuanshen, adaptado para Android com OpenGL, e conta com uma interface de cliente Android desenvolvida para ele.</p>
+    <p>Observação: as imagens e os materiais de áudio usados neste software destinam-se apenas a estudo e intercâmbio pessoal; o software em si não tem fins comerciais.</p>
+    <p>Se você obteve este software pagando por ele ou pagando por um canal de download, você foi enganado. Este software é gratuito!</p>
+    <p>Agradecimento especial a 尸体233, 废话多, 大毛, zhuhongbo, JSY1728, 幻兽L, 今晚有宵夜吗 e outros colaboradores pelo apoio e esforço.</p>
+
+    <p class="version">Versão <span class="version-name"></span></p>
+
+    <!-- O conteúdo é gerado automaticamente a partir do texto simples abaixo -->
+    <div class="log"></div>
+
+    <h3 class="notice">Aviso</h3>
+    <ul class="notes">
+        <li>①: Leia atentamente a Política de Privacidade do Usuário;</li>
+        <li>②: Ao instalar este software, o idioma do ygopro é definido conforme o idioma do sistema. Se for inconveniente, você pode alterar o idioma dos dados em «My»;</li>
+        <li>③: Desinstalar este software excluirá arquivos importantes, incluindo os decks. Tenha cuidado antes de desinstalar;</li>
+    </ul>
+
+    <!--
+        Texto do histórico de alterações: em cada versão basta editar o texto simples abaixo.
+          ## Título       → título da seção (Atualização / Alterações ...)
+          1. texto        → item numerado (os números são provisórios e são renumerados)
+          ● / - / * texto → item com marcador; recuado sob o item numerado anterior
+          (texto)         → linha de observação esmaecida
+          outras linhas   → parágrafos normais
+    -->
+    <script type="text/plain" class="log-source">
+## Atualização
+1. Núcleo do ygopro atualizado;
+2. Lista de cartas proibidas/limitadas TCG 2026.10;
+3. Novos decks de bots: Ashtra e Mago Negro
+
+## Alterações
+1. Adicionado o modo de jogo com interface nativa, que pode ser ativado em Minhas configurações;
+(Novos recursos adicionados pelo modo de jogo com interface nativa)
+● Adicionado suporte a exibição em retrato para telas de alta taxa de atualização (acima de 60 FPS);
+● O modo bot oferece partidas de 3 e 22 duelos; é possível alterar os LP iniciais, a mão inicial e o número de compras;
+● O modo bot permite alterar os LP iniciais, a mão inicial e o número de compras;
+● Adicionados favoritos e fixar no topo à lista de bots;
+● Adicionado o modo dos dois lados com partidas de 3 e 22 duelos; é possível alterar os LP iniciais, a mão inicial e o número de compras;
+● O modo bot e o modo dos dois lados permitem desfazer o passo anterior;
+● O anfitrião pode tocar no botão /ai e chamar um AI específico para entrar na sala;
+● Sistema de replay melhorado: os replays podem ser reproduzidos sem o núcleo e os scripts;
+● Os replays permitem salvar o histórico de chat;
+● Os replays substituem automaticamente as cartas preliminares pelas cartas oficiais e continuam a reprodução;
+● Os novos replays ainda podem ser reproduzidos em outros clientes originais (incluindo a versão antiga do próprio ygopro);
+● Adicionado aviso de efeitos em aplicação contínua (incluindo restrições próprias e outros compromissos);
+● Adicionada animação de ponto respirante no canto das cartas acionáveis (verde para ativação, azul para as demais);
+● Os detalhes da carta marcam os parágrafos de efeitos ativáveis e ativados;
+● O ATK/DEF dos monstros no campo é ampliado conforme a posição de batalha;
+● As janelas de confirmação mostram a imagem da carta relacionada e das cartas encadeáveis;
+● É possível ativar/desativar a confirmação antes de Invocar, Baixar e ativar Pêndulo;
+● É possível ativar/desativar o botão separado de ativação da Escala de Pêndulo na mão;
+● Ver o Cemitério, o Banido e o Deck Extra não fecha mais automaticamente ao realizar ações;
+● O registro do duelo permite ver o histórico de chat e as mensagens do sistema;
+● Atualização em tempo real das mudanças de cartas no Cemitério, no Banido e no Deck Extra;
+● A edição de Deck oferece seleção múltipla com toque longo e arrastar para adicionar ou remover cartas;
+● Ao assistir, é possível ir ao estado atual com um toque;
+● Os botões «Sim/Não» podem ser trocados de lado;
+● Todas as janelas dentro do duelo podem ser minimizadas;
+● Desativar o chat durante o duelo também ativa a busca de cartas por palavra-chave;
+● Os detalhes da carta ganharam a visualização de cartas relacionadas;
+● A edição de Deck oferece seleção em lote, arrastar e excluir cartas, com desfazer e refazer;
+● A troca de Side Deck entre partidas oferece seleção múltipla e arrastar em lote;
+2. A busca de cartas e os resultados da edição de Deck ganharam os seguintes recursos:
+● Filtrar os resultados pela linha do tempo de lançamento das cartas;
+● Alternar os resultados da busca para o modo de grade;
+● Alternar entre várias regras de ordenação (data, nível, ATK, DEF, nome);
+● Manter pressionada uma carta dos resultados e arrastá-la para o Deck;
+● Após selecionar cartas, arrastá-las ou tocar no ícone de lixeira para excluí-las;
+3. Otimizado o travamento no início do duelo e a velocidade de carregamento das imagens das cartas;
+4. O layout de Minhas configurações mudou para o formato de grade;
+5. Restaurada a entrada do grupo de depuração de dispositivos;
+6. Corrigido o problema em que usar o id de uma carta com arte alternativa para definir pontos de GENESYS causava pontos incorretos na carta com arte original;
+7. Corrigido o problema em que, em alguns casos, a lista de histórico de palavras-chave permanecia indevidamente na página inicial;
+8. Corrigido o problema em que, após ativar o modo GENESYS, usar «Anterior/Próximo» para voltar a cartas relacionadas ou resultados de busca de palavras-chave destacadas fazia o interruptor voltar automaticamente ao modo normal de lista de cartas proibidas;
+    </script>
+</section>
 
 <script type="text/javascript">
     (function () {
@@ -187,7 +608,7 @@
         }
 
         /**
-         * 把上面的纯文本日志渲染成小段落：
+         * 把纯文本日志渲染成小段落：
          *   ## 标题        → <h4>
          *   1. 内容        → 自动编号的 <li>
          *   ● / - / * 内容 → 圆点条目（紧跟在编号条目后面时缩进为其子项）
@@ -283,16 +704,101 @@
             return out.join("");
         }
 
-        document.addEventListener("DOMContentLoaded", function () {
-            if (typeof AppInterface !== "undefined" && AppInterface.getVersionName) {
-                document.getElementById("versionName").innerText = AppInterface.getVersionName();
+        /** 把每种语言的纯文本日志分别渲染到同一分组里的 .log 容器 */
+        function renderAll() {
+            var sources = document.querySelectorAll("script.log-source");
+            for (var i = 0; i < sources.length; i++) {
+                var source = sources[i];
+                var target = source.parentNode.querySelector(".log");
+                if (target) {
+                    target.innerHTML = renderLog(source.textContent || source.innerText || "");
+                }
             }
-            var source = document.getElementById("log-source");
-            var target = document.getElementById("log");
-            if (source && target) {
-                target.innerHTML = renderLog(source.textContent || source.innerText || "");
+
+            var version = "";
+            try {
+                // AppInterface 由 DialogPlus.loadUrl 注入
+                if (typeof AppInterface !== "undefined" && AppInterface.getVersionName) {
+                    version = AppInterface.getVersionName();
+                }
+            } catch (e) {
+                version = "";
             }
-        });
+            var names = document.querySelectorAll(".version-name");
+            for (var j = 0; j < names.length; j++) {
+                names[j].innerText = version;
+            }
+        }
+
+        // 与 assets 下文件对应的语言代号；日文在部分旧代码里写成 jp，这里统一按 ja 处理
+        var SUPPORTED = ["zh", "en", "ja", "ko", "es", "pt"];
+        var DEFAULT_LANG = "en";
+
+        function normalize(code) {
+            code = String(code || "").toLowerCase().replace(/_/g, "-");
+            var primary = code.split("-")[0];
+            if (primary === "jp") {
+                primary = "ja";
+            }
+            for (var i = 0; i < SUPPORTED.length; i++) {
+                if (SUPPORTED[i] === primary) {
+                    return primary;
+                }
+            }
+            return "";
+        }
+
+        function detect() {
+            var code = "";
+            try {
+                if (typeof AppInterface !== "undefined" && AppInterface.getLanguage) {
+                    code = AppInterface.getLanguage();
+                }
+            } catch (e) {
+                code = "";
+            }
+            return normalize(code) || normalize(navigator.language || navigator.userLanguage) || DEFAULT_LANG;
+        }
+
+        /** 只显示当前语言的分组，其余分组保持隐藏 */
+        function applyLanguage(lang) {
+            var sections = document.querySelectorAll(".lang-section");
+            var target = null;
+            var i;
+            for (i = 0; i < sections.length; i++) {
+                if (sections[i].getAttribute("data-lang") === lang) {
+                    target = sections[i];
+                    break;
+                }
+            }
+            if (!target) {
+                lang = DEFAULT_LANG;
+                for (i = 0; i < sections.length; i++) {
+                    if (sections[i].getAttribute("data-lang") === lang) {
+                        target = sections[i];
+                        break;
+                    }
+                }
+            }
+            for (i = 0; i < sections.length; i++) {
+                sections[i].className = sections[i].className.replace(/\s*\bactive\b/g, "");
+            }
+            if (target) {
+                target.className += " active";
+            }
+            document.documentElement.lang = lang;
+        }
+
+        function init() {
+            renderAll();
+            applyLanguage(detect());
+        }
+
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", init);
+        } else {
+            init();
+        }
     })();
 </script>
 </body>
