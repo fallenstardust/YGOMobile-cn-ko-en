@@ -19,7 +19,9 @@ class DeckItemUtils {
     public static String makeMd5(List<DeckItem> items) {
         StringBuilder stringBuilder = new StringBuilder();
         stringBuilder.append("#main");
-        for (int i = DeckItem.MainStart; i < DeckItem.MainStart + items.size(); i++) {
+        // 上界必须按列表实际长度收口：批量删卡后 setDeck 会立刻重算 md5，
+        // 用 MainStart + size 作上界会在列表末尾多取一格（满卡组无占位格时直接越界）
+        for (int i = DeckItem.MainStart; i < items.size(); i++) {
             DeckItem deckItem = items.get(i);
             if (deckItem.getType() == DeckItemType.Space) {
                 break;
@@ -33,7 +35,7 @@ class DeckItemUtils {
             }
         }
         stringBuilder.append("\n#extra");
-        for (int i = DeckItem.ExtraStart; i < DeckItem.ExtraStart + Constants.DECK_EXTRA_MAX; i++) {
+        for (int i = DeckItem.ExtraStart; i < Math.min(items.size(), DeckItem.ExtraStart + Constants.DECK_EXTRA_MAX); i++) {
             DeckItem deckItem = items.get(i);
             if (deckItem.getType() == DeckItemType.Space) {
                 break;
@@ -47,7 +49,7 @@ class DeckItemUtils {
             }
         }
         stringBuilder.append("\n!side");
-        for (int i = DeckItem.SideStart; i < DeckItem.SideStart + Constants.DECK_SIDE_MAX; i++) {
+        for (int i = DeckItem.SideStart; i < Math.min(items.size(), DeckItem.SideStart + Constants.DECK_SIDE_MAX); i++) {
             DeckItem deckItem = items.get(i);
             if (deckItem.getType() == DeckItemType.Space) {
                 break;
