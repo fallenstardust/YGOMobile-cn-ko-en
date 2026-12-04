@@ -459,7 +459,12 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
             if (down) fieldCtl.hideFieldStatusTip();
         }
         if (down) {
-            ChatInputUI.clearFocusIfTouchedOutside(this, ev.getRawX(), ev.getRawY());
+            // 屏幕点与 DragFrameLayout 的归属判定同源：由「Activity 视图布局坐标 + 窗口原点」
+            // 推导，不与 getRawX/getRawY 混基准——沉浸式切换、虚拟键显隐、窗口平移后 raw
+            // 基与布局基会错开一个固定量，会让“点在输入框上/外”的判断整体偏移
+            int[] decorLoc = new int[2];
+            getWindow().getDecorView().getLocationOnScreen(decorLoc);
+            ChatInputUI.clearFocusIfTouchedOutside(this, ev.getX() + decorLoc[0], ev.getY() + decorLoc[1]);
         }
         boolean handled = super.dispatchTouchEvent(ev);
         GameFieldController.onOutsideGestureUp(this, ev.getActionMasked());
