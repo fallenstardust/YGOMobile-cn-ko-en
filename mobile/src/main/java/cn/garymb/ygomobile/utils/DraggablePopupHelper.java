@@ -165,6 +165,42 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         // 用户规格：聊天输入框与输入法显示在所有弹窗前面——统一应用 Android 12+ 键盘分层修复
         applyImeLayeringFix(popupWindow);
     }
+
+    /**
+     * 为改用 Dialog 承载的 lobby 弹窗构建全窗口包装层（与 {@link #setupDraggablePopup}
+     * 同口径）：内容按当前方向解算尺寸居中，包装层铺满窗口并带「内容区之外触摸转发给
+     * Activity」的转发目标；不写回任何 PopupWindow，也不处理返回键（返回处理由 Dialog
+     * 外壳负责，见 {@link DialogWindowHost}）。
+     * <p>
+     * 走本入口的 lobby 弹窗按用户规格一律不可拖动（对齐 C++ 定位弹窗）。
+     *
+     * @return 包装层，调用方应设为 Dialog 的内容视图
+     */
+    public View createFullWindowWrapper(View contentView, int designW, int designH,
+                                        boolean swapForPortrait) {
+        if (contentView == null) return null;
+        ViewGroup originalParent = (ViewGroup) contentView.getParent();
+        if (originalParent != null) {
+            originalParent.removeView(contentView);
+        }
+        DragFrameLayout wrapper = new DragFrameLayout(
+                contentView.getContext(), prefs, dialogId);
+        wrapper.setPassThroughTarget(resolveActivityDecorView(contentView.getContext()));
+        // 设计与创建系数按当前方向记录：旋转后由 relayoutActivePopupsForOrientation 重排
+        wrapper.setDesignSize(designW, designH, DialogScale.factor(contentView.getContext()));
+        wrapper.setSwapForPortrait(swapForPortrait);
+        // 用户规格：本类 lobby 弹窗横竖屏均不可拖动
+        wrapper.setDragEnabled(false);
+        int[] fitted = orientedFitSize(contentView.getContext(), designW, designH, swapForPortrait);
+        FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(fitted[0], fitted[1]);
+        centerLp.gravity = Gravity.CENTER;
+        contentView.setLayoutParams(centerLp);
+        wrapper.addView(contentView);
+        wrapper.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        wrapper.setClipChildren(false);
+        return wrapper;
+    }
     /**
      * 按 dialog 单独启用/禁用拖拽（须在 {@link #setupDraggablePopup} 包装生效后调用）：
      * 用户规格——建主/局域网/单机/录像/玩家等待五个 dialog 对齐 C++ 定位弹窗不可

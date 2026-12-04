@@ -99,6 +99,13 @@
 
     <style name="AppTheme.PopupOverlay" parent="ThemeOverlay.AppCompat.Dark" />
 
+    <!-- 单人/局域网 lobby 弹窗的 Dialog 外壳：原 PopupWindow 的 PopupDecorView 在返回键
+         到达内容层之前就自行 dismiss，内容层拦不住；改由 Dialog 承载以便在窗口层覆写
+         返回处理。全屏非浮动（键盘只按 adjustResize 收缩）+ 透明背景 + 不压暗 -->
+    <style name="AppTheme.BlockingLobbyDialog" parent="AppTheme.DeckManageDialog">
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="AppTheme.PopupOverlay.Bule" parent="ThemeOverlay.AppCompat.Dark">
         <item name="android:colorBackground">@color/colorPrimary</item>
     </style>

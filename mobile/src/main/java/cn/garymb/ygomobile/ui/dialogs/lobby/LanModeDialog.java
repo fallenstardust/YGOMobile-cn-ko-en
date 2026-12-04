@@ -1,13 +1,10 @@
 package cn.garymb.ygomobile.ui.dialogs.lobby;
 
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ListView;
@@ -23,8 +20,8 @@ import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.network.LanDiscoveryManager;
 import cn.garymb.ygomobile.ui.adapters.HostListAdapter;
 import cn.garymb.ygomobile.utils.DialogScale;
+import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
-import cn.garymb.ygomobile.utils.ScreenEdgeUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -39,13 +36,13 @@ public class LanModeDialog {
     public static final StringManager mStringManager = DataManager.get().getStringManager();
 
     private final Context context;
-    private PopupWindow popupWindow;
+    /** 窗口外壳：Dialog 承载（可获焦支持输入法，同时吞掉物理返回键/手势返回不关闭本窗） */
+    private DialogWindowHost windowHost;
     /** 通过“退出/内部跳转”隐藏（而非销毁）时置位：供原样重显，保留全部视图状态 */
     private boolean hiddenForReuse = false;
     /** 内部跳转（前往建主/玩家等待）时抑制外部 dismiss 回调，避免误触发“回到主菜单” */
     private boolean suppressDismiss = false;
     private PopupWindow.OnDismissListener externalDismissListener;
-    private DraggablePopupHelper draggableHelper;
 
     private EditText etNickname;
     private EditText etHostIp;
@@ -86,8 +83,8 @@ public class LanModeDialog {
 
     public void setOnDismissListener(PopupWindow.OnDismissListener listener) {
         this.externalDismissListener = listener;
-        if (popupWindow != null) {
-            popupWindow.setOnDismissListener(internalDismissListener);
+        if (windowHost != null) {
+            windowHost.setOnDismissListener(internalDismissListener);
         }
     }
 
@@ -157,24 +154,13 @@ public class LanModeDialog {
             }
             // 竖屏：保持原有设计尺寸不变（已适配正方形）
         }
-        // 传设计尺寸给 setupDraggablePopup：由其按当前屏宽统一限宽，并在屏幕旋转后按新屏宽重新解算
-        popupWindow = new PopupWindow(customView, popupWidth, popupHeight, true);
-        popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        popupWindow.setOutsideTouchable(true);
-        popupWindow.setFocusable(true);
-        popupWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        popupWindow.setTouchInterceptor((v, event) -> false);
-        popupWindow.setAnimationStyle(R.style.PopupCenterAnimation);
-        popupWindow.setOnDismissListener(internalDismissListener);
-
-        customView.setFocusableInTouchMode(true);
-        customView.requestFocus();
-
-        draggableHelper = new DraggablePopupHelper(context, "lan_mode_dialog");
-        // 竖屏交换宽高比为高大于宽（与横屏宽大于高对称），旋转自动恢复（用户规格）
-        draggableHelper.setupDraggablePopup(popupWindow, customView, popupWidth, popupHeight, true);
-        // 用户规格：本 dialog 横竖屏均不可拖动（对齐 C++ 定位弹窗），其他 dialog 仍可拖动
-        draggableHelper.setDragEnabled(popupWindow, false);
+        // 本弹窗含昵称/IP/端口/密码输入框：窗口必须可获焦才能唤起输入法；而 PopupWindow
+        // 的 PopupDecorView 在返回键到达内容层前就自行 dismiss，含输入框的弹窗因此会随
+        // 返回键/手势返回关闭。改用 Dialog 承载后既可获焦输入，又能在窗口层把物理返回
+        // 键与手势返回一并吞掉（关闭只走界面退出键）
+        windowHost = new DialogWindowHost(context, customView, popupWidth, popupHeight,
+                true, "lan_mode_dialog");
+        windowHost.setOnDismissListener(internalDismissListener);
 
         btnCreateHost.setOnClickListener(v -> {
             if (listener != null) {
@@ -247,10 +233,7 @@ public class LanModeDialog {
         });
 
         anchorView.setVisibility(View.GONE);
-        draggableHelper.showPopup(popupWindow, anchorView);
-        // 本弹窗含昵称/IP/端口/密码输入框须保持可获焦：返回手势会落到弹窗自己的窗口并按
-        // 它的排除带判定，Activity 上的排除带盖不住，须在弹窗窗口上同样屏蔽左右边缘手势返回
-        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
+        windowHost.show();
     }
 
     /**
@@ -269,11 +252,6 @@ public class LanModeDialog {
         }
         if (btnCreateHost != null) btnCreateHost.setEnabled(!connecting);
         if (btnExitLan != null) btnExitLan.setEnabled(!connecting);
-        if (popupWindow != null) {
-            // PopupWindow 没有 Dialog 的 setCancelable，改用关掉「点外触摸关闭」避免等回执期间被误点关
-            //（返回键仍可关，但失败收尾只会恢复按钮与弹错，不会串到其它界面）
-            popupWindow.setOutsideTouchable(!connecting);
-        }
     }
 
     /**
@@ -288,15 +266,15 @@ public class LanModeDialog {
     }
 
     public boolean isShowing() {
-        return popupWindow != null && popupWindow.isShowing();
+        return windowHost != null && windowHost.isShowing();
     }
 
     /** 退出到主菜单：保留实例供复用，并触发外部 dismiss 回调（恢复主菜单） */
     public void hide() {
-        if (popupWindow == null) return;
+        if (windowHost == null) return;
         hiddenForReuse = true;
-        if (popupWindow.isShowing()) {
-            popupWindow.dismiss();
+        if (windowHost.isShowing()) {
+            windowHost.dismiss();
         }
     }
 
@@ -304,27 +282,24 @@ public class LanModeDialog {
      * 弹窗退场动画会延迟触发 onDismiss，抑制标志由回调内消费复位，
      * 否则延迟回调会误触发 restoreMainMenu（建主后进等待界面主菜单错误叠出） */
     public void hideForNavigation() {
-        if (popupWindow == null) return;
+        if (windowHost == null) return;
         hiddenForReuse = true;
-        if (popupWindow.isShowing()) {
+        if (windowHost.isShowing()) {
             suppressDismiss = true;
-            popupWindow.dismiss();
+            windowHost.dismiss();
         }
     }
 
     /** 是否为“隐藏待复用”状态：可被 reshow() 原样重显 */
     public boolean canReshow() {
-        return hiddenForReuse && popupWindow != null;
+        return hiddenForReuse && windowHost != null;
     }
 
     /** 重新显示此前隐藏的对话框，保留其原有布局与已填信息 */
     public void reshow(View anchorView) {
-        if (popupWindow == null || draggableHelper == null) return;
-        if (popupWindow.isShowing()) return;
+        if (windowHost == null || windowHost.isShowing()) return;
         hiddenForReuse = false;
-        draggableHelper.showPopup(popupWindow, anchorView);
-        // 重新显示后的窗口可能已重建：再次补齐弹窗窗口的边缘手势排除带（幂等）
-        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
+        windowHost.show();
     }
 
     /** 彻底销毁：停止搜索并关闭弹窗（触发外部 dismiss 回调，除非已置空） */
@@ -333,8 +308,8 @@ public class LanModeDialog {
         if (discoveryManager != null) {
             discoveryManager.stopDiscovery();
         }
-        if (popupWindow != null && popupWindow.isShowing()) {
-            popupWindow.dismiss();
+        if (windowHost != null && windowHost.isShowing()) {
+            windowHost.dismiss();
         }
     }
 

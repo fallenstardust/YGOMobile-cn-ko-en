@@ -6,16 +6,13 @@ import cn.garymb.ygomobile.ui.dialogs.lobby.PlayerWaitingDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -43,9 +40,9 @@ import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerAdapter;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerItem;
 import cn.garymb.ygomobile.utils.BotUtil;
+import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.PuzzleUtil;
-import cn.garymb.ygomobile.utils.ScreenEdgeUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
@@ -54,8 +51,8 @@ import ocgcore.StringManager;
 public class SingleModeDialog {
 
     private Context context;
-    private PopupWindow popupWindow;
-    private DraggablePopupHelper draggableHelper;
+    /** 窗口外壳：Dialog 承载（可获焦支持输入法，同时吞掉物理返回键/手势返回不关闭本窗） */
+    private DialogWindowHost windowHost;
     // dismiss 闩锁：内部跳转（hideForNavigation）关闭时不上报外部 dismiss 回调，
     // 避免误触发 restoreMainMenu（同 PlayerWaitingDialog/LanModeDialog 模式）
     private boolean suppressDismiss = false;
@@ -542,28 +539,13 @@ public class SingleModeDialog {
             }
             // 竖屏：保持原有设计尺寸不变（已适配正方形）
         }
-        // 传设计尺寸给 setupDraggablePopup：由其按当前屏宽统一限宽，并在屏幕旋转后按新屏宽重新解算
-        popupWindow = new PopupWindow(customView, popupWidth, popupHeight, true);
-        popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        popupWindow.setOutsideTouchable(false);
-        // 纯单人页含初始LP/起手/抽卡三个可编辑 EditText：PopupWindow 必须 focusable=true
-        // 才能拿到输入焦点并唤起输入法（对齐同带输入框的 AnnounceCardDialog/EditTextDialog；
-        // focusable=false 时窗口不接收按键，点 EditText 无法弹出输入法、无法修改文本）
-        popupWindow.setFocusable(true);
-        popupWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        popupWindow.setTouchInterceptor((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_OUTSIDE) {
-                return true;
-            }
-            return false;
-        });
-        popupWindow.setAnimationStyle(R.style.PopupCenterAnimation);
-
-        draggableHelper = new DraggablePopupHelper(context, "single_mode_dialog");
-        // 竖屏交换宽高比为高大于宽（与横屏宽大于高对称），旋转自动恢复（用户规格）
-        draggableHelper.setupDraggablePopup(popupWindow, customView, popupWidth, popupHeight, true);
-        // 用户规格：本 dialog 横竖屏均不可拖动（对齐 C++ 定位弹窗），其他 dialog 仍可拖动
-        draggableHelper.setDragEnabled(popupWindow, false);
+        // 本弹窗含初始LP/起手/抽卡三个可编辑 EditText：窗口必须可获焦才能唤起输入法；
+        // 而 PopupWindow 的 PopupDecorView 在返回键到达内容层前就自行 dismiss，内容层
+        // 拦不住，含输入框的弹窗因此会随返回键/手势返回关闭。改用 Dialog 承载后既可
+        // 获焦输入，又能在窗口层把物理返回键与手势返回一并吞掉（关闭只走界面退出键）
+        windowHost = new DialogWindowHost(context, customView, popupWidth, popupHeight,
+                true, "single_mode_dialog");
+        windowHost.setOnDismissListener(internalDismissListener);
 
         btnStartBotDuel.setOnClickListener(v -> {
             if (currentMode[0] == 0) {
@@ -657,18 +639,15 @@ public class SingleModeDialog {
 
         btnExitBot.setOnClickListener(v -> {
             dismissBotDeckSelector();
-            popupWindow.dismiss();
+            windowHost.dismiss();
         });
         soloBtnCancel.setOnClickListener(v -> {
             dismissBotDeckSelector();
-            popupWindow.dismiss();
+            windowHost.dismiss();
         });
 
         anchorView.setVisibility(View.GONE);
-        draggableHelper.showPopup(popupWindow, anchorView);
-        // 本弹窗含开局参数输入框须保持可获焦：返回手势会落到弹窗自己的窗口并按它的排除带
-        // 判定，Activity 上的排除带盖不住，须在弹窗窗口上同样屏蔽左右边缘手势返回
-        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
+        windowHost.show();
     }
 
     /**
@@ -969,50 +948,48 @@ public class SingleModeDialog {
 
     public void dismiss() {
         dismissBotDeckSelector();
-        if (popupWindow != null && popupWindow.isShowing()) {
-            popupWindow.dismiss();
+        if (windowHost != null && windowHost.isShowing()) {
+            windowHost.dismiss();
         }
     }
 
     public boolean isShowing() {
-        return popupWindow != null && popupWindow.isShowing();
+        return windowHost != null && windowHost.isShowing();
     }
 
     /**
      * 是否可原样重显：弹窗已创建且当前未显示即视为“隐藏待复用”——本窗唯一持有者是
      * Activity 字段，彻底销毁只在 onDestroy（那里紧接置空引用），无需额外隐藏标志；
-     * 关闭（退出按钮/返回键）仅 dismiss 弹窗，视图与选择状态全部保留在 contentView 上
+     * 关闭（退出按钮）仅 dismiss 弹窗，视图与选择状态全部保留在 contentView 上
      */
     public boolean canReshow() {
-        return popupWindow != null && !popupWindow.isShowing();
+        return windowHost != null && !windowHost.isShowing();
     }
 
     /** 重新显示此前隐藏的对话框：不重新 inflate/不重读 bot、残局列表，回到关闭前选择状态 */
     public void reshow(View anchorView) {
-        if (popupWindow == null || draggableHelper == null || popupWindow.isShowing()) return;
+        if (windowHost == null || windowHost.isShowing()) return;
         // 收藏记录可能在关闭期间由其他入口（如 /ai 呼叫弹窗）变更：停在人机页时重排一次，
         // 保证每次显示收藏项都置顶；残局页不动，避免误把 P2 卡组单元重新显示出来
         if (tagBotListView != null && tagBotListView.getAdapter() == tagBotAdapter) {
             refreshBotListDisplay(selectedBotIndex);
         }
-        draggableHelper.showPopup(popupWindow, anchorView);
-        // 重新显示后的窗口可能已重建：再次补齐弹窗窗口的边缘手势排除带（幂等）
-        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
+        windowHost.show();
     }
 
     /** 内部跳转（人机对战建主进入玩家等待界面）：抑制外部 dismiss 回调后关闭，
      * 避免误触发 restoreMainMenu 在等待界面上层弹出主菜单 */
     public void hideForNavigation() {
         dismissBotDeckSelector();
-        if (popupWindow == null || !popupWindow.isShowing()) return;
+        if (windowHost == null || !windowHost.isShowing()) return;
         suppressDismiss = true;
-        popupWindow.dismiss();
+        windowHost.dismiss();
     }
 
     public void setOnDismissListener(PopupWindow.OnDismissListener listener) {
         this.externalDismissListener = listener;
-        if (popupWindow != null) {
-            popupWindow.setOnDismissListener(internalDismissListener);
+        if (windowHost != null) {
+            windowHost.setOnDismissListener(internalDismissListener);
         }
     }
 
