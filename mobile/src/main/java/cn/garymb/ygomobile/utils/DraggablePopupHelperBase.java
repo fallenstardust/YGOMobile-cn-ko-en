@@ -545,47 +545,6 @@ public abstract class DraggablePopupHelperBase {
     protected static final int ANCHOR_CENTER = 0;
     protected static final int ANCHOR_DOCK_LEFT = 1;
     protected static final int ANCHOR_TOP_RIGHT = 2;
-
-    /**
-     * 底部功能行（六按钮 + 聊天输入框）在区域内的纵向占用高度：包装弹窗按区域居中时用它
-     * 把内容让到该行上方，保证聊天输入框与六按钮始终露在弹窗之外（用户规格：该行优先于
-     * 一切 dialog，不能被弹窗盖住而无法调取）。行不可见（停用聊天/录像/残局用 INVISIBLE
-     * 占位）或不在区域内时返回 0，避让自动退化为原居中。
-     */
-    public static int bottomActionRowHeight(View region) {
-        if (region == null || region.getHeight() <= 0) return 0;
-        View chat = region.findViewById(R.id.et_chat_input);
-        View row = chat != null && chat.getParent() instanceof View ? (View) chat.getParent() : null;
-        if (row == null || !row.isShown() || row.getWidth() <= 0 || row.getHeight() <= 0) return 0;
-        int[] rowLoc = new int[2];
-        int[] regionLoc = new int[2];
-        row.getLocationOnScreen(rowLoc);
-        region.getLocationOnScreen(regionLoc);
-        int bottomGap = (regionLoc[1] + region.getHeight()) - rowLoc[1];
-        if (bottomGap <= 0) return 0;
-        return Math.min(bottomGap, row.getHeight());
-    }
-
-    /**
-     * 区域居中时内容的 topMargin：内容中心对齐「区域顶 ~ 底部功能行上沿」可用区的中心；
-     * 内容高于可用区时宁可顶部出界也把底边钳在底行上沿（底行恒在弹窗之前，用户规格）。
-     * 表达式与旧公式同基准：CENTER gravity 下内容顶 = winTop + (winH − contentH)/2 + topMargin。
-     * 未布局（拿不到内容高）时按可用区中心求偏移，退化与旧行为一致。
-     */
-    protected static int centeredTopMargin(View region, View content, FrameLayout.LayoutParams lp,
-                                           int[] regionLoc, int[] winLoc, int winW, int winH) {
-        int rowH = bottomActionRowHeight(region);
-        int availH = Math.max(0, region.getHeight() - rowH);
-        int contentH = lp.height > 0 ? lp.height : content.getHeight();
-        if (contentH <= 0) {
-            // 内容尚未布局：让内容中心落在可用区中心（内容中心 = 窗口中心 + topMargin）
-            return (regionLoc[1] + availH / 2) - (winLoc[1] + winH / 2);
-        }
-        int desiredTop = regionLoc[1] + Math.max(0, (availH - contentH) / 2);
-        int maxTop = regionLoc[1] + availH - contentH;   // 底边恰不越底行上沿
-        int top = Math.min(desiredTop, maxTop);
-        return top - (winLoc[1] + (winH - contentH) / 2);
-    }
     /**
      * 按模式解算并应用区域锚定 margin（三种锚定的统一几何实现）：区域与窗口坐标一律
      * 实时测量，贴区域中心/左缘/右上角的公式与原各专用实现一致。返回 true 表示已应用
@@ -631,12 +590,10 @@ public abstract class DraggablePopupHelperBase {
             case ANCHOR_DOCK_LEFT: {
                 // 内容宽：优先用已解算的布局宽（旋转重排前已置为 fitted 宽），未布局时退回实测宽
                 int contentW = lp.width > 0 ? lp.width : content.getWidth();
-                // 垂直居中避让底行需用内容实际高：尚未布局时交重试监听，布局完成后按实际高度校正
-                if (lp.height <= 0 && content.getHeight() <= 0) return false;
                 // CENTER 下左缘 = winLeft + (winW - contentW)/2，叠加 leftMargin 后贴区域左缘
                 lp.leftMargin = regionLoc[0] - (winLoc[0] + (winW - contentW) / 2);
                 lp.rightMargin = 0;
-                lp.topMargin = centeredTopMargin(region, content, lp, regionLoc, winLoc, winW, winH);
+                lp.topMargin = (regionLoc[1] + region.getHeight() / 2) - (winLoc[1] + winH / 2);
                 lp.bottomMargin = 0;
                 break;
             }
@@ -651,12 +608,10 @@ public abstract class DraggablePopupHelperBase {
                 break;
             }
             default: {
-                // 垂直居中避让底行需用内容实际高：尚未布局时交重试监听，布局完成后按实际高度校正
-                if (lp.height <= 0 && content.getHeight() <= 0) return false;
                 // CENTER gravity 下 leftMargin/topMargin 将内容整体平移该偏移量
                 lp.leftMargin = (regionLoc[0] + region.getWidth() / 2) - (winLoc[0] + winW / 2);
                 lp.rightMargin = 0;
-                lp.topMargin = centeredTopMargin(region, content, lp, regionLoc, winLoc, winW, winH);
+                lp.topMargin = (regionLoc[1] + region.getHeight() / 2) - (winLoc[1] + winH / 2);
                 lp.bottomMargin = 0;
                 break;
             }
