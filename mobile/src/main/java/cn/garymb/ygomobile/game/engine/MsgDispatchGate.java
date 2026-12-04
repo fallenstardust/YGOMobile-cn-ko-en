@@ -6,6 +6,7 @@ import android.util.Log;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -28,6 +29,21 @@ public class MsgDispatchGate {
     /** STOC_GAME_MSG 入队（duelclient.cpp ClientAnalyze 调用点），入队后由闸门串行派发 */
     void enqueueGameMsg(int msgType, ByteBuffer data) {
         data.order(ByteOrder.LITTLE_ENDIAN);
+        // 对齐 gframe：C++ 在询问弹窗显示后阻塞整条消息线程（actionSignal.Wait），同一询问不可能被
+        // 二次派发；本端消息异步到达，询问未应答期间服务端仍会原样重发同一询问（撤回重挂的保活
+        // 心跳、应答被状态门吞掉的自愈重挂、客户端求援 CTOS_ASK_RESEND），照常入队就会为同一询问
+        // 叠出多张选择弹窗（用户反馈：合计选择子集校验计算量过大引起 ANR，恢复时连续跳出多张
+        // 「请选择(0/N)」）。判据取「本条到达之前该询问仍未应答」：此时界面手上的那张就是它，
+        // 副本一律丢弃、玩家只答一次；答完之后服务端合法重问（MSG_RETRY 重挂与迟到的自愈重挂）
+        // 不满足判据，照旧重建界面
+        if (isPendingQuestionDuplicate(msgType, data)) {
+            Log.i(TAG, "duplicate pending question dropped: type=" + msgType);
+            if (AskWatchdog.isAskOrWaitingMessage(msgType)) {
+                // 副本同样证明链路存活：刷新看门狗时戳但不重复派发
+                engine.askWatchdog.notifyAskReceived(msgType);
+            }
+            return;
+        }
         // 询问自愈：收到挂给本席位的询问或「等对方」提示即证明服务端仍在正常推进对局
         if (AskWatchdog.isAskOrWaitingMessage(msgType)) {
             engine.askWatchdog.notifyAskReceived(msgType);
@@ -60,6 +76,26 @@ public class MsgDispatchGate {
         }
         engine.pendingMsgs.offer(() -> dispatchGameMsg(msgType, data));
         drainPendingMsgs();
+    }
+
+    /**
+     * 未应答询问的重复副本判定（内容与手上待答询问逐字节相同）：录像不参与（回放本就不弹询问）；
+     * 单机也不参与（应答不刷新 notifyResponseSent，待答时戳恒真，且残局消息流本就无询问重发）；
+     * 只看「本条到达前是否仍待答」，不比对已答完的旧询问——那类重挂是自愈/重问，必须重建界面
+     */
+    private boolean isPendingQuestionDuplicate(int msgType, ByteBuffer data) {
+        if (engine.replayMode || engine.isSingleMode || !AskWatchdog.isAnswerableQuestion(msgType)) {
+            return false;
+        }
+        if (msgType != engine.undoCoord.lastQuestionType
+                || engine.undoCoord.lastQuestionBody == null
+                || !engine.askWatchdog.isQuestionPending()) {
+            return false;
+        }
+        ByteBuffer dup = data.duplicate();
+        byte[] body = new byte[dup.remaining()];
+        dup.get(body);
+        return Arrays.equals(body, engine.undoCoord.lastQuestionBody);
     }
 
     /** MSG_RETRY 后重放上一条消息（duelclient.cpp L1351-1404）：重建被无效应答打断的选择 UI；连续重放上限 3 次 */
