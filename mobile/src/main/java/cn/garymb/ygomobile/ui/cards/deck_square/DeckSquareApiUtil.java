@@ -4,6 +4,8 @@ import android.os.Looper;
 
 import com.google.gson.Gson;
 
+import org.greenrobot.eventbus.EventBus;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -19,6 +21,7 @@ import java.util.stream.Collectors;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.bean.events.DeckFile;
+import cn.garymb.ygomobile.bean.events.DeckUploadedEvent;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.cards.DeckManagerFragment;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.BasicResponse;
@@ -248,7 +251,29 @@ public class DeckSquareApiUtil {
             LogUtil.i(TAG, "requestIdAndPushNewDecks deckIdList" + deckIdList);
         }
 
-        return pushDecks(deckDataList, loginToken, deckIdList);
+        PushMultiResponse result = pushDecks(deckDataList, loginToken, deckIdList);
+        if (result != null) {
+            // 新卡组已在云端落库：作废在线备份缓存并通知「我的在线卡组」页重新拉取，
+            // 让刚上传的卡组立即出现在卡组管理对话框的在线备份列表里
+            refreshOnlineDeckList();
+        }
+        return result;
+    }
+
+    /**
+     * 新卡组上传成功后的收尾：在主线程清空在线备份共享缓存，并通知在线备份页重新拉取列表。
+     * 清空而不是逐条插入：列表以服务器返回为准，避免本地拼装的条目与服务端字段（公开状态等）不一致。
+     */
+    private static void refreshOnlineDeckList() {
+        Runnable task = () -> {
+            DeckManagerFragment.getOriginalData().clear();
+            EventBus.getDefault().post(new DeckUploadedEvent());
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            VUiKit.post(task);
+        }
     }
 
     /**

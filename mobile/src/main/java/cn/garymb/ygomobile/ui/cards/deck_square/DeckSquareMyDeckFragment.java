@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.lite.databinding.FragmentDeckSquareMyDeckBinding;
 import cn.garymb.ygomobile.bean.events.DeckDeleteEvent;
+import cn.garymb.ygomobile.bean.events.DeckUploadedEvent;
 import cn.garymb.ygomobile.ui.activities.WebActivity;
 import cn.garymb.ygomobile.ui.cards.DeckManagerFragment;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.LoginResponse;
@@ -148,6 +149,14 @@ public class DeckSquareMyDeckFragment extends Fragment {
     public void onDeckDeleted(DeckDeleteEvent event) {
         if (deckListAdapter != null) {
             deckListAdapter.rebuildGroupedList(DeckManagerFragment.getOriginalData());
+        }
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onDeckUploaded(DeckUploadedEvent event) {
+        // 新卡组已上传到云端：强制重新拉取在线备份列表，让新增卡组立即显示
+        if (binding != null && deckListAdapter != null) {
+            deckListAdapter.loadData(true);
         }
     }
 
