@@ -72,10 +72,15 @@ abstract class FieldChatBoardBase {
         /** 发送方原始 chat_player_type（0-3）：视角切换时据此按当前视角重新分侧（幂等），
          *  不依赖“翻转一次=交换两侧”的对称假设 */
         final int playerType;
+        /** 发送时固定的发送者真名：重算前缀一律用它，不按 chatType 重查——视角切换后
+         *  chatType 的槽位语义已翻转，重查会把前缀换成对方名字 */
+        final String senderName;
         final String message;
-        TimedLine(int chatType, int playerType, String message, String text, long addedAt) {
+        TimedLine(int chatType, int playerType, String senderName, String message,
+                  String text, long addedAt) {
             this.chatType = chatType;
             this.playerType = playerType;
+            this.senderName = senderName;
             this.message = message;
             this.text = text;
             this.addedAt = addedAt;
@@ -265,8 +270,14 @@ abstract class FieldChatBoardBase {
         int sideBit = isTag ? 0x2 : 0x1;
         int selfType = ctl.engine.getSelfType();
         int leftTeamBit;
-        if (ctl.engine.replayMode || ctl.engine.isInDuel()) {
+        if (ctl.engine.replayMode || ctl.engine.isInDuel()
+                || (selfType >= 4 && ctl.engine.isStarted())) {
             // 对局中（含回放）：以 duelIsFirst 为准，同 chatLocalType 中的 inDuel 分支。
+            // 观战（selfType>=4）已开局但 inDuel 尚未置真的积压窗口（STOC_DUEL_START 已到、
+            // MSG_START 仍被动画闸门压住，或中途接入）也走本分支：此时分边必须跟随视角
+            // （duelIsFirst），否则切视角后历史与新消息都不换边，而场/昵称/LP 已换——
+            // 即用户反馈的“聊天没跟随切换视角”。开局前 duelIsFirst 恒真、leftTeamBit=0，
+            // 与原 lobby 分支（观战左侧固定 host 队）完全一致，不改变既有行为
             leftTeamBit = ctl.engine.isDuelFirst() ? 0 : sideBit;
         } else {
             // 未进入对局：默认 lobby seat-index。观察者左侧固定 host 队（bit 0），
