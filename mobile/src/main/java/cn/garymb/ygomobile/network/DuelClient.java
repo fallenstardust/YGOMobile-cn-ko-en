@@ -155,9 +155,21 @@ public class DuelClient implements YGOProtocol {
             disconnect();
             userClosed = false;
         }
+        // 主机地址缺失时不能交给 InetSocketAddress：构造即抛 IllegalArgumentException
+        // （hostname can't be null），连接工作线程会当场崩溃。外部 intent/WebView 未带 host、
+        // 服务器列表项地址为空都会走到这里，按“地址解析失败”收口（上层据此弹 sys 1412）
+        if (host == null || host.trim().isEmpty()) {
+            lastResolveFailed = true;
+            Log.e(TAG, "Connect aborted: empty host");
+            mainHandler.post(() -> {
+                if (listener != null) listener.onError("无法解析主机地址: 主机地址为空");
+            });
+            return false;
+        }
+        final String targetHost = host.trim();
         try {
             socket = new Socket();
-            socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT);
+            socket.connect(new InetSocketAddress(targetHost, port), CONNECT_TIMEOUT);
             socket.setTcpNoDelay(true);
             socket.setKeepAlive(true);
             input = socket.getInputStream();
@@ -174,6 +186,14 @@ public class DuelClient implements YGOProtocol {
                 if (listener != null) listener.onConnected();
             });
             return true;
+        } catch (IllegalArgumentException e) {
+            // 端口越界（手填 70000 等）同样会让 InetSocketAddress 抛参：按解析失败收口，不让线程崩掉
+            lastResolveFailed = true;
+            Log.e(TAG, "Connect aborted: invalid host/port " + targetHost + ":" + port, e);
+            mainHandler.post(() -> {
+                if (listener != null) listener.onError("无法解析主机地址: " + e.getMessage());
+            });
+            return false;
         } catch (UnknownHostException e) {
             // 主机名解析不出地址：与 C++ ResolveHostName 失败同一处理（上层报 sys 1412）
             lastResolveFailed = true;
