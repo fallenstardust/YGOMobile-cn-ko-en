@@ -24,6 +24,7 @@ import cn.garymb.ygomobile.network.LanDiscoveryManager;
 import cn.garymb.ygomobile.ui.adapters.HostListAdapter;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
+import cn.garymb.ygomobile.utils.ScreenEdgeUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -247,6 +248,9 @@ public class LanModeDialog {
 
         anchorView.setVisibility(View.GONE);
         draggableHelper.showPopup(popupWindow, anchorView);
+        // 本弹窗含昵称/IP/端口/密码输入框须保持可获焦：返回手势会落到弹窗自己的窗口并按
+        // 它的排除带判定，Activity 上的排除带盖不住，须在弹窗窗口上同样屏蔽左右边缘手势返回
+        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
     }
 
     /**
@@ -319,6 +323,8 @@ public class LanModeDialog {
         if (popupWindow.isShowing()) return;
         hiddenForReuse = false;
         draggableHelper.showPopup(popupWindow, anchorView);
+        // 重新显示后的窗口可能已重建：再次补齐弹窗窗口的边缘手势排除带（幂等）
+        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
     }
 
     /** 彻底销毁：停止搜索并关闭弹窗（触发外部 dismiss 回调，除非已置空） */

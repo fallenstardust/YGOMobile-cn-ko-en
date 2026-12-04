@@ -45,6 +45,7 @@ import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerItem;
 import cn.garymb.ygomobile.utils.BotUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.PuzzleUtil;
+import cn.garymb.ygomobile.utils.ScreenEdgeUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
@@ -665,6 +666,9 @@ public class SingleModeDialog {
 
         anchorView.setVisibility(View.GONE);
         draggableHelper.showPopup(popupWindow, anchorView);
+        // 本弹窗含开局参数输入框须保持可获焦：返回手势会落到弹窗自己的窗口并按它的排除带
+        // 判定，Activity 上的排除带盖不住，须在弹窗窗口上同样屏蔽左右边缘手势返回
+        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
     }
 
     /**
@@ -992,6 +996,8 @@ public class SingleModeDialog {
             refreshBotListDisplay(selectedBotIndex);
         }
         draggableHelper.showPopup(popupWindow, anchorView);
+        // 重新显示后的窗口可能已重建：再次补齐弹窗窗口的边缘手势排除带（幂等）
+        ScreenEdgeUtil.blockEdgeBackGesture(popupWindow);
     }
 
     /** 内部跳转（人机对战建主进入玩家等待界面）：抑制外部 dismiss 回调后关闭，

@@ -9,11 +9,14 @@ import android.view.DisplayCutout;
 import android.view.RoundedCorner;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.PopupWindow;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** 屏幕边缘适配：竖屏贴底按钮行按屏幕底部实际显示范围左右内缩，整窗屏蔽左右边缘手势返回 */
 public class ScreenEdgeUtil {
@@ -31,6 +34,8 @@ public class ScreenEdgeUtil {
 
     /** 边缘手势排除区的布局监听：旋转/窗口尺寸变化后按新的 DecorView 尺寸重算排除带 */
     private static View.OnLayoutChangeListener sGestureLayoutListener;
+    /** 弹窗窗口各自的排除带监听（弱引用键：窗口销毁后条目可被回收） */
+    private static final Map<View, View.OnLayoutChangeListener> sWindowGestureListeners = new WeakHashMap<>();
 
     /**
      * 竖屏贴屏幕底缘的横向按钮行按底部实际显示范围设置左右内边距（幂等，可重复调用）：
@@ -164,6 +169,44 @@ public class ScreenEdgeUtil {
             sGestureLayoutListener = null;
         }
         decor.setSystemGestureExclusionRects(Collections.<Rect>emptyList());
+    }
+
+    /**
+     * 屏蔽弹窗自己窗口左右边缘的系统手势返回（Android 10+）。
+     * <p>
+     * PopupWindow 是独立窗口：含输入框的弹窗必须保持可获焦，返回手势会落到该窗口并按
+     * 「它自己的」排除带判定，Activity DecorView 上设好的排除带盖不住它（局域网/单人
+     * 弹窗因此仍会被边缘返回手势关闭）。这里在弹窗自己的窗口根视图上按同一口径再设
+     * 一遍左右排除带，窗口尺寸变化（旋转重排）后由布局监听重设。
+     * <p>
+     * 须在弹窗已显示后调用（根视图挂到窗口上才能生效）；重复显示幂等。
+     */
+    public static void blockEdgeBackGesture(PopupWindow popupWindow) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || popupWindow == null
+                || !popupWindow.isShowing()) {
+            return;
+        }
+        View content = popupWindow.getContentView();
+        if (content == null) return;
+        final View windowRoot = content.getRootView();
+        // 同一窗口反复显示（隐藏复用后 reshow）先摘旧监听再挂，避免监听叠加
+        View.OnLayoutChangeListener old = sWindowGestureListeners.remove(windowRoot);
+        if (old != null) windowRoot.removeOnLayoutChangeListener(old);
+        View.OnLayoutChangeListener listener = new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                applyEdgeExclusion(v);
+            }
+        };
+        sWindowGestureListeners.put(windowRoot, listener);
+        windowRoot.addOnLayoutChangeListener(listener);
+        windowRoot.post(new Runnable() {
+            @Override
+            public void run() {
+                applyEdgeExclusion(windowRoot);
+            }
+        });
     }
 
     /** 按 DecorView 当前尺寸重设左右两条贯通整屏高度的排除带（宽度不超过系统上限，且不超屏宽 1/4） */
