@@ -7,6 +7,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
@@ -465,9 +466,14 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
 
     private Bitmap snapshot(View view) {
         if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0) return null;
-        Bitmap bmp = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
-        view.draw(new Canvas(bmp));
-        return bmp;
+        try {
+            Bitmap bmp = Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
+            view.draw(new Canvas(bmp));
+            return bmp;
+        } catch (Throwable t) {
+            // 内存紧张时位图分配可能直接抛 OOM：该卡不出浮层即可，不能让整组拖动/删卡把进程拖崩
+            return null;
+        }
     }
 
     /** 整组平移：锚点浮层回到“手指减去抓取偏移”的屏幕位置，其余按各自记录的相对偏移跟随 */
@@ -483,22 +489,44 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
         }
     }
 
-    /** 结束或取消拖动：移除全部浮层、复位删除区悬停态并回收位图。以 dragging 作门，方法幂等可重复调用 */
+    /**
+     * 结束或取消拖动：移除全部浮层、复位删除区悬停态并回收位图。以 dragging 作门，方法幂等可重复调用。
+     * <p>
+     * 位图回收是本流程唯一会主动释放仍在屏幕上的资源的步骤：必须先从浮层的
+     * <b>真实父级</b>（窗口重建/旋转后未必还是创建时的 decorView）摘除并断开
+     * ImageView 的 Drawable 引用，再回收位图；否则系统可能拿已回收的位图再画一帧，
+     * 直接以“trying to use a recycled bitmap”闪退（批量拖到删除区松手删卡时最容易撞上）。
+     */
     private void cancelDrag() {
         if (!dragging && layers.isEmpty()) return;
-        for (ImageView layer : layers) {
-            if (decorView != null) decorView.removeView(layer);
+        try {
+            for (ImageView layer : layers) {
+                ViewParent parent = layer.getParent();
+                if (parent instanceof ViewGroup) {
+                    ((ViewGroup) parent).removeView(layer);
+                }
+                // 先断位图引用：下面的 recycle 之后即便旧窗口还有一帧，也不再通过浮层碰这张位图
+                layer.setImageDrawable(null);
+            }
+            layers.clear();
+            offsets.clear();
+            for (Bitmap bmp : bitmaps) {
+                try {
+                    bmp.recycle();
+                } catch (Throwable ignore) {
+                    // 位图已被系统回收或仍被其它绘制引用：交给 GC，不因收尾再崩一次
+                }
+            }
+            bitmaps.clear();
+        } finally {
+            // 无论上一步是否抛异常，拖拽态必须复位，否则后续手势会卡在“拖拽中”永远收不了尾
+            decorView = null;
+            dragging = false;
+            anchorPos = RecyclerView.NO_POSITION;
+            anchorW = 0f;
+            anchorH = 0f;
+            cancelDeleteZoneHover();
         }
-        layers.clear();
-        offsets.clear();
-        for (Bitmap bmp : bitmaps) bmp.recycle();
-        bitmaps.clear();
-        decorView = null;
-        dragging = false;
-        anchorPos = RecyclerView.NO_POSITION;
-        anchorW = 0f;
-        anchorH = 0f;
-        cancelDeleteZoneHover();
     }
     //endregion
 }
