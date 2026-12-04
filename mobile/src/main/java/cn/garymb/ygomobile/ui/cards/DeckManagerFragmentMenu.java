@@ -610,32 +610,30 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
     }
 
     /**
-     * 对话框里预填的卡组名：目标目录（savePath 为空即 deck 根目录，也就是未分类卡组）已经占了
-     * 同名文件时，沿用 {@code GameUriManager#getDeckFile} 同款的避让规则给出“名称(2).ydk”这类
-     * 未占用的名字；重命名当场预填的就是自己那份文件，不算冲突，原样返回。
+     * 对话框里预填的卡组名（不含 .ydk 扩展名，确定时自动补上）：目标目录（savePath 为空即 deck
+     * 根目录，也就是未分类卡组）已经占了同名文件时，沿用 {@code GameUriManager#getDeckFile} 同款的
+     * 避让规则给出“名称(2)”这类未占用的名字；重命名当场预填的就是自己那份文件，不算冲突，原样返回。
      * <p>
      * 不这样做的后果：卡组广场下载的卡组与本地已有卡组重名时（很常见，同一份卡组下两次），
      * 点确定只会得到一句“文件已存在”，仍然没有存进未分类。
      */
-    protected String suggestDeckName(File oldYdk, String savePath, String fileName) {
+    protected String suggestDeckName(File oldYdk, String savePath, String deckName) {
         File dir = new File(TextUtils.isEmpty(savePath) ? mSettings.getDeckDir() : savePath);
-        if (isNameFree(dir, oldYdk, fileName)) {
-            return fileName;
+        if (isNameFree(dir, oldYdk, deckName)) {
+            return deckName;
         }
-        String base = fileName.endsWith(YDK_FILE_EX)
-                ? fileName.substring(0, fileName.length() - YDK_FILE_EX.length()) : fileName;
         for (int i = 2; i < 10; i++) {
-            String candidate = base + "(" + i + ")" + YDK_FILE_EX;
+            String candidate = deckName + "(" + i + ")";
             if (isNameFree(dir, oldYdk, candidate)) {
                 return candidate;
             }
         }
-        return fileName;
+        return deckName;
     }
 
-    /** 目标目录里这个名字是否可用：不存在，或存在的就是待重命名的那份卡组本身 */
-    private boolean isNameFree(File dir, File oldYdk, String fileName) {
-        File target = new File(dir, fileName);
+    /** 目标目录里这个名字（自动补 .ydk）是否可用：不存在，或存在的就是待重命名的那份卡组本身 */
+    private boolean isNameFree(File dir, File oldYdk, String deckName) {
+        File target = new File(dir, deckName + YDK_FILE_EX);
         return !target.exists()
                 || (oldYdk != null && TextUtils.equals(target.getAbsolutePath(), oldYdk.getAbsolutePath()));
     }
@@ -648,8 +646,13 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
         editText.setInputType(InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         editText.setSingleLine();
         if (oldYdk != null) {
-            // 预填名先避开目标目录的同名卡组（重命名时仍为自己当前的名字）
-            editText.setText(suggestDeckName(oldYdk, savePath, oldYdk.getName()));
+            // 预填的是卡组名而非完整文件名：去掉 .ydk 扩展名（确定时会自动补回），
+            // 并先避开目标目录的同名卡组（重命名时仍为自己当前的名字）
+            String oldName = oldYdk.getName();
+            if (oldName.endsWith(YDK_FILE_EX)) {
+                oldName = oldName.substring(0, oldName.length() - YDK_FILE_EX.length());
+            }
+            editText.setText(suggestDeckName(oldYdk, savePath, oldName));
         }
         builder.setContentView(editText);
         builder.setOnCloseLinster(DialogInterface::dismiss);
