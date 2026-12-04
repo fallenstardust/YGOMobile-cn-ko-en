@@ -2,6 +2,8 @@ package cn.garymb.ygomobile.engine;
 
 import android.util.Log;
 
+import cn.garymb.ygomobile.utils.CrashHandler;
+
 /**
  * 薄 JNI 决斗引擎门面（libygoengine.so）。
  *
@@ -120,6 +122,9 @@ public final class OcgDuelEngine {
     private static native boolean nativeInit(String rootPath, String[] cdbPaths,
             boolean readExpansions);
 
+    /** 安装原生崩溃信号处理器（信号处理器会落盘日志并回调 {@link CrashHandler#onNativeCrash()}） */
+    private static native void nativeInstallCrashHandler(String[] logDirs);
+
     private static native void nativeReloadCards(String[] cdbPaths, boolean readExpansions);
 
     private static native long nativeCreateDuelV2(int[] seedSequence);
@@ -160,6 +165,28 @@ public final class OcgDuelEngine {
 
     // ==================== 安全包装 ====================
 
+    /** 原生崩溃信号处理器是否已安装（进程内一次即可） */
+    private static volatile boolean sNativeCrashHandlerInstalled;
+
+    /**
+     * 安装原生崩溃信号处理器（幂等）：决斗引擎在 JNI 层崩溃（SIGSEGV/SIGABRT 等）不会产生
+     * Java 未捕获异常，全局 CrashHandler 完全收不到。这里把 CrashHandler 的日志候选目录
+     * 交给 native：往后引擎原生崩溃时先落盘一份 native-crash 日志，再回调
+     * {@link CrashHandler#onNativeCrash()} 弹“软件错误退出”，进程随后照常退出。
+     * libygoengine 未加载（非 ARM ABI/未打包）时静默跳过。
+     */
+    public static void installNativeCrashHandler() {
+        if (!LOADED || sNativeCrashHandlerInstalled) {
+            return;
+        }
+        sNativeCrashHandlerInstalled = true;
+        try {
+            nativeInstallCrashHandler(CrashHandler.getInstance().getLogDirPaths());
+        } catch (Throwable t) {
+            Log.e(TAG, "nativeInstallCrashHandler 失败", t);
+        }
+    }
+
     /**
      * 初始化引擎。
      *
@@ -176,6 +203,8 @@ public final class OcgDuelEngine {
         if (notReady("init") || rootPath == null) {
             return false;
         }
+        // 先装原生崩溃捕获再进 native：init 本身到后续所有 process/query 崩溃都能落盘+弹错
+        installNativeCrashHandler();
         try {
             return nativeInit(rootPath, cdbPaths == null ? new String[0] : cdbPaths,
                     readExpansions);

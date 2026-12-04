@@ -32,12 +32,15 @@ import cn.garymb.ygomobile.lite.R;
 /**
  * 全局异常与运行诊断落盘（{@code ygocore/log}）。
  *
- * <p>三条挂钩链路：
+ * <p>四条挂钩链路：
  * <ul>
  *   <li>{@code App.init} 装为 {@code Thread.setDefaultUncaughtExceptionHandler}，
  *       任何线程未捕获异常（含横屏决斗中的 Activity/GL/回放线程）都先落盘再退出进程；</li>
  *   <li>{@link #hookThread(Thread, String)} 给游戏工作线程（回放投喂/加载、GL 渲染、网络收发）
- *       单独挂处理器，附带线程场景名，崩溃时能区分「在跑哪条线程、处于哪个界面阶段」；</li>
+ *       单独挂处理器，附带线程场景名，崩溃时能区分「在跑哪条线程、处于哪个界面阶段」；
+ *       落盘后与全局处理器同一策略留出 toast 上屏时间再退进程；</li>
+ *   <li>决斗引擎 native 层（{@link #onNativeCrash()}）：libygoengine 的信号处理器落盘原生
+ *       崩溃日志（native-crash-*.log）后回调本类弹“软件错误退出”，原生闪退不再静默；</li>
  *   <li>{@link #report(String, Throwable)} / {@link #writeReport(String, String)} 供 engine/game/dialog
  *       在非致命路径主动写诊断（消息派发异常、回放卡码映射统计），记录后原样抛出，不改变既有行为。</li>
  * </ul>
@@ -84,24 +87,36 @@ public class CrashHandler implements Thread.UncaughtExceptionHandler {
     }
 
     /**
-     * 给游戏工作线程挂崩溃捕获：先以「线程场景」落盘，再交回全局处理器走正常崩溃流程。
-     * 回放投喂/加载、GL 渲染、网络收发等线程在横屏游戏中崩溃时靠此拿到堆栈。
+     * 给游戏工作线程挂崩溃捕获：先以「线程场景」落盘，再比照全局处理器留出“软件错误
+     * 退出”toast 的上屏时间后结束进程。回放投喂/加载、GL 渲染、网络收发等线程在横屏
+     * 游戏中崩溃时靠此拿到堆栈；旧写法落盘后立即杀进程，toast 线程根本来不及上屏。
      */
     public void hookThread(Thread thread, String threadScene) {
         if (thread == null) return;
         thread.setUncaughtExceptionHandler((t, ex) -> {
             String prev = scene;
             scene = threadScene + "(" + t.getName() + ")";
+            boolean handled = false;
             try {
-                handleException(ex);
+                handled = handleException(ex);
             } catch (Throwable ignored) {
             } finally {
                 scene = prev;
-                if (defaultHandler != null) {
-                    defaultHandler.uncaughtException(t, ex);
-                } else {
-                    android.os.Process.killProcess(android.os.Process.myPid());
+            }
+            if (handled) {
+                // 与全局 uncaughtException 同一策略：先等 toast 上屏，再退出进程
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException ignored) {
                 }
+                System.exit(1);
+                android.os.Process.killProcess(android.os.Process.myPid());
+                return;
+            }
+            if (defaultHandler != null) {
+                defaultHandler.uncaughtException(t, ex);
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid());
             }
         });
     }
@@ -149,25 +164,41 @@ public class CrashHandler implements Thread.UncaughtExceptionHandler {
         if (ex == null) {
             return false;
         }
-        // 使用Toast来显示异常信息（独立线程 + 仅一次，避免多线程崩溃时重复起 Looper 线程）
-        if (!toastShown) {
-            toastShown = true;
-            new Thread() {
-                @Override
-                public void run() {
-                    Looper.prepare();
-                    try {
-                        YGOUtil.showTextToast(context.getString(R.string.crashed), Toast.LENGTH_LONG);
-                    } catch (Throwable ignored) {
-                        // context 可能为空（未在 App 初始化）：Toast 失败不影响日志落盘
-                    }
-                    Looper.loop();
-                }
-            }.start();
-        }
+        showCrashToast();
         collectDeviceInfo(context);
         saveCrashInfo2File(ex);
         return true;
+    }
+
+    /**
+     * 原生（libygoengine.so）崩溃回调：native 信号处理器写入原生崩溃日志后调用。
+     * 原生崩溃不产生 Java 未捕获异常，全局处理器收不到，这里只负责把“软件错误退出”
+     * toast 重新弹出来（与 Java 崩溃同一条线程与闸门）；进程随后由 native 恢复默认
+     * 信号处理退出。本方法在崩溃线程（信号处理器上下文）里被回调，除拉起 toast 线程外
+     * 不做任何其他工作。
+     */
+    public static void onNativeCrash() {
+        INSTANCE.showCrashToast();
+    }
+
+    /** “软件错误退出”toast：独立线程 + 仅一次（多线程连环崩溃不重复起 Looper 线程） */
+    private void showCrashToast() {
+        if (toastShown) {
+            return;
+        }
+        toastShown = true;
+        new Thread() {
+            @Override
+            public void run() {
+                Looper.prepare();
+                try {
+                    YGOUtil.showTextToast(context.getString(R.string.crashed), Toast.LENGTH_LONG);
+                } catch (Throwable ignored) {
+                    // context 可能为空（未在 App 初始化）：Toast 失败不影响日志落盘
+                }
+                Looper.loop();
+            }
+        }.start();
     }
 
     public void collectDeviceInfo(Context ctx) {
@@ -226,6 +257,16 @@ public class CrashHandler implements Thread.UncaughtExceptionHandler {
     private File ensureLogDir() {
         List<File> dirs = logDirCandidates();
         return dirs.isEmpty() ? null : dirs.get(0);
+    }
+
+    /** 崩溃日志候选目录路径（已建好且可写）：供 native 信号处理器落盘原生崩溃日志时逐级尝试 */
+    public String[] getLogDirPaths() {
+        List<File> dirs = logDirCandidates();
+        String[] paths = new String[dirs.size()];
+        for (int i = 0; i < dirs.size(); i++) {
+            paths[i] = dirs.get(i).getAbsolutePath();
+        }
+        return paths;
     }
 
     /**

@@ -34,6 +34,11 @@
 #include <unistd.h>
 #include <zlib.h>
 #include <android/log.h>
+#include <signal.h>
+#include <unwind.h>
+#include <time.h>
+#include <errno.h>
+#include <sys/syscall.h>
 
 #include "ocgapi.h"
 #include "card_data.h"
@@ -722,9 +727,277 @@ uint32_t engineMessageHandler(intptr_t /*pduel*/, uint32_t /*type*/) {
     return 0;
 }
 
+// ==================== 原生崩溃捕获（信号处理器） ====================
+// 决斗引擎（ocgcore/lua/sqlite）在 native 层崩溃（SIGSEGV/SIGABRT 等）不会产生 Java
+// 未捕获异常，CrashHandler 的全局处理器完全收不到，表现为“闪退但没有错误日志、也没有
+// 软件错误退出提示”。本段给进程装一组信号处理器：崩溃时按 Java 侧传入的日志候选目录
+// 落盘一份 native-crash 日志（信号/故障地址/调用栈），并尽力回调 Java 侧
+// CrashHandler.onNativeCrash() 弹“软件错误退出”，随后恢复默认处理重新抛出原信号，
+// 进程照常退出（系统 tombstone 行为不变）。
+JavaVM* g_crashVm = nullptr;
+jclass g_crashHandlerClass = nullptr;
+jmethodID g_onNativeCrashMethod = nullptr;
+/** Java 侧 CrashHandler 的日志候选目录（最多 4 个，逐级尝试写入） */
+char g_crashLogDirs[4][512];
+int g_crashLogDirCount = 0;
+/** 防重入：处理器内部再崩时直接按默认动作退出，避免无限递归 */
+volatile sig_atomic_t g_inCrashHandler = 0;
+/** 备用信号栈：栈溢出型 SIGSEGV 也能进处理器 */
+char g_crashAltStack[64 * 1024];
+
+const char* crashSignalName(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV";
+        case SIGABRT: return "SIGABRT";
+        case SIGBUS: return "SIGBUS";
+        case SIGFPE: return "SIGFPE";
+        case SIGILL: return "SIGILL";
+        default: return "UNKNOWN";
+    }
+}
+
+// 信号处理器里只用固定缓冲区拼接，不走 printf/stdio（避免分配与锁）
+int appendText(char* buf, int pos, int cap, const char* text) {
+    if (text == nullptr) return pos;
+    while (*text != 0 && pos < cap - 1) {
+        buf[pos++] = *text++;
+    }
+    buf[pos] = 0;
+    return pos;
+}
+
+int appendInt(char* buf, int pos, int cap, long value) {
+    char tmp[24];
+    int n = 0;
+    bool negative = value < 0;
+    unsigned long v = negative ? static_cast<unsigned long>(-value) : static_cast<unsigned long>(value);
+    if (v == 0) tmp[n++] = '0';
+    while (v > 0 && n < static_cast<int>(sizeof tmp)) {
+        tmp[n++] = static_cast<char>('0' + v % 10);
+        v /= 10;
+    }
+    if (negative && pos < cap - 1) buf[pos++] = '-';
+    while (n > 0 && pos < cap - 1) buf[pos++] = tmp[--n];
+    buf[pos] = 0;
+    return pos;
+}
+
+int appendHex(char* buf, int pos, int cap, uintptr_t value) {
+    char tmp[2 * sizeof(uintptr_t)];
+    int n = 0;
+    if (value == 0) tmp[n++] = '0';
+    while (value > 0 && n < static_cast<int>(sizeof tmp)) {
+        int d = static_cast<int>(value & 0xF);
+        tmp[n++] = static_cast<char>(d < 10 ? '0' + d : 'a' + d - 10);
+        value >>= 4;
+    }
+    if (pos < cap - 2) {
+        buf[pos++] = '0';
+        buf[pos++] = 'x';
+    }
+    while (n > 0 && pos < cap - 1) buf[pos++] = tmp[--n];
+    buf[pos] = 0;
+    return pos;
+}
+
+struct CrashUnwindState {
+    uintptr_t* frames;
+    int count;
+    int max;
+};
+
+_Unwind_Reason_Code crashUnwindCallback(struct _Unwind_Context* context, void* arg) {
+    CrashUnwindState* state = static_cast<CrashUnwindState*>(arg);
+    uintptr_t ip = static_cast<uintptr_t>(_Unwind_GetIP(context));
+    if (ip != 0 && state->count < state->max) {
+        state->frames[state->count++] = ip;
+    }
+    return state->count >= state->max ? _URC_END_OF_STACK : _URC_NO_REASON;
+}
+
+/** 尽力回调 Java 侧弹“软件错误退出”（只对已附着线程：决斗引擎的 process/query 都在 Java 线程上） */
+void notifyJavaNativeCrash() {
+    if (g_crashVm == nullptr || g_crashHandlerClass == nullptr
+            || g_onNativeCrashMethod == nullptr) {
+        return;
+    }
+    JNIEnv* env = nullptr;
+    if (g_crashVm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK
+            || env == nullptr) {
+        // 未附着线程（引擎自建 native 线程）在信号处理器里 Attach 需要分配线程状态，
+        // 不安全：放弃回调，日志已落盘
+        return;
+    }
+    env->CallStaticVoidMethod(g_crashHandlerClass, g_onNativeCrashMethod);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+void crashSignalHandler(int sig, siginfo_t* info, void* /*context*/) {
+    if (g_inCrashHandler) {
+        signal(sig, SIG_DFL);
+        raise(sig);
+        return;
+    }
+    g_inCrashHandler = 1;
+    int savedErrno = errno;
+    // 先恢复默认处理：后续写日志/回调里万一再崩按默认动作退出而不递归
+    struct sigaction defaultAction;
+    memset(&defaultAction, 0, sizeof defaultAction);
+    defaultAction.sa_handler = SIG_DFL;
+    sigemptyset(&defaultAction.sa_mask);
+    sigaction(sig, &defaultAction, nullptr);
+
+    static char log[8192];
+    int pos = 0;
+    time_t now = time(nullptr);
+    struct tm tmNow;
+    bool hasTime = localtime_r(&now, &tmNow) != nullptr;
+    if (hasTime) {
+        char timeText[32];
+        if (strftime(timeText, sizeof timeText, "%Y-%m-%d %H:%M:%S", &tmNow) > 0) {
+            pos = appendText(log, pos, sizeof log, "time=");
+            pos = appendText(log, pos, sizeof log, timeText);
+            pos = appendText(log, pos, sizeof log, "\n");
+        }
+    }
+    pos = appendText(log, pos, sizeof log, "signal=");
+    pos = appendText(log, pos, sizeof log, crashSignalName(sig));
+    pos = appendText(log, pos, sizeof log, "(");
+    pos = appendInt(log, pos, sizeof log, sig);
+    pos = appendText(log, pos, sizeof log, ")\nthread=");
+    pos = appendInt(log, pos, sizeof log, static_cast<long>(syscall(__NR_gettid)));
+    if (info != nullptr && (sig == SIGSEGV || sig == SIGBUS)) {
+        pos = appendText(log, pos, sizeof log, "\nfaultAddr=");
+        pos = appendHex(log, pos, sizeof log, reinterpret_cast<uintptr_t>(info->si_addr));
+    }
+    pos = appendText(log, pos, sizeof log, "\nbacktrace:\n");
+    uintptr_t frames[32];
+    CrashUnwindState state{frames, 0, 32};
+    _Unwind_Backtrace(crashUnwindCallback, &state);
+    for (int i = 0; i < state.count && pos < static_cast<int>(sizeof log) - 32; ++i) {
+        pos = appendText(log, pos, sizeof log, "  #");
+        pos = appendInt(log, pos, sizeof log, i);
+        pos = appendText(log, pos, sizeof log, " ");
+        pos = appendHex(log, pos, sizeof log, state.frames[i]);
+        pos = appendText(log, pos, sizeof log, "\n");
+    }
+    pos = appendText(log, pos, sizeof log, "\n");
+    __android_log_print(ANDROID_LOG_ERROR, "YGOMobile-Native", "%s", log);
+
+    // 逐候选目录落盘（与 CrashHandler 同目录口径；目录已由 Java 侧建好，这里再兜一次）
+    char nameBuf[32];
+    int nameLen = 0;
+    if (hasTime) {
+        nameLen = static_cast<int>(strftime(nameBuf, sizeof nameBuf, "%Y%m%d-%H%M%S", &tmNow));
+    }
+    if (nameLen <= 0) {
+        nameLen = 0;
+        nameLen = appendText(nameBuf, nameLen, sizeof nameBuf, "pid");
+        nameLen = appendInt(nameBuf, nameLen, sizeof nameBuf, static_cast<long>(getpid()));
+        nameLen = appendText(nameBuf, nameLen, sizeof nameBuf, "-");
+        nameLen = appendInt(nameBuf, nameLen, sizeof nameBuf,
+                            static_cast<long>(syscall(__NR_gettid)));
+    }
+    for (int d = 0; d < g_crashLogDirCount; ++d) {
+        mkdir(g_crashLogDirs[d], 0777);
+        char path[640];
+        int p = 0;
+        p = appendText(path, p, sizeof path, g_crashLogDirs[d]);
+        p = appendText(path, p, sizeof path, "/native-crash-");
+        p = appendText(path, p, sizeof path, nameBuf);
+        p = appendText(path, p, sizeof path, ".log");
+        int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+        if (fd >= 0) {
+            ssize_t ignored = write(fd, log, pos);
+            (void)ignored;
+            close(fd);
+            break;
+        }
+    }
+
+    // 弹“软件错误退出”并留出 toast 上屏时间（与 CrashHandler 全局路径的 1s 一致），
+    // 然后恢复默认动作重新抛出原信号，进程照常退出（系统 tombstone 行为不变）
+    notifyJavaNativeCrash();
+    usleep(1200 * 1000);
+    errno = savedErrno;
+    raise(sig);
+    _exit(10);
+}
+
+/** 安装信号处理器（Java 侧只需调一次；重复调用覆盖同一组处理器） */
+void installNativeCrashHandler(JNIEnv* env, jobjectArray logDirs) {
+    if (env == nullptr) return;
+    if (g_crashVm == nullptr) {
+        env->GetJavaVM(&g_crashVm);
+    }
+    // 只取一次类/方法引用（全局引用，信号处理器里零查找）
+    if (g_crashHandlerClass == nullptr) {
+        jclass cls = env->FindClass("cn/garymb/ygomobile/utils/CrashHandler");
+        if (cls != nullptr) {
+            jmethodID mid = env->GetStaticMethodID(cls, "onNativeCrash", "()V");
+            if (mid != nullptr) {
+                g_crashHandlerClass = static_cast<jclass>(env->NewGlobalRef(cls));
+                g_onNativeCrashMethod = mid;
+            }
+            env->DeleteLocalRef(cls);
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    g_crashLogDirCount = 0;
+    jsize n = logDirs ? env->GetArrayLength(logDirs) : 0;
+    for (jsize i = 0; i < n && g_crashLogDirCount < 4; ++i) {
+        auto pathStr = (jstring)env->GetObjectArrayElement(logDirs, i);
+        if (pathStr == nullptr) continue;
+        const char* path = env->GetStringUTFChars(pathStr, nullptr);
+        if (path != nullptr) {
+            char* dst = g_crashLogDirs[g_crashLogDirCount];
+            int j = 0;
+            while (path[j] != 0 && j < 511) {
+                dst[j] = path[j];
+                ++j;
+            }
+            dst[j] = 0;
+            if (j > 0) ++g_crashLogDirCount;
+            env->ReleaseStringUTFChars(pathStr, path);
+        }
+        env->DeleteLocalRef(pathStr);
+    }
+    // 备用信号栈：栈溢出型崩溃也能进处理器
+    static bool altStackInstalled = false;
+    if (!altStackInstalled) {
+        stack_t ss;
+        ss.ss_sp = g_crashAltStack;
+        ss.ss_size = sizeof g_crashAltStack;
+        ss.ss_flags = 0;
+        if (sigaltstack(&ss, nullptr) == 0) {
+            altStackInstalled = true;
+        }
+    }
+    static const int kSignals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL};
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_sigaction = crashSignalHandler;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    for (int sig : kSignals) {
+        sigaction(sig, &action, nullptr);
+    }
+}
+
 } // namespace
 
 extern "C" {
+
+/*
+ * class     cn.garymb.ygomobile.engine.OcgDuelEngine
+ * 安装原生崩溃信号处理器：logDirs 为 Java 侧 CrashHandler 的日志候选目录（逐级尝试）。
+ */
+JNIEXPORT void JNICALL
+Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeInstallCrashHandler(JNIEnv* env,
+                                                                       jclass /*clazz*/,
+                                                                       jobjectArray logDirs) {
+    installNativeCrashHandler(env, logDirs);
+}
 
 /*
  * class     cn.garymb.ygomobile.engine.OcgDuelEngine
