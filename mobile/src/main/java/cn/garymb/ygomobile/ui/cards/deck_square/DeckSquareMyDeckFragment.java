@@ -244,7 +244,7 @@ public class DeckSquareMyDeckFragment extends Fragment {
 
     /**
      * 登录成功后的卡组双向同步：后台执行 {@link DeckSquareApiUtil#synchronizeDecks()}
-     * （上传本地新增/较新的卡组、下载云端较新的卡组），完成后在主线程刷新「我的在线备份」
+     * （上传本地新增与同名卡组覆盖云端、下载云端独有卡组），完成后在主线程刷新「我的在线备份」
      * 列表，并通知宿主卡组管理对话框刷新「本地卡组」页签（云卡组可能已下载到本地目录），
      * 使登录后立即看到同步结果。
      */

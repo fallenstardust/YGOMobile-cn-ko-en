@@ -7,7 +7,6 @@ import com.google.gson.Gson;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -484,35 +483,16 @@ public class DeckSquareApiUtil {
                 MyOnlineDeckDetail onlineDeck = onlineIterator.next();
                 String onLineDeckName = onlineDeck.getDeckName().replace(Constants.YDK_FILE_EX, "");
 
-                // 匹配到同名同类型卡组：根据更新时间决定同步策略
+                // 匹配到同名同类型卡组：一律以本地内容为准，沿用在线备份的 deckId 覆盖上传。
+                // 不再因“在线版本较新”下载覆盖本地：本地重命名撞上云端同名卡组时，
+                // 云端旧内容会吞掉刚改名的本地卡组，造成本地内容丢失
                 if (localDeckName.equals(onLineDeckName) && localDeck.getDeckType().equals(onlineDeck.getDeckType())) {
-                    // 时区校准：将两个时间戳都转换为系统默认时区的 Date 对象进行比较
-                    // 这样可以确保在同一个时区下比较时间的先后
-                    Date onlineDate = new Date(onlineDeck.getDeckUpdateDate() - 28800000);
-                    Date localDate = new Date(localDeck.getUpdateTimestamp());
-
-                    if (onlineDate.after(localDate)) {
-                        // 在线卡组更新，需要下载到本地覆盖
-                        LogUtil.d(TAG, localDeckName + ": 在线卡组较新，准备下载覆盖本地。服务器时间：" + onlineDate + ", 本地时间：" + localDate);
-                        downloadDecks.add(onlineDeck);
-                        localIterator.remove();
-                        onlineIterator.remove();
-                        break;
-                    } else if (localDate.after(onlineDate)) {
-                        // 本地卡组更新，需要上传覆盖在线
-                        LogUtil.d(TAG, localDeckName + ": 本地卡组较新，准备上传覆盖在线。本地时间：" + localDate + ", 服务器时间：" + onlineDate);
-                        localDeck.setDeckId(onlineDeck.getDeckId());
-                        syncUploadDecks.add(localDeck);
-                        localIterator.remove();
-                        onlineIterator.remove();
-                        break;
-                    } else {
-                        // 时间相同，无需同步
-                        LogUtil.d(TAG, localDeckName + ": 卡组和在线版本一致，无需同步");
-                        localIterator.remove();
-                        onlineIterator.remove();
-                        break;
-                    }
+                    LogUtil.d(TAG, localDeckName + ": 本地与在线同名同分类，上传本地内容覆盖在线备份（沿用 deckId=" + onlineDeck.getDeckId() + "）");
+                    localDeck.setDeckId(onlineDeck.getDeckId());
+                    syncUploadDecks.add(localDeck);
+                    localIterator.remove();
+                    onlineIterator.remove();
+                    break;
                 }
             }
             // 若未匹配到在线卡组，该本地卡组会保留在localDecks中（后续作为新卡组上传）
