@@ -243,11 +243,14 @@ public class DeckHandMotionManager {
         // 后续 msg 挂起直到对话框确认释放（C++ actionSignal.Wait() 的 Java 等价）。
         // 判定条件与 CardSelectController.showConfirmCardsDialog 的显示条件一致；弹不出时由其释放。
         if (skipPanel == 0 && panelCount > 1
-                && !engine.replaySkip && !engine.isSpectator()) {
+                && !engine.replaySkip && !engine.replayMode && !engine.isSpectator()) {
             engine.holdMsgGateForDialog();
         }
         engine.mainHandler.post(() -> {
-            if (engine.replaySkip) { // 回放快进重排：不叠加确认面板（落点后无需回补，gframe 回放同款面板非必需）
+            // duelclient.cpp L2563-2564：录像（isReplay）时面板确认卡根本不进 panel_confirm，
+            // 永远不弹确认面板，直接跳过此确认环节继续播放（不持闸、不等点确定）；
+            // 回放快进重排同样不叠加确认面板（落点后无需回补）
+            if (engine.replayMode || engine.replaySkip) {
                 engine.releaseMsgGateForDialog(); // 不会弹：释放上方可能已同步持有的闸门，避免永久挂起
                 return;
             }

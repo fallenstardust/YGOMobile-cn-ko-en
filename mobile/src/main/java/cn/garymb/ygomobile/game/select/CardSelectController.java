@@ -682,6 +682,13 @@ class CardSelectController {
     public void showConfirmCardsDialog(ByteBuffer data) {
         // duelclient.cpp L2518-2617：GameEngine 转发 skipPanel(1) + n×[code4 ctrl1 loc1 seq1]
         // 纯展示：OK 仅关闭（无响应数据），对齐 C++ BUTTON_CARD_SEL_OK 的 actionSignal.Set()
+        // duelclient.cpp L2563-2564：录像（isReplay）时面板确认卡根本不进 panel_confirm，
+        // 不弹确认面板——直接跳过此环节继续播放，不持闸也不等点确定
+        if (util.engine().replayMode) {
+            util.panel().hideCancelOrFinishButton();
+            util.engine().releaseMsgGateForDialog(); // 弹不出：释放可能持有的闸门（applyConfirmCards 已按录像不持闸）
+            return;
+        }
         if (data == null || data.remaining() < 1) {
             util.panel().hideCancelOrFinishButton();
             util.engine().releaseMsgGateForDialog(); // 弹不出：释放 applyConfirmCards 的同步持闸
