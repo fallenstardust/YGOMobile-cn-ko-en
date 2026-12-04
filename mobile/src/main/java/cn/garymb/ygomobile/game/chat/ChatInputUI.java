@@ -269,6 +269,25 @@ public class ChatInputUI {
             imm.hideSoftInputFromWindow(chat.getWindowToken(), 0);
         }
     }
+
+    /**
+     * 强制取消聊天输入框焦点并收起输入法（不看触点是否落在输入框矩形内）：
+     * 供弹窗包装层在「触点同时落在弹窗内容与聊天输入框矩形重叠区」时使用——重叠区的
+     * 按下归弹窗元素（见 {@code DragFrameLayoutImpl#resolveGestureTarget}），而按用户
+     * 规格点弹窗元素等同点输入框之外，仍须让输入框失焦、停止光标并收起输入法，否则
+     * 残留焦点会让下一次点输入框之外的区域出现“键盘莫名弹起”的错位。
+     */
+    public static void clearChatInputFocus(Activity act) {
+        if (act == null) return;
+        View chat = act.findViewById(R.id.et_chat_input);
+        if (chat == null || !chat.hasFocus()) return;
+        chat.clearFocus();
+        InputMethodManager imm = (InputMethodManager)
+                act.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && chat.getWindowToken() != null) {
+            imm.hideSoftInputFromWindow(chat.getWindowToken(), 0);
+        }
+    }
     
     /**
      * 发送聊天消息；检索态下把输入内容当关键词交由外部弹关键词卡片列表

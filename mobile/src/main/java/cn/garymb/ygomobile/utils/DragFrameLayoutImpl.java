@@ -168,8 +168,10 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
 
         /**
          * 判定本次手势的转发目标：
-         * 0) 触点在 Activity 的聊天输入框上 → Activity decor（对话框压住输入框时点击仍直达输入框）；
-         * 1) 触点在本层内容区 → null（自身处理，按钮点击/拖拽照旧）；
+         * 0) 触点在本层内容区 → null（自身处理，按钮点击/拖拽照旧）；弹窗底部的是/否、
+         *    确定、翻页滑块与卡片列表底排常与底部聊天输入框矩形重叠，故内容优先于输入框；
+         * 1) 触点在 Activity 的聊天输入框上（且在内容区之外）→ Activity decor（弹窗压住
+         *    输入框的非内容区域时点击仍直达输入框）；
          * 2) 触点在其他弹窗层内容区 → 该层（跨窗口转发，抬手后置顶）；
          * 3) 都不命中 → Activity decorView（决斗场、手卡、侧边六按钮等树内下层 UI 继续响应）
          */
@@ -181,13 +183,31 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             getLocationOnScreen(loc);
             float screenX = ev.getX() + loc[0];
             float screenY = ev.getY() + loc[1];
-            if (isTouchOnChatInput(screenX, screenY)) return passThroughTarget;
-            // 触点不在 Activity 的聊天输入框上：先按用户规格让持有焦点的输入框失焦并收起
-            // 输入法（本层接管的按下事件不经 Activity.dispatchTouchEvent，需在此补同一判定）
-            ChatInputUI.clearFocusIfTouchedOutside(resolveActivity(getContext()), screenX, screenY);
-            if (isTouchInsideContent(ev.getX(), ev.getY())) return null;
+            // 命中优先级：先弹窗内容（本层→其他在显弹窗层），后聊天输入框。旧顺序先判输入框，
+            // 重叠区的点击被转给 decorView 命中输入框：一次普通点击变成“点输入框”而唤起输入法，
+            // 弹窗元素自己却收不到点击（用户反馈：点击卡片列表/滑块/是/否/确定会拉起输入法）。
+            // 落点在任一弹窗内容内一律归弹窗，并按用户规格（点弹窗元素=点输入框之外）强制让
+            // 输入框失焦收键盘，避免残留焦点造成后续“点空白也弹键盘”的错位
+            if (isTouchInsideContent(ev.getX(), ev.getY())) {
+                ChatInputUI.clearChatInputFocus(resolveActivity(getContext()));
+                return null;
+            }
             DragFrameLayout layer = findTopLayerAt(screenX, screenY);
-            if (layer != null && layer != this) return layer;
+            if (layer == this) {
+                // 屏幕基准命中本层而局部基准未命中（缩放/平移残余误差）：仍归本层处理
+                ChatInputUI.clearChatInputFocus(resolveActivity(getContext()));
+                return null;
+            }
+            if (layer != null) {
+                // 下层弹窗元素优先于底部的聊天输入框（两层重叠且压在输入框行时同理）
+                ChatInputUI.clearChatInputFocus(resolveActivity(getContext()));
+                return layer;
+            }
+            // 不在任何弹窗内容内：落在聊天输入框上时转给 Activity 树（点击直达输入框抬键盘），
+            // 否则让持有焦点的输入框失焦并收起输入法（本层接管的按下事件不经
+            // Activity.dispatchTouchEvent，需在此补同一判定）
+            if (isTouchOnChatInput(screenX, screenY)) return passThroughTarget;
+            ChatInputUI.clearFocusIfTouchedOutside(resolveActivity(getContext()), screenX, screenY);
             return passThroughTarget;
         }
 
