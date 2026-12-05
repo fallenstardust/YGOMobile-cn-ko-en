@@ -121,7 +121,8 @@ public class SingleModeDialog {
     private View tagBotDeckCell;
     /** 人机列表当前是否处于 TAG 复选态 */
     private boolean tagListMode;
-    /** P2 卡组按钮打开的卡组选择子窗：它是独立 PopupWindow，不随本弹窗关闭/切页自动收起，须由本引用主动关闭 */
+    /** P2 卡组按钮打开的卡组选择子窗：它以独立窗口/父窗 overlay 形式呈现，不随本弹窗关闭与切页
+     *  自动收起，须由本引用主动关闭 */
     private DeckSelectorDialog botDeckSelectorDialog;
 
     public SingleModeDialog(Context context, OnSingleModeListener listener) {
@@ -389,7 +390,13 @@ public class SingleModeDialog {
                 public void onCancelled() {
                 }
             });
-            deckDialog.show(anchorView);
+            // 父窗不隐藏（用户规格）：本窗改用 Dialog 宿主后，子窗不能再走 PopupWindow（会被
+            // 父窗整层盖住），而是作为父窗窗口内的最顶层 overlay 子视图弹出：上层关系由
+            // FrameLayout 子序保证，不赌 WMS 层级；父窗未显示时退回普通弹窗路径
+            deckDialog.setOnDismissCallback(() -> botDeckSelectorDialog = null);
+            if (!deckDialog.showAsOverlay(windowHost)) {
+                deckDialog.show(anchorView);
+            }
         });
 
         lvBotList.setOnItemClickListener((parent, view, position, id) -> {
@@ -938,7 +945,10 @@ public class SingleModeDialog {
         selectedDeckPath = settings.getLastDeckPath();
     }
 
-    /** 收起 P2 卡组选择子窗：子窗与本弹窗是各自独立的 PopupWindow，父窗关闭或切页都不会带着它一起消失 */
+    /**
+     * 收起 P2 卡组选择子窗：子窗与本弹窗是各自独立的窗口/视图，父窗关闭或切页不会带着它
+     * 一起消失，故需主动收起（overlay 形式下从父窗包装层摘除，弹窗形式下 dismiss）。
+     */
     private void dismissBotDeckSelector() {
         if (botDeckSelectorDialog != null) {
             botDeckSelectorDialog.dismiss();

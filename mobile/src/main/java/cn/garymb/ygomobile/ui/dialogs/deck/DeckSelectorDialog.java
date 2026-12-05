@@ -15,6 +15,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ListView;
 import android.widget.PopupWindow;
 import android.widget.TextView;
@@ -37,6 +38,7 @@ import cn.garymb.ygomobile.ui.cards.deck_square.api_response.LoginToken;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.utils.DeckSelectorUtil;
 import cn.garymb.ygomobile.utils.DeckUtil;
+import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.LogUtil;
@@ -58,6 +60,24 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
     private final List<String> seatDeckPaths = new ArrayList<>();
     private final List<String> seatDeckNames = new ArrayList<>();
     private final List<String> seatDeckCategories = new ArrayList<>();
+
+    /**
+     * 子窗关闭回调（任何路径的收起都会走，包括选完、取消与父窗主动收起）：
+     * 供父窗收尾（如 {@code SingleModeDialog} 据此置空 {@code botDeckSelectorDialog} 引用）。
+     * <p>Overlay 模式下由 {@link #popupWindowDismissOrCloseOverlay()} 直接回调；PopupWindow 模式
+     * 下由弹窗自身的 OnDismissListener 发出，两种呈现方式对调用方语义一致。
+     */
+    private Runnable onDismissCallback;
+
+    /**
+     * 同窗 overlay 宿主：非空表示本窗以「父窗 Dialog 窗口内的最顶层子视图」呈现（而非
+     * PopupWindow）。父窗改用 {@link DialogWindowHost} 后，PopupWindow 作为 Activity DecorView
+     * 的子视图会被父窗整层盖住（看不见也点不动），而 overlay 加在父窗包装层的最后一个
+     * 子 view，上层关系由 FrameLayout 子序保证（后加者绘制在上、最先命中触摸）。
+     */
+    private DialogWindowHost overlayHost;
+    /** overlay 容器（铺满父窗、吃掉子窗外的触摸），仅 {@link #overlayHost} 非空时有值 */
+    private View overlayContainer;
 
     public DeckSelectorDialog(Context context) {
         super(context);
@@ -116,7 +136,30 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         this.disableOperationButtons = disable;
     }
 
+    /** 注册子窗关闭回调（需在 {@link #show(View)} 前调用，show 时一并挂到弹窗上） */
+    public void setOnDismissCallback(Runnable callback) {
+        this.onDismissCallback = callback;
+    }
+
     public void show(View anchorView) {
+        showInternal(anchorView, null);
+    }
+
+    /**
+     * 以父窗同窗 overlay 显示（父窗是 {@link DialogWindowHost} 承载的 lobby 窗时用）。
+     * <p>本模式下父窗保持可见且在下一层（用户规格：不要为了子窗而隐掉父窗）。
+     * <p>限制：{@link #doNewCategory()} 等分类/卡组操作弹出的 EditTextDialog/YesOrNoDialog 仍是
+     * PopupWindow（挂 Activity DecorView），会被父窗整层盖住，故调用方须同时传
+     * {@code setDisableOperationButtons(true)}——现仅 SingleModeDialog 的 P2 选卡组流程走本路径，
+     * 它本就禁用了那排按钮。
+     *
+     * @return 是否真的以 overlay 弹出（父窗未在显时 false，调用方应改走 {@link #show(View)}）
+     */
+    public boolean showAsOverlay(DialogWindowHost host) {
+        return showInternal(null, host);
+    }
+
+    private boolean showInternal(View anchorView, DialogWindowHost host) {
         float density = context.getResources().getDisplayMetrics().density;
 
         String uncatLocalName = context.getString(R.string.category_Uncategorized);
@@ -224,7 +267,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                     YGOUtil.show("请先选择一个卡组", Gravity.CENTER);
                     return;
                 }
-                popupWindow.dismiss();
+                popupWindowDismissOrCloseOverlay();
                 if (listener != null) {
                     listener.onSeatDecksSelected(new ArrayList<>(seatDeckPaths),
                             new ArrayList<>(seatDeckNames), new ArrayList<>(seatDeckCategories));
@@ -239,7 +282,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             if (selectedCategoryPos[0] >= 0 && selectedCategoryPos[0] < displayCategoryNames.size()) {
                 categoryName = displayCategoryNames.get(selectedCategoryPos[0]);
             }
-            popupWindow.dismiss();
+            popupWindowDismissOrCloseOverlay();
             if (listener != null) {
                 listener.onDeckSelected(selectedDeckPath[0], selectedDeckName[0], categoryName);
             }
@@ -280,6 +323,40 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             }
             // 竖屏：保持原有设计尺寸不变（已适配正方形）
         }
+        // 同窗 overlay 路径：父窗正在以 Dialog 宿主显示时，本窗作为父窗窗口内的最顶层子视图弹出。
+        // 不再先隐藏父窗（用户规格）：父窗保持可见且在下一层，选完卡组回到父窗时不会闪一下。
+        // 拖拽层由 createDraggableOverlay 提供：与 PopupWindow 路径同源的限宽解算（旧写法直接用
+        // 未限宽的 popupWidth，竖屏/窄屏上面板比屏还宽，右侧整排按钮落在屏外）+ 可拖 + 拖拽位回放
+        //（旧写法只塞了个普通 FrameLayout，根本没有拖拽层，所以一次拖动都不响应）。
+        if (host != null) {
+            draggableHelper = new DraggablePopupHelper(context, "deck_selector_dialog");
+            View dragLayer = draggableHelper.createDraggableOverlay(
+                    contentView, popupWidth, popupHeight, host.getWrapper());
+            // 不再加 PopupWindow 路径那个 +100dp/-20dp 偏移：那是给“弹窗窗口相对屏幕中心”用的
+            // 窗口级偏移，搬到 overlay 里就成了面板 margin，等于把“居中”故意推偏（用户反馈的
+            // 选卡组窗不居中）。overlay 直接取父窗真中心，旋转时由 overlay 层重排自动回中。
+            // 外层容器铺满父窗并 clickable：落在面板外的触摸先进本层，再由拖拽层按
+            // passThroughTarget=父窗包装层转给父层继续归属判定（不会绕过父窗打到 Activity）
+            FrameLayout box = new FrameLayout(context);
+            box.setClickable(true);
+            box.setFocusable(true);
+            box.addView(dragLayer, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (host.addOverlayChild(box, ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.START)) {
+                overlayHost = host;
+                overlayContainer = box;
+                if (disableOperationButtons) {
+                    setOperationButtonsEnabled(false);
+                }
+                return true;
+            }
+            // 父窗未在显/包装层不可用：拆下内容退回原本的 PopupWindow 路径
+            if (contentView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) contentView.getParent()).removeView(contentView);
+            }
+            draggableHelper = null;
+        }
         popupWindow = new PopupWindow(contentView, popupWidth, popupHeight, true);
         popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popupWindow.setOutsideTouchable(false);
@@ -293,17 +370,44 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
 
         draggableHelper = new DraggablePopupHelper(context, "deck_selector_dialog");
         draggableHelper.setupDraggablePopup(popupWindow, contentView, popupWidth, popupHeight);
+        // 关闭回调必须在 showPopup 之后、dismiss 之前挂上：setupDraggablePopup 内部不占用 dismiss 监听
+        if (onDismissCallback != null) {
+            popupWindow.setOnDismissListener(() -> {
+                if (onDismissCallback != null) onDismissCallback.run();
+            });
+        }
         draggableHelper.showPopup(popupWindow, anchorView, Gravity.CENTER, (int) (100 * density), (int) (-20 * density));
 
         if (disableOperationButtons) {
             setOperationButtonsEnabled(false);
         }
+        return true;
     }
 
-    public void dismiss() {
+    /**
+     * 关闭本窗：overlay 模式下从父窗包装层摘除容器（无 PopupWindow 可 dismiss），否则走弹窗
+     * dismiss。两条路径都走一遍 {@link #notifyClosed()}，使 {@link #setOnDismissCallback} 的调用方
+     * 在两种呈现方式下拿到同样的回调。
+     */
+    private void popupWindowDismissOrCloseOverlay() {
+        if (overlayHost != null && overlayContainer != null) {
+            overlayHost.removeOverlayChild(overlayContainer);
+            overlayContainer = null;
+            notifyClosed();
+            return;
+        }
+        // PopupWindow 路径：dismiss 会触发其 OnDismissListener，回调在那里统一发出，不在此重复
         if (popupWindow != null && popupWindow.isShowing()) {
             popupWindow.dismiss();
         }
+    }
+
+    private void notifyClosed() {
+        if (onDismissCallback != null) onDismissCallback.run();
+    }
+
+    public void dismiss() {
+        popupWindowDismissOrCloseOverlay();
     }
 
     /**
@@ -389,8 +493,11 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         return false;
     }
 
-    /** 当前是否正在显示：供调用方实现"再次点击收起"的切换式交互 */
+    /** 当前是否正在显示：供调用方实现"再次点击收起"的切换式交互（两种呈现方式同口径） */
     public boolean isShowing() {
+        if (overlayContainer != null) {
+            return overlayContainer.getParent() != null;
+        }
         return popupWindow != null && popupWindow.isShowing();
     }
 
