@@ -1,6 +1,7 @@
 package cn.garymb.ygomobile.utils;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
@@ -70,9 +71,49 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         loadPosition();
     }
 
+    /**
+     * PopupWindow 宿主适配器：把 {@code android.widget.PopupWindow} 接入 {@link PopupHost}。
+     * 抬升态直接查 {@link ImePopupAdjuster} 的登记表（决斗弹窗全部经它驱动）。
+     */
+    public static PopupHost popupHost(final PopupWindow popup) {
+        return new PopupHost() {
+            @Override public boolean isShowing() {
+                return popup != null && popup.isShowing();
+            }
+            @Override public boolean isImeAdjusted() {
+                return ImePopupAdjuster.isAdjusted(popup);
+            }
+        };
+    }
+
+    /**
+     * Dialog 宿主适配器（{@link DialogWindowHost}）：不参与 {@code ImePopupAdjuster} 的窗口收缩/贴底
+     * 联动（那一套专为铺满窗口的 PopupWindow 设计，会改写窗口矩形与内容重力），其抬高由
+     * 宿主自身不叠加 translationY 抬升，故抬升态恒为 false。
+     */
+    public static PopupHost dialogHost(final Dialog dialog) {
+        return new PopupHost() {
+            @Override public boolean isShowing() {
+                return dialog != null && dialog.isShowing();
+            }
+            @Override public boolean isImeAdjusted() {
+                return false;
+            }
+        };
+    }
+
     /** 登记一个手势独占视图（按住该视图滑动时不拖窗，见 {@link #isTouchOnGestureExclusiveView}） */
     public static void registerGestureExclusiveView(View view) {
         if (view != null) GESTURE_EXCLUSIVE_VIEWS.add(view);
+    }
+
+    /**
+     * 撤销手势独占登记：登记表的语义是「触点落在此视图上的手势由子视图独占」，overlay 子窗
+     * 收起后若不摘掉，其内容区变成的新内容（同一 view 实例被复用，父窗内容本就在复用池里）
+     * 仍会被当成独占层，拖窗/滚动手势判定错位。
+     */
+    public static void unregisterGestureExclusiveView(View view) {
+        if (view != null) GESTURE_EXCLUSIVE_VIEWS.remove(view);
     }
 
     /**
@@ -135,7 +176,7 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
                 contentView.getContext(), prefs, dialogId);
         // 包装层铺满窗口，内部对话框以 Gravity.CENTER 居中，内容区之外的触摸需转发给下层弹窗或 Activity 窗口，
         // 否则弹窗显示期间决斗场、双方手卡公开面板等下层 UI 无法响应点击
-        wrapper.setHostPopup(popupWindow);
+        wrapper.setHostPopup(popupHost(popupWindow));
         wrapper.setPassThroughTarget(resolveActivityDecorView(contentView.getContext()));
         // 记录设计尺寸与创建时的等比系数：屏幕旋转后按新屏宽重新解算弹窗显示宽度、并按
         // 当前方向系数相对创建系数的比例重缩放弹窗（见 relayoutActivePopupsForOrientation），
@@ -169,15 +210,35 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
     /**
      * 为改用 Dialog 承载的 lobby 弹窗构建全窗口包装层（与 {@link #setupDraggablePopup}
      * 同口径）：内容按当前方向解算尺寸居中，包装层铺满窗口并带「内容区之外触摸转发给
-     * Activity」的转发目标；不写回任何 PopupWindow，也不处理返回键（返回处理由 Dialog
-     * 外壳负责，见 {@link DialogWindowHost}）。
-     * <p>
-     * 走本入口的 lobby 弹窗按用户规格一律不可拖动（对齐 C++ 定位弹窗）。
+     * Activity」的转发目标。
+     * <p>走本入口的 lobby 弹窗按用户规格一律不可拖动（对齐 C++ 定位弹窗），也不做区域锚定。
      *
      * @return 包装层，调用方应设为 Dialog 的内容视图
      */
     public View createFullWindowWrapper(View contentView, int designW, int designH,
                                         boolean swapForPortrait) {
+        return createFullWindowWrapper(contentView, designW, designH, swapForPortrait,
+                null, null, false);
+    }
+
+    /**
+     * 全窗口包装层完整版：除了尺寸/居中/转发，还把窗口宿主与可选居中区域一并登记，
+     * 使 Dialog 宿主拿到与 PopupWindow 同级的三项能力：
+     * <ul>
+     *   <li><b>区域锚定</b>：传 {@code centerRegion}（如 layout_game_right）时内容贴其中心而非整屏中心；</li>
+     *   <li><b>IME 升降后重锚</b>：包装层 {@code onSizeChanged} 只在 {@code host.isShowing()} 为真时
+     *       补锚（旧写法 Dialog 路径根子上没设 host，三项全部静默失效）；</li>
+     *   <li><b>点击置顶</b>：{@code DragFrameLayoutImpl.bringHostPopupToFront} 只依赖 decor 与其
+     *       {@code WindowManager.LayoutParams}，host 换成 {@link PopupHost} 后对 Dialog 窗同语义生效。</li>
+     * </ul>
+     *
+     * @param host         宿主适配器（{@link #dialogHost(Dialog)}），可为 null（无守卫与置顶）
+     * @param centerRegion 内容居中基准区域；null = 整窗居中（保持旧行为）
+     * @param dragEnabled  是否允许按住拖动（ lobby 定位弹窗传 false）
+     */
+    public View createFullWindowWrapper(View contentView, int designW, int designH,
+                                        boolean swapForPortrait, PopupHost host,
+                                        View centerRegion, boolean dragEnabled) {
         if (contentView == null) return null;
         ViewGroup originalParent = (ViewGroup) contentView.getParent();
         if (originalParent != null) {
@@ -185,12 +246,12 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         }
         DragFrameLayout wrapper = new DragFrameLayout(
                 contentView.getContext(), prefs, dialogId);
+        wrapper.setHostPopup(host);
         wrapper.setPassThroughTarget(resolveActivityDecorView(contentView.getContext()));
         // 设计与创建系数按当前方向记录：旋转后由 relayoutActivePopupsForOrientation 重排
         wrapper.setDesignSize(designW, designH, DialogScale.factor(contentView.getContext()));
         wrapper.setSwapForPortrait(swapForPortrait);
-        // 用户规格：本类 lobby 弹窗横竖屏均不可拖动
-        wrapper.setDragEnabled(false);
+        wrapper.setDragEnabled(dragEnabled);
         int[] fitted = orientedFitSize(contentView.getContext(), designW, designH, swapForPortrait);
         FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(fitted[0], fitted[1]);
         centerLp.gravity = Gravity.CENTER;
@@ -199,8 +260,68 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         wrapper.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         wrapper.setClipChildren(false);
+        // 区域锚定登记与首次应用：与 PopupWindow 路径同语义，几何就绪前由重试监听等位
+        if (centerRegion != null) {
+            centerWrapperInRegion(wrapper, centerRegion);
+        }
         return wrapper;
     }
+    /**
+     * 为「父窗同窗 overlay」（{@link DialogWindowHost#addOverlayChild}）造一个可拖动的包装层。
+     * <p>为什么需要单独的入口：走 overlay 的子窗不经 {@link #setupDraggablePopup}（那个方法的
+     * 全部逻辑围绕一个 PopupWindow），也就没有 DragFrameLayout，于是一次拖动都不响应（用户
+     * 反馈：P2 选卡组窗拖不动）。本方法只补拖动需要的最小集：尺寸限宽、内容居中、可拖与
+     * 拖拽位回放。
+     * <p>与 PopupWindow 路径的三点差异：
+     * <ul>
+     *   <li><b>不做区域锚定</b>（{@code centerRegionId} 保持 NO_ID）：overlay 不需要贴
+     *       layout_game_right，也不应被旋转/IME 重锚抢掉玩家拖到的位置；同时使
+     *       {@code handleDrag} 的拖拽落点仍然写入 prefs（该写入只对非区域锚定层开放）；</li>
+     *   <li><b>无宿主窗口</b>（{@code setHostPopup(null)}）：不参与点击置顶与在显守卫，因为
+     *       它根本没有自己的窗口，置顶就等于置顶整个父窗；</li>
+     *   <li><b>转发目标指向父窗包装层</b>：落在面板外的触摸转给父层继续归属判定，而不是默认
+     *       的 Activity decor（{@code onAttachedToWindow} 会自动兜底成 Activity decor，那样会绕过
+     *       父窗直接点到身后的决斗场/主菜单）。</li>
+     * </ul>
+     *
+     * @param passThroughTarget 面板外触摸的转发目标（传父窗包装层）
+     * @return 拖拽层（宽高均为 MATCH_PARENT），调用方将其作为 overlay 子 view 加入父窗
+     */
+    public View createDraggableOverlay(View content, int designW, int designH,
+                                      View passThroughTarget) {
+        if (content == null) return null;
+        ViewGroup parent = (ViewGroup) content.getParent();
+        if (parent != null) parent.removeView(content);
+        DragFrameLayout layer = new DragFrameLayout(
+                content.getContext(), prefs, dialogId);
+        layer.setHostPopup(null);
+        layer.setPassThroughTarget(passThroughTarget);
+        layer.setDesignSize(designW, designH, DialogScale.factor(content.getContext()));
+        layer.setSwapForPortrait(false);
+        layer.setDragEnabled(true);
+        // 拖拽起始阈值抬到 14dp：overlay 里玩家主要是在选分类/选卡组/按确定，而默认
+        // DRAG_THRESHOLD=8px 在高密度屏上比手指按下的天然抖动还小，会把点击误判为拖动
+        // 并给列表/按钮补发 ACTION_CANCEL（拖一次之后整个面板点不动，用户反馈）。
+        // 14dp 仍是一次明显示意的拖动幅度，拖窗手感不受影响；其他弹窗继续用默认值。
+        layer.setDragThresholdPx(dp(content.getContext(), 14));
+        // 标记为 overlay 层：旋转重排后强制回真居中并清拖拽记忆位（无自有窗口锚点可依赖）
+        layer.setOverlayLayer(true);
+        // 与 PopupWindow 路径同一套限宽解算：直接用未限宽的设计尺寸会在竖屏/窄屏上把面板
+        // 撑得比屏宽还宽，右侧按钮整排落在屏外（用户反馈）
+        int[] fitted = orientedFitSize(content.getContext(), designW, designH, false);
+        FrameLayout.LayoutParams centerLp = new FrameLayout.LayoutParams(fitted[0], fitted[1]);
+        centerLp.gravity = Gravity.CENTER;
+        content.setLayoutParams(centerLp);
+        layer.addView(content);
+        layer.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        layer.setClipChildren(false);
+        if (hasSavedPosition) {
+            layer.restoreDragOffset(lastX, lastY);
+        }
+        return layer;
+    }
+
     /**
      * 按 dialog 单独启用/禁用拖拽（须在 {@link #setupDraggablePopup} 包装生效后调用）：
      * 用户规格——建主/局域网/单机/录像/玩家等待五个 dialog 对齐 C++ 定位弹窗不可
@@ -300,6 +421,41 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         if (popupWindow == null || region == null) return;
         if (!applyRegionAnchor(popupWindow, region, ANCHOR_TOP_RIGHT)) {
             addRegionAnchorRetryListener(popupWindow, region, ANCHOR_TOP_RIGHT);
+        }
+    }
+
+    /**
+     * 区域居中（包装层版，窗口宿主无关）：与 {@link #centerPopupInRegion} 同语义，但只拿到包装层，
+     * 因此 {@link DialogWindowHost} 的 Dialog 宿主也能用。几何按屏幕坐标以包装层为窗口参照解算
+     *（见 {@code applyRegionAnchorToWrapper}），跨窗口时不会错开一个窗口原点。
+     * 抬升守卫也在核心里按宿主判定，Dialog 宿主恒不命中。
+     */
+    public static void centerWrapperInRegion(View wrapper, View region) {
+        if (wrapper == null || region == null) return;
+        if (wrapper instanceof DragFrameLayout) {
+            ((DragFrameLayout) wrapper).setCenterRegion(region);
+        }
+        if (!applyRegionAnchorToWrapper(wrapper, region, ANCHOR_CENTER)) {
+            addWrapperAnchorRetryListener(wrapper, region, ANCHOR_CENTER);
+        }
+    }
+
+    /** 贴区域左缘 + 区域垂直居中（包装层版，同 {@link #dockPopupInRegionLeft}） */
+    public static void dockWrapperInRegionLeft(View wrapper, View region) {
+        if (wrapper == null || region == null) return;
+        if (wrapper instanceof DragFrameLayout) {
+            ((DragFrameLayout) wrapper).setCenterRegion(region, true);
+        }
+        if (!applyRegionAnchorToWrapper(wrapper, region, ANCHOR_DOCK_LEFT)) {
+            addWrapperAnchorRetryListener(wrapper, region, ANCHOR_DOCK_LEFT);
+        }
+    }
+
+    /** 贴区域右上角（包装层版，同 {@link #anchorPopupInRegionTopRight}） */
+    public static void anchorWrapperInRegionTopRight(View wrapper, View region) {
+        if (wrapper == null || region == null) return;
+        if (!applyRegionAnchorToWrapper(wrapper, region, ANCHOR_TOP_RIGHT)) {
+            addWrapperAnchorRetryListener(wrapper, region, ANCHOR_TOP_RIGHT);
         }
     }
     public void showPopup(PopupWindow popupWindow, View anchorView, int gravity, int xOffset, int yOffset) {

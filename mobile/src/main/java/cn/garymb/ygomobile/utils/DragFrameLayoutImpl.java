@@ -275,13 +275,17 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
         }
 
         /**
-         * 把本弹窗窗口重排到同类型窗口的最上层：直接对 PopupDecorView 做无动画的
-         * removeViewImmediate + addView，不走 PopupWindow.dismiss，避免误触发各对话框
-         * OnDismissListener 的业务清理；包装层实例与拖拽位移原样保留，位置与内容状态不丢失
+         * 把本弹窗所在窗口重排到同类型窗口的最上层：直接对窗口 decor（PopupDecorView 或
+         * Dialog 的 DecorView）做无动画的 removeViewImmediate + addView，不走 PopupWindow.dismiss
+         * 也不走 Dialog.dismiss，避免误触发各对话框 OnDismissListener 的业务清理；包装层实例与
+         * 拖拽位移原样保留，位置与内容状态不丢失。
+         * <p>置顶本身只依赖 decor 与其 WindowManager.LayoutParams，不依赖具体窗口类型，故宿主
+         * 换成 {@link PopupHost} 后 Dialog 窗也同语义工作（旧写法 hostPopup 恒为 null，Dialog 宿主
+         * 下点下层区域不会把该窗提到最前）。
          */
         protected void bringHostPopupToFront() {
-            PopupWindow popup = hostPopup;
-            if (popup == null || !popup.isShowing() || !isAttachedToWindow()) return;
+            PopupHost host = hostPopup;
+            if (host == null || !host.isShowing() || !isAttachedToWindow()) return;
             View decor = getRootView();
             if (decor == this) return;
             ViewGroup.LayoutParams raw = decor.getLayoutParams();
@@ -416,8 +420,12 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
 
                 case MotionEvent.ACTION_MOVE:
                     if (!dragging) {
-                        if (Math.abs(ev.getX() - downX) >= DRAG_THRESHOLD
-                                || Math.abs(ev.getY() - downY) >= DRAG_THRESHOLD) {
+                        // 阈值可覆写：默认 8px 在高密度屏上小于手指按下的天然抖动，会把普通点击
+                        // 误判为拖动并给子视图补发 CANCEL（同窗 overlay 里表现为拖一次后
+                        // 分类/卡组/确定全部点不动，用户反馈）
+                        float threshold = dragThresholdPx > 0f ? dragThresholdPx : DRAG_THRESHOLD;
+                        if (Math.abs(ev.getX() - downX) >= threshold
+                                || Math.abs(ev.getY() - downY) >= threshold) {
                             dragging = true;
                             performHapticFeedback(
                                     android.view.HapticFeedbackConstants.LONG_PRESS);

@@ -104,6 +104,17 @@
          返回处理。全屏非浮动（键盘只按 adjustResize 收缩）+ 透明背景 + 不压暗 -->
     <style name="AppTheme.BlockingLobbyDialog" parent="AppTheme.DeckManageDialog">
         <item name="android:backgroundDimEnabled">false</item>
+        <!-- 本窗是独立窗口，不会继承宿主 Activity 窗口的系统栏设置：不显式声明下面几项时
+             它自己把系统状态栏露出来（时间/通知图标），并按继承自 AppTheme 的 colorPrimaryDark
+             （colorNavy #0A032D）在状态栏那一行画一条深蓝底 —— 即用户反馈的「横屏顶部不正常的
+             深蓝色横条」。宿主 YGOProActivity 用的是 AppTheme.NativeGame（windowFullscreen=true），
+             原先的 PopupWindow 挂在 Activity 的 DecorView 内因此跟随其全屏；改 Dialog 承载后必须
+             在本主题上原样声明全屏 + 不绘制系统栏背景 + 系统栏全透明 -->
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="colorPrimaryDark">@android:color/transparent</item>
     </style>
 
     <style name="AppTheme.PopupOverlay.Bule" parent="ThemeOverlay.AppCompat.Dark">

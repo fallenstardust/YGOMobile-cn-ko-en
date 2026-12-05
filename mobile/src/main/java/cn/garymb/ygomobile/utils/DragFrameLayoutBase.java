@@ -68,6 +68,12 @@ abstract class DragFrameLayoutBase extends FrameLayout {
         protected float dragTX, dragTY;
         protected float startDragTX, startDragTY;
         protected boolean dragging;
+        /** 拖拽起始阈值（px）覆写；&lt;=0 表示用全局默认 {@code DRAG_THRESHOLD}。
+         *  <p>默认值 8 是<b>像素</b>（高密度屏上丕至 3dp），手指按下时的 natural jitter 很容易越过；
+         *  一旦 dragging 置真就会给子视图补发 ACTION_CANCEL，本次按钮/列表点击就废掉。
+         *  同窗 overlay 子窗里点击（选分类/选卡组/确定）远比拖动频繁，因此由
+         *  {@link DraggablePopupHelper#createDraggableOverlay} 把它抬到可按 dp 计的幅度。 */
+        protected float dragThresholdPx = -1f;
         /** 本弹窗是否可拖动（默认 true；经 {@link #setDragEnabled(PopupWindow, boolean)} 按 dialog 禁用，
          *  用户规格：建主/局域网/单机/录像/玩家等待对齐 C++ 定位弹窗不可拖） */
         protected boolean dragEnabled = true;
@@ -77,8 +83,10 @@ abstract class DragFrameLayoutBase extends FrameLayout {
         protected boolean dragPersistsPosition = true;
         protected boolean touchOnScrollable;
         protected boolean childConsumedDown;
-        /** 本层所属 PopupWindow：点击置顶时重排其窗口层级 */
-        protected PopupWindow hostPopup;
+        /** 本层所属窗口宿主（{@link android.widget.PopupWindow} 或 {@link DialogWindowHost} 的 Dialog）：
+         *  供区域重锚的在显/抬升守卫与点击置顶时重排其窗口层级；经 {@link PopupHost} 与具体窗口
+         *  类型解耦，使 Dialog 宿主也能拿到这三项能力 */
+        protected PopupHost hostPopup;
         /** 兜底转发目标（Activity decorView），null 表示不转发 */
         protected View passThroughTarget;
         /** 当前手势的转发目标：null 表示由本层自行处理 */
@@ -141,8 +149,19 @@ abstract class DragFrameLayoutBase extends FrameLayout {
             setClipChildren(false);
         }
 
-        void setHostPopup(PopupWindow popup) {
-            this.hostPopup = popup;
+        void setHostPopup(PopupHost host) {
+            this.hostPopup = host;
+        }
+
+        /**
+         * 宿主窗口此刻是否处于 {@link ImePopupAdjuster} 的输入法抬升态：区域锚定据此让路
+         *（抬升期间内容按贴住抬高后的聊天输入框临时定位，锚定 margin 会把内容拉回去造成重叠）。
+         * Dialog 宿主的适配器恒返回 false（它的抬高由 宿主抬升 以 translationY 实现，
+         * 与 margin 正交，两者不互踩）。
+         */
+        boolean isHostImeAdjusted() {
+            PopupHost host = hostPopup;
+            return host != null && host.isImeAdjusted();
         }
 
         void setPassThroughTarget(View target) {
@@ -163,6 +182,23 @@ abstract class DragFrameLayoutBase extends FrameLayout {
             this.dragPersistsPosition = persist;
         }
 
+        /** 覆写拖拽起始阈值（px）：传 &lt;=0 回到全局默认 */
+        void setDragThresholdPx(float px) {
+            this.dragThresholdPx = px;
+        }
+
+        /**
+         * 标记本层为「父窗同窗 overlay」（{@link DraggablePopupHelper#createDraggableOverlay}）：
+         * 旋转重排后强制回真居中并清除拖拽记忆位（它没有自己的窗口锚点，旧方向绝对平移量
+         * 在新方向会把面板推出屏外，用户反馈的“旋转后不回居中”）。
+         */
+        void setOverlayLayer(boolean overlay) {
+            this.overlayLayer = overlay;
+        }
+
+        /** 见 {@link #setOverlayLayer(boolean)} */
+        protected boolean overlayLayer;
+
         /** 把拖拽平移量施加/清零到全部子视图（层自身保持铺满窗口，命中与转发不受拖拽影响） */
         protected void applyDragOffsetToChildren() {
             for (int i = 0; i < getChildCount(); i++) {
@@ -180,6 +216,21 @@ abstract class DragFrameLayoutBase extends FrameLayout {
             startDragTY = 0f;
             setTranslationX(0f);
             setTranslationY(0f);
+            applyDragOffsetToChildren();
+        }
+
+        /**
+         * 回放已记忆的拖拽平移量（供同窗 overlay 使用）。
+         * <p>{@link #handleDrag} 在抬起时存的是「本层屏幕原点 + dragTX/Y」；overlay 层铺满父窗且
+         * 父窗为全屏（屏幕原点即 (0,0)），故存下来的数值就是纯平移量，重建包装层后按同值直接
+         * 回填 translation 即可，不必走 PopupWindow 路径那套 showAtLocation 窗口偏移回放
+         *（overlay 没有自己的窗口，也没有可按绝对坐标重放的锚点）。
+         */
+        void restoreDragOffset(float tx, float ty) {
+            dragTX = tx;
+            dragTY = ty;
+            startDragTX = tx;
+            startDragTY = ty;
             applyDragOffsetToChildren();
         }
 
@@ -542,15 +593,23 @@ abstract class DragFrameLayoutBase extends FrameLayout {
                 content.setLayoutParams(flp);
             }
             content.requestLayout();
-            if (centerRegionId != View.NO_ID && hostPopup != null) {
+            // 同窗 overlay 层：旋转后一律回真居中并清掉拖拽记忆位（用户规格）——它没有自己的
+            // 窗口锦点，旧方向的绝对平移量在新方向会把面板推到屏外，且叠加到新尺寸上就不居中
+            if (overlayLayer && (dragTX != 0f || dragTY != 0f)) {
+                clearDragOffset();
+                prefs.edit().remove(dialogId + PREF_X).remove(dialogId + PREF_Y).apply();
+            }
+            if (centerRegionId != View.NO_ID && hostPopup != null && hostPopup.isShowing()) {
                 View region = centerRegionRef != null ? centerRegionRef.get() : null;
                 if (region == null || !region.isAttachedToWindow()) {
                     Activity act = resolveActivity(getContext());
                     region = act != null ? act.findViewById(centerRegionId) : null;
                 }
                 if (region != null) {
-                    if (dockLeftInRegion) dockPopupInRegionLeft(hostPopup, region);
-                    else centerPopupInRegion(hostPopup, region);
+                    // 重锚走包装层版本（屏幕坐标解算）：Dialog 宿主下区域属 Activity 窗、本层属
+                    // Dialog 窗，不能再以 region.getRootView() 为窗口参照
+                    if (dockLeftInRegion) dockWrapperInRegionLeft(this, region);
+                    else centerWrapperInRegion(this, region);
                 }
             }
             if (collapsible) {
@@ -603,7 +662,14 @@ abstract class DragFrameLayoutBase extends FrameLayout {
             }
         }
 
-        /** 按当前区域几何重新解算本弹窗内容定位（输入法升降、可见区域变化后回到应有位置） */
+        /**
+         * 按当前区域几何重新解算本弹窗内容定位（输入法升降、可见区域变化后回到应有位置）。
+         * <p>本层就是包装层，改走 {@link #centerWrapperInRegion} / {@link #dockWrapperInRegionLeft}
+         * 系列而非 PopupWindow 版，
+         * 是为了让 Dialog 宿主（{@link DialogWindowHost}）的 lobby 窗也拿到同样的 IME 升降后重锚：
+         * 旧写法只能重锚 PopupWindow，Dialog 路径下 {@code hostPopup} 从未被赋值，区域锚定与
+         * 升降重锚静默失效（ lobby 窗靠整屏居中暂未暴露）。
+         */
         protected void reanchorToRegion() {
             View region = centerRegionRef != null ? centerRegionRef.get() : null;
             if (region == null || !region.isAttachedToWindow()) {
@@ -611,8 +677,8 @@ abstract class DragFrameLayoutBase extends FrameLayout {
                 region = act != null ? act.findViewById(centerRegionId) : null;
             }
             if (region == null) return;
-            if (dockLeftInRegion) dockPopupInRegionLeft(hostPopup, region);
-            else centerPopupInRegion(hostPopup, region);
+            if (dockLeftInRegion) dockWrapperInRegionLeft(this, region);
+            else centerWrapperInRegion(this, region);
         }
 }
 

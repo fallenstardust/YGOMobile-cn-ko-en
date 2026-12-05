@@ -63,6 +63,7 @@ import cn.garymb.ygomobile.ui.dialogs.lobby.SettingsDialog;
 import cn.garymb.ygomobile.ui.dialogs.lobby.SingleModeDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.CrashHandler;
+import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
@@ -307,6 +308,13 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
             mFullScreenUtils.onCreate();
         }
         mFullScreenUtils.fullscreen();
+        // Dialog 宿主窗（单人/局域网 lobby 窗）跟随本 Activity 重下一次窗口尺寸：WMS 在窗口首次
+        // 添加时把 MATCH_PARENT 解析成当时的屏幕像素值，旋转后不重下就停在旧方向大小——新方向
+        // 多出的半屏无人绘制（下半屏变黑）且旧边界外的触摸不会送达（看似界面卡死）。
+        // 放在 fullscreen() 之后，是为了让宿主窗同步到刚下发的沉浸标志（含 HIDE_NAVIGATION）；
+        // 否则本窗只隐状态栏不隐导航栏，横屏会重新露出手势托盘。
+        // 本入口覆盖 onCreate / 旋转重建 / onResume / 亮屏解冻全部四条路径。
+        DialogWindowHost.refreshAllForOrientation(this);
     }
 
     protected void initViews() {

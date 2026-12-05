@@ -10,7 +10,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.PopupWindow;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 
 import cn.garymb.ygomobile.lite.R;
 
@@ -28,15 +33,43 @@ import cn.garymb.ygomobile.lite.R;
  * 居中、按方向解算尺寸、内容区之外的触摸继续转发给 Activity，与 PopupWindow 版本行为
  * 一致；弹窗按用户规格不可拖动。窗口全屏非浮动（键盘只按 adjustResize 收缩）、透明
  * 背景、不压暗。
+ * <p>
+ * <b>系统栏必须逐位跟随宿主 Activity</b>：Dialog 是独立窗口，不会继承 Activity 窗口的
+ * {@code FLAG_FULLSCREEN} 与「是否绘制系统栏背景」。不处理时本窗自己把状态栏露出来并按
+ * 主题 {@code colorPrimaryDark} 画一条深蓝底（横屏顶部不正常的深蓝色横条，且带里显示系统
+ * 时间与通知图标），同时包装层按全屏解算的居中几何也随之错位。见 {@link #syncSystemBars}。
  */
 public class DialogWindowHost {
+    /**
+     * 在显宿主窗登记（仅主线程读写）：旋转重建时由 {@link #refreshAllForOrientation(Context)}
+     * 逐个重下窗口尺寸。show 时登记、dismiss 时摘除；即使调用方漏调 dismiss，refreshForOrientation
+     * 也会因 {@code isShowing()} 为假而跳过，并在这里顺手把已停显的条目清掉。
+     */
+    private static final List<DialogWindowHost> LIVE = new ArrayList<>();
+
     private final Dialog dialog;
+    /** 全窗口包装层（即 Dialog 的内容视图）：区域锚定、同窗 overlay 置顶都靠它 */
+    private View wrapper;
+    /** 内容居中基准区域（如 layout_game_right）；null = 整窗居中 */
+    private View centerRegion;
     private PopupWindow.OnDismissListener dismissListener;
 
     public DialogWindowHost(Context context, View contentView, int designW, int designH,
                             boolean swapForPortrait, String dialogId) {
+        this(context, contentView, designW, designH, swapForPortrait, dialogId, null, false);
+    }
+
+    /**
+     * @param centerRegion 内容居中基准区域（传 layout_game_right 等）；null = 整窗居中。
+     *                     登记后包装层会同时拿到旋转重排与 IME 升降后的自动重锚（两项原本
+     *                     只在 PopupWindow 宿主上生效）。
+     * @param dragEnabled  是否允许按住拖动（ lobby 定位弹窗按用户规格传 false）
+     */
+    public DialogWindowHost(Context context, View contentView, int designW, int designH,
+                            boolean swapForPortrait, String dialogId,
+                            View centerRegion, boolean dragEnabled) {
+        this.centerRegion = centerRegion;
         DraggablePopupHelper helper = new DraggablePopupHelper(context, dialogId);
-        View wrapper = helper.createFullWindowWrapper(contentView, designW, designH, swapForPortrait);
         dialog = new Dialog(context, R.style.AppTheme_BlockingLobbyDialog) {
             @Override
             public boolean dispatchKeyEvent(KeyEvent event) {
@@ -53,6 +86,10 @@ public class DialogWindowHost {
                 // 返回手势在个别 ROM/旧管线上直接走 onBackPressed：同样不关闭
             }
         };
+        // 先建 Dialog 再建包装层：包装层需要拿到窗口宿主（dialogHost(dialog)）才能做区域
+        // 锚定守卫与点击置顶，旧写法在 createFullWindowWrapper 里根本不传 host，三项能力静默失效
+        wrapper = helper.createFullWindowWrapper(contentView, designW, designH, swapForPortrait,
+                DraggablePopupHelper.dialogHost(dialog), centerRegion, dragEnabled);
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
         if (wrapper != null) {
@@ -72,7 +109,149 @@ public class DialogWindowHost {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
             window.setWindowAnimations(R.style.PopupCenterAnimation);
+            syncSystemBars(window);
         }
+    }
+
+    /**
+     * 换更区域锚定基准（旋转重建后区域视图换新实例时由调用方重设）：立刻重锚一次，
+     * 几何未就绪时由包装层上的重试监听逐帧等位。
+     */
+    public void setCenterRegion(View region) {
+        this.centerRegion = region;
+        if (wrapper == null) return;
+        if (region == null) {
+            // 回退整窗居中：归零上次锚定施加的 margin
+            DraggablePopupHelper.centerWrapperInRegion(wrapper, wrapper);
+            return;
+        }
+        DraggablePopupHelper.centerWrapperInRegion(wrapper, region);
+    }
+
+    /** 包装层（= Dialog 内容视图）：供同窗 overlay（子窗直接加为最后一个子 view）使用 */
+    public View getWrapper() {
+        return wrapper;
+    }
+
+    /**
+     * 在本窗内以最顶层 overlay 显示一个子视图（选卡组窗等父窗子窗用）。
+     * <p><b>为何走同窗 overlay而不是另开窗口</b>：子窗若仍是 PopupWindow，在 API 23+ 会作为子
+     * 视图挂进 Activity 的 DecorView，而本窗是独立窗口、层级恒在 Activity 窗口之上——于是子窗
+     * 看不见也点不动（用户反馈过的选不了 P2 卡组）。而把子窗也改成独立 Dialog 只会把同一个
+     * 问题推到下一层（子窗自己弹出的 EditTextDialog/YesOrNoDialog 又被挡住），而且依赖
+     * WMS 对同 token 不同类型窗口的排序结果。
+     * <p>改为加到包装层的<b>最后一个子 view</b>：FrameLayout 按子序绘制（最后 = 最上），触摸
+     * 派发从后往前命中（最后 = 最先拿事件），所以上层关系由视图树结构保证，不赌窗口层级；
+     * 父窗保持可见且仍在下面一层，也不需要为了子窗先把父窗隐藏（用户规格）。
+     *
+     * @param view    子窗内容（调用方自己保证尚未附着其它父视图）
+     * @param w,h     子窗尺寸，直接作为 LayoutParams 宽高传入（可传
+     *                {@code MATCH_PARENT}/{@code WRAP_CONTENT}）
+     * @param gravity 在本窗内的对齐方式（传 Gravity.CENTER 居中）
+     * @return 是否成功加入（未显示/包装层不可用时 false，调用方应退回原本的弹窗路径）
+     */
+    public boolean addOverlayChild(View view, int w, int h, int gravity) {
+        if (view == null || !(wrapper instanceof ViewGroup) || !dialog.isShowing()) return false;
+        ViewGroup parent = (ViewGroup) wrapper;
+        if (view.getParent() instanceof ViewGroup) {
+            ((ViewGroup) view.getParent()).removeView(view);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h, gravity);
+        // 此处**有意不**把 overlay 登记为手势独占层：isTouchOnGestureExclusiveView 是一全局
+        // 登记表且无自排除，而本 overlay 内部自己的拖拽层（DraggablePopupHelper
+        // #createDraggableOverlay）同样会查这张表，一登记它就把自己的按下当成「落在独占子视图
+        // 上」而跳过 handleDrag，子窗反而拖不动了（用户反馈的同一个现象）。父窗（lobby 定位
+        // 弹窗）本就 setDragEnabled(false)，不存在抢走 overlay 手势的可能，无需这层保护。
+        parent.addView(view, lp);
+        return true;
+    }
+
+    /** 移除同窗 overlay */
+    public void removeOverlayChild(View view) {
+        if (view == null) return;
+        if (view.getParent() == wrapper) {
+            ((ViewGroup) wrapper).removeView(view);
+        }
+    }
+
+    /** 本窗内是否已挂着该 overlay */
+    public boolean hasOverlayChild(View view) {
+        return view != null && view.getParent() == wrapper;
+    }
+
+    /**
+     * 把本窗锁成与宿主一致的全屏、无系统栏底窗：窗口级 FLAG_FULLSCREEN + 不绘制系统栏背景
+     * + 系统栏全透明，再按宿主 decor 的当前值同步一次沉浸标志。
+     * <p><b>不按宿主当前的 FLAG_FULLSCREEN 条件清除</b>：上一版写成「宿主没置位就
+     * clearFlags(FLAG_FULLSCREEN)」，而宿主窗口标志在横屏切换 / 输入法升降 / 部分 ROM 的
+     * 窗口重排后会被框架清掉，读到假就把主题（AppTheme.BlockingLobbyDialog 的
+     * windowFullscreen=true）已经带来的全屏一并抹掉——表现为横屏顶部重新露出系统状态栏
+     * 与时间/通知图标（背后透出 Activity 的 FallNavy 底色），同时窗口高度少一整条状态栏、
+     * 按全屏尺寸解算的弹窗被裁切。
+     */
+    private void syncSystemBars(Window window) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        applyImmersiveFlags(window);
+    }
+
+    /**
+     * 同步 decor 级沉浸标志：<b>以宿主 Activity decor 的当前值为准</b>。
+     * <p>上一版为了让旋转不再自激，把它改成只下发
+     * {@code SYSTEM_UI_FLAG_FULLSCREEN | LAYOUT_STABLE}，结果只隐了状态栏、<b>不隐导航栏</b>：
+     * 横屏下系统手势托盘重新露出来，本该沉浸式自动隐藏（用户反馈）。而 {@code HIDE_NAVIGATION /
+     * IMMERSIVE_STICKY / LAYOUT_*} 这套组合本就是 {@code FullScreenUtils} 按用户的「沉浸式」
+     * 设置在 Activity decor 上维护的唯一真源（旋转重建里 {@code setupFullScreen()} 会重新下发），
+     * 本窗自己重推一份反而与它分歧。
+     * <p>调用时机只在 show 后与旋转重建时（{@link #refreshForOrientation()}），<b>不挂在任何布局
+     * 监听上</b>；并且先比对再下发，值相同不重设，避开「在布局回调里改自身可见性→再触发布局」的自激。
+     */
+    private void applyImmersiveFlags(Window window) {
+        Context ctx = dialog.getContext();
+        int want;
+        if (ctx instanceof Activity) {
+            View activityDecor = ((Activity) ctx).getWindow().getDecorView();
+            // 宿主也没设（未启用沉浸式）时至少保证状态栏不露
+            int host = activityDecor.getSystemUiVisibility();
+            want = (host & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0
+                    ? host : (host | View.SYSTEM_UI_FLAG_FULLSCREEN);
+        } else {
+            want = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        }
+        View decor = window.getDecorView();
+        if (decor.getSystemUiVisibility() != want) {
+            decor.setSystemUiVisibility(want);
+        }
+    }
+
+    /**
+     * 旋转后刷新全部在显宿主窗。<b>必须由 Activity 的旋转重建流程显式调用</b>，不能靠在
+     * decor 上挂布局监听自觉。
+     * <p>为何必须这么做：WMS 在窗口首次添加时把 {@code MATCH_PARENT} 解析成<b>当时的屏幕像素
+     * 尺寸</b>；此后方向变了，若不重新下发一次 {@code setLayout}，本窗 surface 会停在旧方向的
+     * 宽度/高度上——新方向多出来的那半屏无人绘制（用户反馈的「屏幕下半部变黑」），且落在旧
+     * surface 边界外的触摸不会送达（看起来就是界面卡死点不动），从桌面切回仍复用这个坏 surface。
+     */
+    public static void refreshAllForOrientation(Context ctx) {
+        for (DialogWindowHost h : new ArrayList<>(LIVE)) {
+            h.refreshForOrientation();
+        }
+    }
+
+    /** 本窗按当前方向重解窗口尺寸与系统栏（幂等，可在 onResume / 方向自愈处重复调） */
+    private void refreshForOrientation() {
+        Window window = dialog.getWindow();
+        if (window == null || !dialog.isShowing()) return;
+        // 顺序重要：先同步系统栏（决定可用区高度），再按新屏幕重解窗口尺寸
+        syncSystemBars(window);
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        if (wrapper != null) {
+            wrapper.requestLayout();
+        }
+        // 面板尺寸/居中不在此重解：包装层已登记在 DraggablePopupHelper 的 ACTIVE_LAYERS，
+        // 由 rebuildUiForOrientation 尾部的 relayoutActivePopupsForOrientation 统一按新屏处理
     }
 
     /** 沿用 PopupWindow 的监听器类型：调用方原有的 internal/external 两层 dismiss 逻辑无需改动 */
@@ -97,15 +276,32 @@ public class DialogWindowHost {
         Window window = dialog.getWindow();
         if (window == null) return;
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        // 沿用宿主 Activity 的沉浸式系统栏标志：Dialog 是独立窗口，默认会重新露出系统栏，
-        // 使包装层的「全屏」尺寸与弹窗版不一致（内容居中与跨窗口触摸转发都以全屏为基准）
-        if (context instanceof Activity) {
-            View activityDecor = ((Activity) context).getWindow().getDecorView();
-            window.getDecorView().setSystemUiVisibility(activityDecor.getSystemUiVisibility());
+        // AppCompat 会在首次 show 的窗口装饰流程里按主题重设系统栏相关 flag，构造期的下发可能
+        // 被覆盖，故显示后再原样重做一次（否则状态栏仍露出并带一条深蓝底）
+        syncSystemBars(window);
+        // 再隔一帧重下一次 MATCH_PARENT：WMS 在首次 show 时把 MATCH_PARENT 解析为当时的屏幕
+        // 像素值，若本窗是从另一方向复用，需再下发一次才会按新屏幕重解（只做这一件事）
+        window.getDecorView().post(() -> {
+            Window w = dialog.getWindow();
+            if (w != null && dialog.isShowing()) {
+                w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT);
+            }
+        });
+        // 登记供旋转重建时统一重下窗口尺寸（先清掉本实例可能残留的旧条目，避免重显叠加）
+        pruneAndRegister();
+    }
+
+    private void pruneAndRegister() {
+        for (Iterator<DialogWindowHost> it = LIVE.iterator(); it.hasNext(); ) {
+            DialogWindowHost h = it.next();
+            if (h == this || !h.dialog.isShowing()) it.remove();
         }
+        LIVE.add(this);
     }
 
     public void dismiss() {
+        LIVE.remove(this);
         if (dialog.isShowing()) {
             dialog.dismiss();
         }

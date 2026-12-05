@@ -553,18 +553,40 @@ public abstract class DraggablePopupHelperBase {
      * 滞后于区域布局的中间态（旋转重建瞬间、IME 升降、决斗记录等铺屏转发层参与重排时
      * 更易命中）下直接 return 且不重试，弹窗 margin 永久停留旧值，表现为「旋转后询问/
      * 宣言弹窗不回 layout_game_right 中央」（用户反馈）。
+     * <p>本重载只服务 PopupWindow 宿主：先过 {@link ImePopupAdjuster} 的抬升守卫（抬升期间
+     * 不得锚定，否则 margin 会把内容拉回区域中央而与抬高后的聊天输入框重叠），再把包装层
+     * 交给窗口宿主无关的 {@link #applyRegionAnchorToWrapper}。
      */
     protected static boolean applyRegionAnchor(PopupWindow popupWindow, View region, int mode) {
         if (popupWindow == null || region == null) return true;
-        // 输入法抬升期间不锚定：此刻内容按「底边贴抬高后的聊天输入框上沿」临时定位，
-        // 锚定 margin 会把内容拉回区域中央而与输入框重叠（用户规格：互不遮挡）。返回 false
-        // 让重试监听继续等待，输入法收起后由 ImePopupAdjuster 还原时补做锚定，弹窗回到区域中央
+        // 输入法抬升期间不锚定：返回 false 让重试监听继续等待，输入法收起后由 ImePopupAdjuster
+        // 还原时补做锚定，弹窗回到区域中央
         if (ImePopupAdjuster.isAdjusted(popupWindow)) return false;
-        if (region.getWidth() <= 0 || region.getHeight() <= 0) return false;
-        View wrapper = popupWindow.getContentView();
+        return applyRegionAnchorToWrapper(popupWindow.getContentView(), region, mode);
+    }
+
+    /**
+     * 区域锚定的真正实现（<b>窗口宿主无关</b>）：只需包装层与目标区域，因此 PopupWindow 宿主
+     * 与 {@link DialogWindowHost} 的 Dialog 宿主共用同一条路径——这也是把 hostPopup 抽成
+     * {@link PopupHost} 后 Dialog 窗能拿到区域锚定的前提。
+     * <p><b>基准取屏幕坐标、且以包装层自身为「窗口」参照</b>，不再用 {@code region.getRootView()}：
+     * PopupWindow 在 API 23+ 是 Activity DecorView 的子视图，区域与包装层同窗、原点相同，旧写法
+     * 巧合成立；而 Dialog 宿主是<b>另一个全屏窗口</b>，区域属 Activity 窗、包装层属 Dialog 窗，
+     * 按 in-window 坐标相减会在 Dialog 窗被输入法收缩后错开一整段状态栏/键盘高度，把内容锚歪。
+     * 同窗情形下屏幕坐标与窗口坐标只差一个常量偏移，公式结果不变，故对现有弹窗行为零影响。
+     */
+    protected static boolean applyRegionAnchorToWrapper(View wrapper, View region, int mode) {
+        if (wrapper == null || region == null) return true;
+        // 输入法抬升期间不锚定（守卫经 {@link PopupHost} 随宿主走，两种窗口类型共用一条判定）：
+        // 此时内容按「底边贴抬高后的聊天输入框上沿」临时定位，margin 会把内容拉回区域中央而与
+        // 输入框重叠（用户规格：互不遮挡）。返回 false 让重试监听继续等，由还原时补做
+        if (wrapper instanceof DragFrameLayout && ((DragFrameLayout) wrapper).isHostImeAdjusted()) {
+            return false;
+        }
         if (!(wrapper instanceof ViewGroup)) return true;
         ViewGroup wrapperGroup = (ViewGroup) wrapper;
         if (wrapperGroup.getChildCount() == 0) return true;
+        if (region.getWidth() <= 0 || region.getHeight() <= 0) return false;
         // 三种锚定同语义「每次绝对贴区域」：归零上次拖拽/重排施加的平移（含子视图），
         // 残留平移叠加 margin 会把内容推出可视区（标题缺顶、「▼」消失、弹窗无法取消）
         if (wrapper instanceof DragFrameLayout) {
@@ -578,14 +600,13 @@ public abstract class DraggablePopupHelperBase {
         if (!(raw instanceof FrameLayout.LayoutParams)) return true;
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) raw;
 
-        View window = region.getRootView();
-        int winW = window.getWidth();
-        int winH = window.getHeight();
+        int winW = wrapper.getWidth();
+        int winH = wrapper.getHeight();
         if (winW <= 0 || winH <= 0) return false;
         int[] regionLoc = new int[2];
-        region.getLocationInWindow(regionLoc);
+        region.getLocationOnScreen(regionLoc);
         int[] winLoc = new int[2];
-        window.getLocationInWindow(winLoc);
+        wrapper.getLocationOnScreen(winLoc);
         switch (mode) {
             case ANCHOR_DOCK_LEFT: {
                 // 内容宽：优先用已解算的布局宽（旋转重排前已置为 fitted 宽），未布局时退回实测宽
@@ -632,6 +653,23 @@ public abstract class DraggablePopupHelperBase {
                     @Override
                     public void onGlobalLayout() {
                         if (applyRegionAnchor(popupWindow, region, mode)) {
+                            region.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                        }
+                    }
+                });
+    }
+
+    /**
+     * 包装层版重试监听（{@link #applyRegionAnchorToWrapper} 的配套）：供 Dialog 宿主与
+     * {@link DragFrameLayout} 自身的旋转/IME 重锚使用。同样只在几何就绪后才摘除。
+     */
+    protected static void addWrapperAnchorRetryListener(
+            final View wrapper, final View region, final int mode) {
+        region.getViewTreeObserver().addOnGlobalLayoutListener(
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        if (applyRegionAnchorToWrapper(wrapper, region, mode)) {
                             region.getViewTreeObserver().removeOnGlobalLayoutListener(this);
                         }
                     }
