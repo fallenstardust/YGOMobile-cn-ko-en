@@ -401,7 +401,11 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
             isPaused = false;
             // 管线超时兜底态随新会话复位（防上一会话因渲染缺位进入的瞬时落位判定残留）
             pacer.resetStallState();
-            skipTurn = startTurn > 1 ? startTurn - 1 : 0;
+            // 待跳过的回合数＝起始回合号（对齐 replay_mode.cpp BUTTON_LOAD_REPLAY → StartReplay：
+            // 输入框值 N 直接作 skip_turn（N==1 时置 0 不快进），落点在第 N 条 MSG_NEW_TURN，
+            // 而该条本身就是第 N 回合的开头。旧写法传 startTurn-1，落点提前一回合，
+            // 填 3 却从第 2 回合开始播）
+            skipTurn = startTurn > 1 ? startTurn : 0;
             isSkipping = skipTurn > 0;
             notifyHint(ReplayReportUtil.buildReplayInfo(replayData, startTurn, chatFrameCount));
             pumpThread = new Thread(() -> pump(gen), "ReplayPump");
