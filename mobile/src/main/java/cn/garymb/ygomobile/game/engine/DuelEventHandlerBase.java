@@ -282,10 +282,15 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         // 发动回合结束时失效，而客户端无显式失效通讯，下一个 MSG_NEW_TURN 即已跨过
         // 该 End Phase，此刻清除与效果寿命对齐（duelclient.cpp 仅瞬时高亮 40 帧，无持久态可照抄）
         engine.field.clearHintZoneMarks();
-        // tag 队友切换（对齐 duelclient.cpp MSG_NEW_TURN L2879-2885：isTag 且非首回合时，
-        // 该队每过一回合在主力/队友间轮换；player 为协议索引即队伍索引，不做 LocalPlayer 换算）
+        // tag 队友切换（对齐 duelclient.cpp MSG_NEW_TURN L2859/L2881-2886）：C++ 先做
+        // player = LocalPlayer(报文值) 再按该下标翻转 tag_player[player]，而 tag_player 与
+        // hostname/clientname 同为「本地视角左右侧」语义（drawing.cpp L1036-1049 按
+        // tag_player[0] 选 hostname/hostname_tag 画左侧）；报文里的是协议队伍号，本端后手时
+        // (duelIsFirst=false) 两者左右相反，旧写法直接拿协议号当本地下标翻转，翻的是对面那一侧，
+        // 本方 tag_player[0] 因此始终为假、左侧永远显示本人昵称而轮不到队友（用户反馈）
         if (engine.field.isTag && engine.field.turnCount != 1) {
-            if (player == 0) {
+            final int localTurnSide = engine.localPlayer(player & 1);
+            if (localTurnSide == 0) {
                 engine.tagPlayer[0] = !engine.tagPlayer[0];
             } else {
                 engine.tagPlayer[1] = !engine.tagPlayer[1];

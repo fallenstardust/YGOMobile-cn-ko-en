@@ -151,6 +151,10 @@ public class DuelViewpointManager {
         String tmpNameTag = a.nameTag;
         a.nameTag = b.nameTag;
         b.nameTag = tmpNameTag;
+        // 同上：观战手动切视角也是左右换位，tag_player（本地视角左右侧索引）随名字一并对调
+        boolean tmpTagPlayer = engine.tagPlayer[0];
+        engine.tagPlayer[0] = engine.tagPlayer[1];
+        engine.tagPlayer[1] = tmpTagPlayer;
     }
 
     /**
@@ -215,10 +219,14 @@ public class DuelViewpointManager {
         String tmpName = a.name;
         a.name = b.name;
         b.name = tmpName;
-        // tag 队友名随视角一并左右对调（对齐 C++ ReplaySwap 的 hostname_tag↔clientname_tag swap）
         String tmpNameTag = a.nameTag;
         a.nameTag = b.nameTag;
         b.nameTag = tmpNameTag;
+        // tag_player 同为本地视角左右侧索引（displayName 按 localIdx 取），两支队左右换位后
+        // 「哪一侧此刻由队友在场」必须随 names 一同对调，否则切视角后两侧名字错一位
+        boolean tmpTagPlayer = engine.tagPlayer[0];
+        engine.tagPlayer[0] = engine.tagPlayer[1];
+        engine.tagPlayer[1] = tmpTagPlayer;
         int tmpLp = a.lp;
         a.lp = b.lp;
         b.lp = tmpLp;
