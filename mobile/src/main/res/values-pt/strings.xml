@@ -186,6 +186,8 @@
     <string name="select_deck">Escolher deck</string>
     <string name="solo_mode">Modo solo</string>
     <string name="bot_p2_deck_label">Deck do P2:</string>
+    <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
+    <string name="duel_waiting_player">Aguardando %1$s</string>
     <string name="bot_tag_max_select">O modo TAG permite escolher até 3 IAs. Toque em um item já selecionado para cancelá-lo antes de trocar.</string>
     <string name="bot_favorite_added">%1$s adicionado aos favoritos, movido para o topo da lista</string>
     <string name="bot_favorite_removed">%1$s removido dos favoritos, voltou à posição original</string>

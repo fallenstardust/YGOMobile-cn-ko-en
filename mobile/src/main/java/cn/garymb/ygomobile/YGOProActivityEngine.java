@@ -102,6 +102,9 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
         engine = new GameEngine(soundManager);
         engine.setListener(engineCallback);
         engine.setPlayerName(Constants.PlayerName);
+        // 提示栏取字符串资源需用本 Activity 上下文（BaseActivity 按各 Activity 的 Resources 覆写
+        // 游戏语言，Application 上下文会退回系统语言）
+        engine.setUiContext(this);
 
         TextureLoader.get().init();
 

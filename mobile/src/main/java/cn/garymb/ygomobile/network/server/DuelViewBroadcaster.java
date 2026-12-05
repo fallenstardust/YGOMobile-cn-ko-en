@@ -48,9 +48,17 @@ final class DuelViewBroadcaster implements YGOProtocol {
             return;
         }
         byte[] waiting = new byte[]{(byte) EngineMessage.MSG_WAITING};
+        // 「在等谁」扩展包（本工程私有）：MSG_WAITING 无载荷且系统串不带占位符，客户端只能显示
+        // 「等待行动中...」；同批发一条带应答席位号的包，提示栏就能补成「等待<某人>行动中...」
+        byte[] waitingSeat = new byte[]{(byte) (acting != null ? (acting.type & 0xFF) : 0xFF)};
         // MSG_WAITING 发给除应答席位以外的全部决斗位（对齐 tag_duel.cpp L1580-1582）
         for (ServerConnection other : analyzer.room.otherSeats(acting)) {
             other.send(STOC_GAME_MSG, waiting);
+            other.send(STOC_WAITING_PLAYER, waitingSeat);
+        }
+        // 观战同样需要知道在等谁（对齐 gframe：观战也收到 MSG_WAITING）
+        for (ServerConnection o : analyzer.room.observers) {
+            o.send(STOC_WAITING_PLAYER, waitingSeat);
         }
         if (analyzer.room.hostInfo.timeLimit != 0) {
             int team = playerid;

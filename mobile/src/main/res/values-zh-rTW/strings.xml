@@ -583,6 +583,8 @@
     <string name="settings_native_game_mode_summary">比原版有更多新功能</string>
     <string name="solo_mode">純單人模式</string>
     <string name="bot_p2_deck_label">P2卡組：</string>
+    <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
+    <string name="duel_waiting_player">等待%1$s行動中</string>
     <string name="bot_tag_max_select">TAG模式最多選擇3個人機，請先點擊已選條目取消後再換人</string>
     <string name="bot_favorite_added">已收藏 %1$s，該人機已置頂到列表頂部</string>
     <string name="bot_favorite_removed">已取消收藏 %1$s，該人機已回到列表原位</string>

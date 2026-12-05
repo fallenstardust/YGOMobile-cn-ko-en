@@ -109,6 +109,17 @@ public interface YGOProtocol {
      * 客户端据此在对应头像上显示「重连中」（转圈 + 半透黑底）/ 恢复 / 已离开。
      */
     int STOC_PEER_LINK_STATE = 0x27;
+    /**
+     * 当前正在等待谁应答（本工程扩展包号）：载荷 {@code [seat(1B)]}，seat 为大厅座位号 0..3，
+     * 255 = 服务端未记下具体席位（引擎主动要求重答等）。
+     * <p>服务端在每次挂出询问后、与 MSG_WAITING 同批发给除应答席位以外的全部端（含观战）。
+     * gframe 的 MSG_WAITING 本身不带载荷且系统串 1390~1392 不带占位符，无法从协议里
+     * 知道“在等谁”；本包补齐那个信息，客户端据此把提示栏的「等待行动中...」补成
+     * 「等待<该席位昵称>行动中...」（用户规格）。
+     * <p>只发席位号不发名字：昵称由客户端按自己的 {@code seatNames} 与「隐藏玩家昵称」
+     * 开关渲染，与血条/聊天栏同一口径，不会把未脱敏的名字泄到提示栏。
+     */
+    int STOC_WAITING_PLAYER = 0x28;
 
     int ERRMSG_JOINERROR = 0x1;
     int ERRMSG_DECKERROR = 0x2;

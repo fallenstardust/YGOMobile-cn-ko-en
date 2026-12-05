@@ -85,6 +85,11 @@ public class DuelClient implements YGOProtocol {
          */
         default void onPeerLinkState(int seat, int state) {}
         /**
+         * STOC_WAITING_PLAYER（本工程扩展）：服务端此刻正等该席位应答，其余端处于
+         * 「等待行动中」状态。seat 为大厅座位号 0..3，255 = 服务端未记下具体席位。
+         */
+        default void onWaitingPlayer(int seat) {}
+        /**
          * STOC_FIELD_FINISH：服务端给本连接的定向局面快照批次已发完（紧接
          * {@code STOC_DECK_COUNT + MSG_RELOAD_FIELD + 各区刷新} 之后）。中途才接入的观战手上没有
          * 开局帧，据本包判定“局面已齐”，切进决斗界面并回填回合态。
@@ -387,6 +392,9 @@ public class DuelClient implements YGOProtocol {
                 case STOC_PEER_LINK_STATE:
                     handlePeerLinkState(buf);
                     break;
+                case STOC_WAITING_PLAYER:
+                    handleWaitingPlayer(buf);
+                    break;
                 case STOC_TP_RESULT:
                 case STOC_LEAVE_GAME:
                     break;
@@ -518,6 +526,13 @@ public class DuelClient implements YGOProtocol {
     private void handlePeerLinkState(ByteBuffer buf) {
         if (buf.remaining() < 2 || listener == null) return;
         listener.onPeerLinkState(buf.get() & 0xFF, buf.get() & 0xFF);
+    }
+
+    /** STOC_WAITING_PLAYER 载荷：{@code [seat]}（本工程扩展）；空载荷按未知席位上报。 */
+    private void handleWaitingPlayer(ByteBuffer buf) {
+        if (listener == null) return;
+        int seat = buf.remaining() >= 1 ? (buf.get() & 0xFF) : 0xFF;
+        listener.onWaitingPlayer(seat);
     }
 
     private void handleChat(ByteBuffer buf) {
@@ -813,6 +828,7 @@ public class DuelClient implements YGOProtocol {
             case STOC_UNDO_STATE: return "STOC_UNDO_STATE";
             case STOC_RESUME_ACK: return "STOC_RESUME_ACK";
             case STOC_PEER_LINK_STATE: return "STOC_PEER_LINK_STATE";
+            case STOC_WAITING_PLAYER: return "STOC_WAITING_PLAYER";
             case STOC_FIELD_FINISH: return "STOC_FIELD_FINISH";
             default: return "UNKNOWN_STOC";
         }

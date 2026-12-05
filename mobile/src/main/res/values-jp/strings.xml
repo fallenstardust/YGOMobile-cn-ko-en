@@ -190,6 +190,8 @@
     <string name="select_deck">デッキを選択</string>
     <string name="solo_mode">ソロモード</string>
     <string name="bot_p2_deck_label">P2デッキ：</string>
+    <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
+    <string name="duel_waiting_player">%1$sの行動を待っています</string>
     <string name="bot_tag_max_select">TAGモードではAIを最大3体まで選択できます。差し替えるには選択済みの項目をタップして解除してください。</string>
     <string name="bot_favorite_added">%1$s をお気に入りに追加しました。リストの先頭に移動しました</string>
     <string name="bot_favorite_removed">%1$s をお気に入りから解除しました。元の位置に戻りました</string>

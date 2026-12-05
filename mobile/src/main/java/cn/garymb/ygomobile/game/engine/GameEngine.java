@@ -345,6 +345,23 @@ public class GameEngine {
         this.listener = listener;
     }
 
+    /**
+     * 决斗界面上下文（建引擎后由 YGOProActivity 注入）：提示栏需要取 Android 字符串资源
+     *（gframe 系统串 1390~1392 不带占位符，无法直接填入人名）。
+     * 必须用 Activity 而非 Application：{@code BaseActivity} 是按各 Activity 的 Resources
+     * 覆写游戏语言的，Application 上下文会退回系统语言。
+     */
+    private android.content.Context uiContext;
+
+    public void setUiContext(android.content.Context ctx) {
+        this.uiContext = ctx;
+    }
+
+    /** 界面上下文（未经 YGOProActivity 注入时可能为 null，调用方需自行退回无上下文写法） */
+    public android.content.Context uiContext() {
+        return uiContext;
+    }
+
     public GameField getField() {
         return field;
     }
@@ -590,6 +607,14 @@ public class GameEngine {
     /** STOC_PEER_LINK_STATE：某席位掉线/重连成功/宽限耗尽 */
     public void onPeerLinkState(int seat, int state) {
         connection.onServerPeerLinkState(seat, state);
+    }
+
+    /**
+     * STOC_WAITING_PLAYER（本工程扩展）：服务端记下当前正在等应答的席位，并刷新已在显示的
+     * 等待提示（提示栏本来就要等下一条通讯才重画，不刷则新席位到了还挂着旧名字）。
+     */
+    public void onWaitingPlayer(int seat) {
+        hintManager.setWaitingSeat(seat);
     }
 
     /**

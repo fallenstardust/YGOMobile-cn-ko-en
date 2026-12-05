@@ -87,6 +87,13 @@ public class DuelStocHandler implements DuelClient.ClientListener {
     }
 
     @Override
+    public void onWaitingPlayer(int seat) {
+        // STOC_WAITING_PLAYER（本工程扩展）：记下「此刻在等哪个席位」，由等待提示拼成
+        // 「等待<昵称>行动中...」；连上第三方 gframe 主机时收不到本包，seat 保持 -1，提示退回原文
+        engine.onWaitingPlayer(seat);
+    }
+
+    @Override
     public void onPacketReceived(int proto, ByteBuffer data) {
         Log.d(TAG, "Unhandled packet: " + String.format("0x%02X", proto));
     }
@@ -196,6 +203,8 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         // 经 updateBGM 按 DUEL 场景起播
         // 对局开场清理残留提示（对齐 game.cpp CloseGameWindow L2426 stHintMsg->setVisible(false)）
         engine.hintManager.stopWaitHint();
+        // 新一局作废上一局的「在等谁」席位（服务端会在本局首次挂询问时重新下发）
+        engine.hintManager.setWaitingSeat(-1);
         engine.hintManager.postDuelHintHide();
     }
 
@@ -218,6 +227,7 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         engine.setEngineState(GameEngine.GameState.DUEL_END);
         engine.soundManager.stopBGM();
         engine.hintManager.stopWaitHint();
+        engine.hintManager.setWaitingSeat(-1);
         engine.hintManager.postDuelHintHide();
     }
 
