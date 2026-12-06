@@ -4,9 +4,11 @@ import cn.garymb.ygomobile.game.replay.ReplayPosSnap;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeMap;
 
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -234,6 +236,18 @@ public class GameField {
     final int[] keepExtra = new int[2];
     boolean pilesWiped;
     public int[] extraPCount = new int[2];
+    /**
+     * 玩家级持续描述提示（对齐 client_field.h L91 {@code std::map<int,int> player_desc_hints[2]}，
+     * 并在 {@code ClientField::Clear()} 一并清空）：MSG_PLAYER_HINT 的 PHINT_DESC_ADD/REMOVE 按
+     * desc id 计数（同一提示被多个效果挂上时 >1，撤到 0 才消失）——如「珍珠的加护/限制-A」类
+     * 挂在玩家身上而不是某张卡上的持续效果。
+     * <p>旧实现只取了 CARD_QUESTION 那一支做「不可确认墓地」，其余提示整条丢弃（本端所没有
+     * “玩家级 descHints 通道”的真相）；现已接上，由血条点击的玩家信息气泡列出。
+     * 下标为本地视角侧（0=我方）；引擎派发线程写、主线程读（同在串行派发链上）。
+     */
+    @SuppressWarnings("unchecked")
+    public final TreeMap<Integer, Integer>[] playerDescHints =
+            new TreeMap[]{new TreeMap<>(), new TreeMap<>()};
     public long disabledField;
     /** 待落地的「禁用区域」选择结果（本地视角，位布局同 disabledField）：
      *  {@code Duel.SelectDisableField} 类脚本在玩家选完格子后立刻 Duel.Hint(HINT_ZONE) 宣告同一列，
@@ -484,6 +498,10 @@ public class GameField {
         pendulumPreludeR = null;
         pendulumSelectPending = false;
         cantCheckGrave = false;
+        // 玩家级持续提示随场清零（对齐 client_field.cpp Clear 的 player_desc_hints[].clear()），
+        // 否则上一局的「谁身上挂着哪些提示」会带到下一局的气泡里
+        playerDescHints[0].clear();
+        playerDescHints[1].clear();
         tagSurrender = false;
         tagTeammateSurrender = false;
         currentPlayer = 0;
@@ -1009,15 +1027,42 @@ public class GameField {
     }
 
     /**
-     * 玩家级描述提示（对齐 duelclient.cpp MSG_PLAYER_HINT L4139-4150）：仅当 CARD_QUESTION（谜题）
-     * 提示挂在本地玩家（localPlayer==0）时，ADD 置、REMOVE 清 cantCheckGrave「不可确认墓地」禁止态，
-     * 由本端点击墓地处（GameFieldControllerBase.showCardCommandMenu）拦截弹 cmdmenudialog。对方座位
-     *（localPlayer==1）挂同类提示由其各自客户端自行禁止，本端墓地不受影响，故此处直接忽略。
+     * 玩家级描述提示（对齐 duelclient.cpp MSG_PLAYER_HINT L4135-4166）：CARD_QUESTION（谜题）提示挂在
+     * 本地玩家（localPlayer==0）时只切 cantCheckGrave「不可确认墓地」禁止态、不记进提示表（与 C++ 同一
+     * if/else 分支），由本端点击墓地处（GameFieldControllerBase.showCardCommandMenu）拦截弹 cmdmenudialog；
+     * 其余提示按 desc id 计数记进 {@link #playerDescHints}，由血条信息气泡列出让玩家看到身上挂着的
+     * 持续效果（用户新规格）。对方座位（localPlayer==1）挂同类提示由其各自客户端自行禁止，
+     * 本端墓地不受影响，但两侧的玩家级提示都要记（气泡两侧都得能查到）。
      */
     public void applyPlayerHint(int localPlayer, int hintType, int value) {
         if (value == CARD_QUESTION && localPlayer == 0) {
             cantCheckGrave = (hintType == PHINT_DESC_ADD);
+            return;
         }
+        if (localPlayer < 0 || localPlayer >= playerDescHints.length) return;
+        TreeMap<Integer, Integer> hints = playerDescHints[localPlayer];
+        if (hintType == PHINT_DESC_ADD) {
+            Integer cur = hints.get(value);
+            hints.put(value, cur == null ? 1 : cur + 1);
+        } else if (hintType == PHINT_DESC_REMOVE) {
+            // 只减已存在的键：C++ 的 map::operator[] 会凭空造出一个 -1 条目并永远挂在提示里
+            // （remove 比 add 多时即此），本端遇不到就不记，同计数归零一样删除
+            Integer cur = hints.get(value);
+            if (cur == null) return;
+            if (cur - 1 <= 0) hints.remove(value);
+            else hints.put(value, cur - 1);
+        }
+    }
+
+    /**
+     * 该侧此刻挂着的玩家级提示 desc id（按 id 升序，与 C++ {@code std::map} 迭代序一致）：
+     * 取快照返回，调用方（主线程以外的渲染/文本组装）不会与后续 ADD/REMOVE 交叉。
+     */
+    public List<Integer> playerHintIds(int localSide) {
+        if (localSide < 0 || localSide >= playerDescHints.length) return Collections.emptyList();
+        TreeMap<Integer, Integer> hints = playerDescHints[localSide];
+        if (hints.isEmpty()) return Collections.emptyList();
+        return new ArrayList<>(hints.keySet());
     }
 
     public void addChainTarget(int localControler, int location, int sequence) {

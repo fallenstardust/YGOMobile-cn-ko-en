@@ -206,6 +206,10 @@
     <!-- 等待提示主语：gframe 系统串 1390~1392（等待行动中…）不带占位符，故本串只提供
          「等待<某人>行动中」骨架，末尾省略号仍按系统串的轮换帧数拼在后面 -->
     <string name="duel_waiting_player">Waiting for %1$s</string>
+    <!-- 点击双方血条的信息气泡（对齐 gframe event_handler.cpp 悬停玩家区的 stTip）：tag 模式列出
+         队友昵称，「行动中」标出该队此刻在场行动的选手；先攻/后攻直接用系统串 100/101 -->
+    <string name="lp_tip_teammate">Teammate: %1$s</string>
+    <string name="lp_tip_acting">(acting)</string>
     <string name="bot_tag_max_select">TAG mode allows up to 3 AI opponents. Tap a selected item to cancel it before swapping.</string>
     <string name="bot_favorite_added">Favorited %1$s, moved to the top of the list</string>
     <string name="bot_favorite_removed">Removed %1$s from favorites, returned to its original position</string>

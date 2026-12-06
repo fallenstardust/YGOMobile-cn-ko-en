@@ -204,6 +204,9 @@
     <string name="bot_p2_deck_label">P2 덱:</string>
     <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
     <string name="duel_waiting_player">%1$s 행동 대기 중</string>
+    <!-- 点击双方血条的玩家信息气泡（对齐 gframe event_handler.cpp 悬停玩家区的 stTip） -->
+    <string name="lp_tip_teammate">팀원: %1$s</string>
+    <string name="lp_tip_acting">(행동 중)</string>
     <string name="bot_tag_max_select">TAG 모드에서는 AI를 최대 3개까지 선택할 수 있습니다. 교체하려면 선택된 항목을 눌러 취소하세요.</string>
     <string name="bot_favorite_added">%1$s 즐겨찾기 추가됨, 목록 맨 위로 이동했습니다</string>
     <string name="bot_favorite_removed">%1$s 즐겨찾기 해제됨, 원래 위치로 돌아갔습니다</string>
