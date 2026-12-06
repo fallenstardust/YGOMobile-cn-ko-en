@@ -9,59 +9,95 @@
     android:orientation="vertical"
     android:padding="4dp">
 
-    <!-- 顶部标题行：关键词文本 + 命中数量 + 关闭按钮 -->
+    <!-- 顶部区（用户新规格：关键词不再和三个按钮挤在同一行）：Java 侧按本容器的实测高
+         解算面板总高（chrome），故两个按钮行与关键词行都算进「非列表」开销 -->
     <LinearLayout
+        android:id="@+id/layout_keyword_card_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="4dp"
-        android:paddingBottom="4dp">
+        android:orientation="vertical">
 
-        <ImageButton
-            android:id="@+id/btn_dialog_collapse"
-            android:layout_width="wrap_content"
+        <!-- 按钮行：收缩把手与宫格切换键左对齐、间距 2dp，关闭键留在行末（Space weight=1 顶开） -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:src="@drawable/baseline_keyboard_arrow_down_24"
-            android:background="@drawable/selected_light"
-            android:scaleType="centerInside"
-            android:adjustViewBounds="true"/>
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp">
 
-        <TextView
-            android:id="@+id/tv_keyword_card_title"
-            android:layout_width="0dp"
+            <ImageButton
+                android:id="@+id/btn_dialog_collapse"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:src="@drawable/baseline_keyboard_arrow_down_24"
+                android:background="@drawable/selected_light"
+                android:scaleType="centerInside"
+                android:adjustViewBounds="true" />
+
+            <!-- 展现模式切换（用户新规格）：图标始终表示当前模式（宫格态显宫格图标、列表态显列表图标），
+                 点一下翻态并把开关单独存一份设置项（与三页搜索结果的开关互不影响） -->
+            <ImageButton
+                android:id="@+id/btn_keyword_card_view_mode"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/click_transparent_background"
+                android:contentDescription="@null"
+                android:padding="4dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_view_list_24" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1" />
+
+            <ImageButton
+                android:id="@+id/btn_keyword_card_close"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:background="@drawable/click_transparent_background"
+                android:contentDescription="@null"
+                android:padding="4dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_failed" />
+        </LinearLayout>
+
+        <!-- 关键词与命中数量单独一行：关键词过长在自身尾部省略（weight=1+ellipsize），
+             数量固定完整显示不被挤出；收缩态横条仍是「关键词（数量）」单串，由 Java 侧拼 -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:layout_marginStart="2dp"
-            android:text="@string/searchresult"
-            android:textColor="@color/white"
-            android:textSize="9sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp"
+            android:paddingTop="1dp"
+            android:paddingBottom="4dp">
 
-        <!-- 命中数量：不参与 weight 伸缩、固定完整显示（关键词过长只省略前面的关键词） -->
-        <TextView
-            android:id="@+id/tv_keyword_card_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="2dp"
-            android:maxLines="1"
-            android:textColor="@color/holo_blue_bright"
-            android:textSize="9sp" />
+            <TextView
+                android:id="@+id/tv_keyword_card_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/searchresult"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
 
-        <ImageButton
-            android:id="@+id/btn_keyword_card_close"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:background="@drawable/click_transparent_background"
-            android:contentDescription="@null"
-            android:padding="4dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_failed"/>
+            <TextView
+                android:id="@+id/tv_keyword_card_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:maxLines="1"
+                android:textColor="@color/holo_blue_bright"
+                android:textSize="9sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- 列表区高度由 Java 侧按 layout_game_right 区域高解算后面板总高固定，本处用 weight 精确
-         占满「面板高 - 标题行 - 根内边距」的剩余空间：条目全部装得下时一屏完整显示无滚动，
+         占满「面板高 - 顶部区 - 根内边距」的剩余空间：条目全部装得下时一屏完整显示无滚动，
          装不下时可视区恰为剩余高度，滚动条可一直滚到最后一张卡（不再被窗口下沿裁掉） -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rv_keyword_card_list"

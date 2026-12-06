@@ -92,6 +92,12 @@ public interface Constants {
     String PREF_CARD_SEARCH_RESULT_GRID = "pref_key_card_search_result_grid";
     String PREF_DECK_MANAGE_RESULT_GRID = "pref_key_deck_manage_result_grid";
     int PREF_DEF_RESULT_GRID = 0;
+    /**
+     * 决斗内「关键词卡片列表」弹窗自己的展现开关（用户新规格：与上面三页各存一份，互不影响）
+     * 与该页宫格列数（一行 3 张）
+     */
+    String PREF_KEYWORD_DIALOG_RESULT_GRID = "pref_key_keyword_card_result_grid";
+    int KEYWORD_DIALOG_RESULT_GRID_SPAN = 3;
 
     String SETTINGS_COVER = "settings_game_diy_card_cover";
     String SETTINGS_AVATAR = "settings_game_avatar";

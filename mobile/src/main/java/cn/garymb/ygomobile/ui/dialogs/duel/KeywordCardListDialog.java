@@ -10,9 +10,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.PopupWindow;
 import android.widget.TextView;
 
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -24,6 +26,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.game.deck.DeckCardAdapter;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
@@ -42,7 +46,11 @@ import ocgcore.data.Card;
  * 决斗可继续，点面板外或右上角关闭收起。列表 item 与 adapter 复用卡组编辑搜索结果的
  * {@link DeckCardAdapter}（独立模式构造，无拖拽、点击仅回调外部刷新左侧详情面板）。
  *
- * <p>高度解算：面板始终单列，总高由 {@code layout_game_right} 的**区域高**为上限解算——
+ * <p>展现两种（用户新规格）：行列表与一行 3 张的宫格，切换键在关闭键左侧，开关单独存一份
+ * 设置项（{@code Constants.PREF_KEYWORD_DIALOG_RESULT_GRID}，与决斗内卡组编辑器/卡查页/卡组编辑页
+ * 三页的开关互不影响）；宫格列数钉成 3，卡宽按面板内宽反推。
+ *
+ * <p>高度解算：总高由 {@code layout_game_right} 的**区域高**为上限解算——
  * 命中条目全部装得下时收缩到内容总高（一屏完整显示、无需滚动），装不下时限幅到区域可用高、
  * 差额交由 RecyclerView 内部滚动。内容因此恒完整落在区域内，不会溢出窗口下沿而被裁掉
  *（旧实现用 WRAP_CONTENT 交由整窗高测量，竖屏区域只占 2/3 屏高时列表底部被裁、
@@ -72,7 +80,8 @@ public class KeywordCardListDialog {
     private final View root;
     private final TextView tvTitle;
     private final RecyclerView recyclerView;
-    /** 标题行（tvTitle 的父容器）：其实测高与根上下内边距合计为面板「非列表」开销 */
+    /** 顶部区容器（按钮行 + 关键词行，用户新规格后拆成两行）：其实测高与根上下内边距合计为
+     *  面板「非列表」开销；旧版取 tvTitle 的父级，那现在只是关键词那一行，会少算一个按钮行的高 */
     private final View titleRow;
     /** 内容根左右内边距之和（px）：条目与标题行的可用宽 = 面板宽 - 该值 */
     private final int rootPadH;
@@ -80,10 +89,23 @@ public class KeywordCardListDialog {
     private final int rootPadV;
     /** 条目可用宽（px）：解算条目/标题行实测高时统一以此限定宽度 */
     private final int innerWidthPx;
-    /** 命中卡片数：面板高解算依据（条目布局定高，故总高 = 条目高 × 数量） */
+    /** 命中卡片数：面板高解算依据（条目布局定高，故总高 = 条目高 × 行数） */
     private final int cardCount;
-    /** 单条目实测高（px）：-1 表示尚未测量；条目高只随 density 变化，测一次后复用 */
+    /** 单条目实测高（px）：-1 表示尚未测量；条目高只随 density 与展现模式变化 */
     private int itemHeightPx = -1;
+    /** 实测高属于哪一态（行/宫格）：条目布局随模式换掉，跨态的旧值作废 */
+    private boolean itemHeightMeasuredForGrid;
+    /** 展现模式（用户新规格）：true = 一行 3 张的宫格，false = 原来的行列表；
+     *  开关单独存一份设置项（Constants.PREF_KEYWORD_DIALOG_RESULT_GRID），
+     *  与决斗内卡组编辑器/卡查页/卡组编辑页三页的开关互不影响 */
+    private boolean gridMode;
+    /** 宫格列数固定 3（用户新规格），卡宽据此反推而不是按宽度推列数 */
+    private final int gridSpan = Constants.KEYWORD_DIALOG_RESULT_GRID_SPAN;
+    /** 宫格切换键（在关闭键左侧）：图标始终表示当前模式 */
+    private final ImageButton btnViewMode;
+    /** 面板收口回调（用户新规格）：卡详的关键词高亮随本面板的挂/收一并挂/摘，
+     *  涵盖点关闭、点面板外与旋转收口等所有路径 */
+    private Runnable onDismissListener;
 
     public KeywordCardListDialog(Context context, ImageLoader imageLoader, View anchor,
                                  List<Card> cards, String keyword,
@@ -92,7 +114,8 @@ public class KeywordCardListDialog {
         this.anchor = anchor;
         this.root = LayoutInflater.from(context).inflate(R.layout.dialog_keyword_card_list, null);
         this.tvTitle = root.findViewById(R.id.tv_keyword_card_title);
-        this.titleRow = (View) tvTitle.getParent();
+        View header = root.findViewById(R.id.layout_keyword_card_header);
+        this.titleRow = header != null ? header : (View) tvTitle.getParent();
         this.panelWidthPx = dp2px(PANEL_WIDTH_DP);
         this.rootPadH = root.getPaddingLeft() + root.getPaddingRight();
         this.rootPadV = root.getPaddingTop() + root.getPaddingBottom();
@@ -100,11 +123,18 @@ public class KeywordCardListDialog {
         this.cardCount = cards == null ? 0 : cards.size();
 
         this.recyclerView = root.findViewById(R.id.rv_keyword_card_list);
-        recyclerView.setLayoutManager(new LinearLayoutManager(context));
+        // 展现模式读一次本页设置项（缺省行列表）：布局管理器与条目布局必须同一帧成对换上
+        this.gridMode = AppsSettings.get().getIntSettings(Constants.PREF_KEYWORD_DIALOG_RESULT_GRID,
+                Constants.PREF_DEF_RESULT_GRID) == 1;
+        applyLayoutManager();
         this.adapter = new DeckCardAdapter(imageLoader, card -> {
             // 条目点击刷新左侧详情面板（外部回调），面板保持打开以便继续链式点关键词
             if (onCardClick != null) onCardClick.onCardClick(card);
         });
+        adapter.setGridLayout(gridMode);
+        // 列数钉成 3，卡宽按面板内宽反推（否则窄面板按宽度只能推两列）
+        adapter.setGridSpanCount(gridMode ? gridSpan : 0);
+        applyGridCardSize();
         adapter.setCards(cards);
         recyclerView.setAdapter(adapter);
 
@@ -118,6 +148,9 @@ public class KeywordCardListDialog {
         String title = keywordText + countText;
 
         root.findViewById(R.id.btn_keyword_card_close).setOnClickListener(v -> dismiss());
+        this.btnViewMode = root.findViewById(R.id.btn_keyword_card_view_mode);
+        this.btnViewMode.setOnClickListener(v -> toggleViewMode());
+        refreshViewModeIcon();
 
         // 非模态 + 高度按区域可用高解算（见 {@link #resolvePanelHeightPx}）：结果少时收缩到最后一张卡，
         // 结果多时不超出 layout_game_right，剩余条目交由列表内部滚动
@@ -129,6 +162,11 @@ public class KeywordCardListDialog {
         // 输入法弹出时让本面板窗口被压缩、内容随之上移（ADJUST_NOTHING 会把键盘压在全屏面板后面）；
         // 键盘收起后由 DragFrameLayout.onSizeChanged 按区域重新解算贴左缘定位，使面板回到原位。
         popupWindow.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // 收口送达回调（外部据此摘除关键词高亮供体）：不覆盖 DraggablePopupHelper 自己的监听，
+        // 它只在 setupDraggablePopup 里挂触摸/布局监听，本监听在后续调用中才设
+        popupWindow.setOnDismissListener(() -> {
+            if (onDismissListener != null) onDismissListener.run();
+        });
 
         // 复用 DraggablePopupHelper：可拖拽移动并记忆位置、旋转按新区域重排重居中
         draggableHelper = new DraggablePopupHelper(context, DIALOG_ID);
@@ -211,13 +249,65 @@ public class KeywordCardListDialog {
     }
 
     /**
-     * 解算面板总高：标题行 + 全部条目总高，且不超过 {@code layout_game_right} 内留给面板的高度。
+     * 展现模式切换键（用户新规格）：翻态后把条目布局与布局管理器成对换上，写回本页
+     * 自己的设置项，再按新的行数重解面板高（宫格行数少，面板随之变矮）。
+     * <p>点击回调不在布局过程中，换 LayoutManager 可当场做。
+     */
+    private void toggleViewMode() {
+        gridMode = !gridMode;
+        AppsSettings.get().saveIntSettings(Constants.PREF_KEYWORD_DIALOG_RESULT_GRID,
+                gridMode ? 1 : 0);
+        adapter.setGridLayout(gridMode);
+        adapter.setGridSpanCount(gridMode ? gridSpan : 0);
+        applyLayoutManager();
+        applyGridCardSize();
+        refreshViewModeIcon();
+        applyPanelHeight(resolvePanelHeightPx());
+    }
+
+    /** 布局管理器与展现模式同档（宫格态配 GridLayoutManager，行态配 LinearLayoutManager） */
+    private void applyLayoutManager() {
+        recyclerView.setLayoutManager(gridMode
+                ? new GridLayoutManager(context, gridSpan)
+                : new LinearLayoutManager(context));
+    }
+
+    /** 宫格卡面默认宽高比（item_deck_card_grid 的容器 40×58）：反推卡高用 */
+    private static final float GRID_CARD_H_OF_W = 58f / 40f;
+
+    /**
+     * 宫格态的卡宽按面板内宽等分三列反推（单格宽 - 条目左右内边距），高按默认宽高比等比；
+     * 切回行列表时传 0 让适配器不再写尺寸，条目回到布局文件里的默认卡面大小（行态观感不变）。
+     */
+    private void applyGridCardSize() {
+        if (!gridMode) {
+            adapter.setCardSize(0, 0);
+            return;
+        }
+        int cell = innerWidthPx / Math.max(1, gridSpan);
+        int cardW = Math.max(1, cell - 2 * dp2px(DeckCardAdapter.GRID_ITEM_PADDING_DP));
+        adapter.setCardSize(cardW, Math.round(cardW * GRID_CARD_H_OF_W));
+    }
+
+    /** 展现模式按钮的图标即当前模式：宫格→宫格图标，列表→列表图标 */
+    private void refreshViewModeIcon() {
+        if (btnViewMode == null) return;
+        btnViewMode.setImageResource(gridMode
+                ? R.drawable.ic_view_grid_24 : R.drawable.ic_view_list_24);
+    }
+
+    /**
+     * 解算面板总高：标题行 + 全部条目总高（宫格态按行数 = 张数/列数 向上取整），
+     * 且不超过 {@code layout_game_right} 内留给面板的高度。
      * 全部条目装得下时面板收缩到内容总高（一屏完整显示、无需滚动）；装不下时限幅到区域可用高，
      * 列表可视区恰为剩余高度，因而滚到最底一定能看到最后一张卡。
      */
     private int resolvePanelHeightPx() {
         int chrome = rootPadV + measureViewHeight(titleRow);
-        int listH = measureItemHeightPx() * Math.max(0, cardCount);
+        int rows = gridMode
+                ? (cardCount + Math.max(1, gridSpan) - 1) / Math.max(1, gridSpan)
+                : cardCount;
+        int listH = measureItemHeightPx() * Math.max(0, rows);
         int avail = regionAvailableHeightPx();
         if (avail > 0) {
             listH = Math.min(listH, Math.max(0, avail - chrome));
@@ -235,12 +325,14 @@ public class KeywordCardListDialog {
         return Math.max(dp2px(24), DialogScale.screenMetrics(context).heightPixels - safe);
     }
 
-    /** 单条目实测高（含 item 内边距）：按面板内宽限定宽度、高度不限，测一次后复用 */
+    /** 单条目实测高（含 item 内边距）：按面板内宽限定宽度、高度不限；换展现模式重新量 */
     private int measureItemHeightPx() {
-        if (itemHeightPx > 0) return itemHeightPx;
-        View probe = LayoutInflater.from(context)
-                .inflate(R.layout.item_deck_card_horizontal, recyclerView, false);
+        if (itemHeightPx > 0 && itemHeightMeasuredForGrid == gridMode) return itemHeightPx;
+        View probe = LayoutInflater.from(context).inflate(gridMode
+                ? R.layout.item_deck_card_grid : R.layout.item_deck_card_horizontal,
+                recyclerView, false);
         itemHeightPx = measureViewHeight(probe);
+        itemHeightMeasuredForGrid = gridMode;
         return itemHeightPx;
     }
 
@@ -276,6 +368,11 @@ public class KeywordCardListDialog {
         if (popupWindow != null && popupWindow.isShowing()) {
             popupWindow.dismiss();
         }
+    }
+
+    /** 挂面板收口回调（点关闭/点面板外/主动 dismiss 均会触发一次） */
+    public void setOnDismissListener(Runnable listener) {
+        onDismissListener = listener;
     }
 
     public boolean isShowing() {

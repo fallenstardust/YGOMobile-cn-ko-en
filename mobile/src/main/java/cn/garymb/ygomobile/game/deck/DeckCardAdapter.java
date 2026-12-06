@@ -64,6 +64,8 @@ public class DeckCardAdapter extends RecyclerView.Adapter<DeckCardAdapter.CardVi
      * 缺省 false 走行列表，由 {@code CardSearcherManager} 按本页设置项初始化
      */
     private boolean mGrid;
+    /** 钉住的宫格列数（0＝按可用宽推导）：见 {@link #setGridSpanCount(int)} */
+    private int mGridSpan;
 
     public DeckCardAdapter(ImageLoader imageLoader, DeckEditorManager editorManager, DeckInfo.Type deckType, CardDragHelper dragHelper) {
         this.imageLoader = imageLoader;
@@ -145,8 +147,9 @@ public class DeckCardAdapter extends RecyclerView.Adapter<DeckCardAdapter.CardVi
     private static final int VIEW_TYPE_LIST = 1;
     private static final int VIEW_TYPE_GRID = 2;
 
-    /** item_deck_card_grid 根节点的内边距（dp），与布局文件里的 padding 同口径，算列数时要算进单格宽 */
-    private static final float GRID_ITEM_PADDING_DP = 3f;
+    /** item_deck_card_grid 根节点的内边距（dp），与布局文件里的 padding 同口径，算列数时要算进单格宽；
+     *  钉列数的页面（决斗内关键词卡片列表）也要按同一口径反推卡宽，故公开 */
+    public static final float GRID_ITEM_PADDING_DP = 3f;
 
     /**
      * 攻守数字字号上限在卡组编辑器里的再放大倍数：宫格卡图要与列表态同尺寸（比卡查页的宫格
@@ -185,6 +188,22 @@ public class DeckCardAdapter extends RecyclerView.Adapter<DeckCardAdapter.CardVi
     }
 
     /**
+     * 钉住宫格列数（&gt;0 生效，0＝按可用宽/单格宽自己推，卡组编辑器原行为）：
+     * 决斗内关键词卡片列表弹窗面板很窄，按宽度推只能放两列，而用户要求那里固定一行 3 张，
+     * 故由该页把列数钉住并把卡宽算到刚好填满三列（见 KeywordCardListDialog）。
+     */
+    public void setGridSpanCount(int span) {
+        if (mGridSpan == span) return;
+        mGridSpan = Math.max(0, span);
+        notifyDataSetChanged();
+    }
+
+    /** 当前钉住的宫格列数（0＝未钉，由布局宽度推导） */
+    public int getGridSpanCount() {
+        return mGridSpan;
+    }
+
+    /**
      * 按当前展现模式装配布局管理器：宫格 = GridLayoutManager（列数 = 列表可用宽 / 单格宽，
      * 单格宽 = 卡组网格下发的 {@link #setCardSize} 卡宽 + 条目内边距，即卡图与行模式同大小，
      * 宽度或卡尺寸还没量出来时先给 1 列兜底，由调用方在两者就位后复核）；
@@ -205,7 +224,7 @@ public class DeckCardAdapter extends RecyclerView.Adapter<DeckCardAdapter.CardVi
         int cell = (mCardWidth > 0 ? mCardWidth : YGOUtil.dp2px(40f))
                 + YGOUtil.dp2px(GRID_ITEM_PADDING_DP * 2);
         int avail = list.getWidth() - list.getPaddingLeft() - list.getPaddingRight();
-        int span = avail > 0 ? Math.max(1, avail / cell) : 1;
+        int span = mGridSpan > 0 ? mGridSpan : (avail > 0 ? Math.max(1, avail / cell) : 1);
         if (lm instanceof GridLayoutManager) {
             if (((GridLayoutManager) lm).getSpanCount() != span) {
                 ((GridLayoutManager) lm).setSpanCount(span);
