@@ -237,7 +237,19 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
                 .setCustomAnimations(R.anim.push_in, R.anim.push_out,
                         R.anim.push_in, R.anim.push_out)
                 .add(R.id.fragment_content, mFragment).commit();
-        getSupportActionBar().hide();
+        hideSupportActionBar();
+    }
+
+    /**
+     * 主题已换成无 AppCompat ActionBar 的 {@code AppTheme.Home}（缘由见 styles.xml 里该主题的
+     * 注释：ActionBarOverlayLayout 按 stable 状态栏高度给内容加顶边距，与本页不要 ActionBar 事实
+     * 相互矛盾，还会在开头闪一下标题栏）：正常情况下这里取到 null，保留判空与 hide 入口，
+     * 防有人把主题换回带 ActionBar 那套时又静默地重新装上那层偏移。
+     */
+    private void hideSupportActionBar() {
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().hide();
+        }
     }
 
     /** 页签下标 → 该页 fragment（与 {@link #onTabSelected} 的分流一一对应，恢复现场用） */

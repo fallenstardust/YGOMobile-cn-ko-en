@@ -15,6 +15,18 @@
         <item name="windowNoTitle">false</item>
     </style>
 
+    <!-- 主界面（MainActivity）专用：不要 AppCompat ActionBar。AppTheme 里 windowActionBar=true
+    会让 AppCompat 给窗口装上 ActionBarOverlayLayout，它按 getStableInsetTop()（「所有系统栏都
+    可见」时的状态栏高度，不随状态栏是否隐藏而归零）给内容顶部加偏移，再减去 ActionBar 高度；
+    而本页在 initBottomNavigationBar 里立刻 hide() 掉那个 ActionBar（高度计 0），偏移便原样留下：
+    平时它正好被状态栏盖住看不出来，一旦本页做沉浸式（隐藏状态栏）就裸露成一条只有背景的
+    顶部空带（用户反馈）。主界面本就不要 ActionBar，去掉这层还顺带消掉开头的标题栏闪现。
+    本主题只翻 AppCompat 那两个属性（android: 前缀的两个在 AppTheme 里已是 false/true）。 -->
+    <style name="AppTheme.Home" parent="AppTheme">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+    </style>
+
     <style name="AppTheme.Mycard" parent="AppBaseTheme">
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorNavy</item>
