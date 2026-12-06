@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    大厅专属底部功能行（4 按钮 + 聊天输入框），挂在 DialogLayerHost 的宿主窗口根上。
+
+    与决斗底部行（layout_game_right 里的 layout_bottom_action_row / et_chat_input）完全分开：
+    本行的输入框与宿主窗口同属一个窗口，因此点它抬输入法时由系统直接压缩宿主窗口
+    （非浮动 + ADJUST_RESIZE）——底部行贴住键盘上沿、宿主窗内的弹窗层（Gravity.CENTER）
+    同步上移，整组随键盘一起抬高，不需要任何测距补偿代码。决斗那一行留给决斗弹窗
+    经 ImePopupAdjuster 联动，两边互不影响。
+
+    大厅态按用户规格只留 4 个按钮（CardDetailPanel.setLobbyButtonsVisible 以 GONE 收掉
+    决斗记录与加速动画），故本行不放 btn_note / btn_speed。
+
+    id 一律加 _lobby_ 前缀，不得复用 btn_settings / et_chat_input 等 Activity 侧同名 id：
+    宿主窗与 Activity 窗是两棵独立视图树，复用 id 会让 findViewById 取到另一棵树里的
+    实例、监听挂错对象（用户此前反馈过的“点了没反应”同源问题）。
+
+    按钮宽度取 @dimen/lobby_chat_row_height（竖屏 30dp / 横屏 25dp）成方形，与决斗行
+    “每键近正方形 + 输入框占余下宽度”的外观一致；行高本身由该 dimen 跨方向切换。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layout_lobby_chat_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_gravity="bottom"
+    android:clipChildren="false"
+    android:gravity="bottom"
+    android:orientation="horizontal"
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp">
+
+    <!-- 4 按钮组：wrap_content 靠左，输入框 weight=1 铺满其余宽度（与横屏决斗行同布局策略） -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btn_lobby_settings"
+            android:layout_width="@dimen/lobby_chat_row_height"
+            android:layout_height="@dimen/lobby_chat_row_height"
+            android:adjustViewBounds="true"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:contentDescription="@null"
+            android:padding="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/setting" />
+
+        <ImageButton
+            android:id="@+id/btn_lobby_sound"
+            android:layout_width="@dimen/lobby_chat_row_height"
+            android:layout_height="@dimen/lobby_chat_row_height"
+            android:layout_marginStart="@dimen/lobby_chat_row_btn_gap"
+            android:adjustViewBounds="true"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:contentDescription="@null"
+            android:padding="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_volume_on" />
+
+        <ImageButton
+            android:id="@+id/btn_lobby_emote"
+            android:layout_width="@dimen/lobby_chat_row_height"
+            android:layout_height="@dimen/lobby_chat_row_height"
+            android:layout_marginStart="@dimen/lobby_chat_row_btn_gap"
+            android:adjustViewBounds="true"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:contentDescription="@null"
+            android:padding="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_emoticon" />
+
+        <ImageButton
+            android:id="@+id/btn_lobby_chat"
+            android:layout_width="@dimen/lobby_chat_row_height"
+            android:layout_height="@dimen/lobby_chat_row_height"
+            android:layout_marginStart="@dimen/lobby_chat_row_btn_gap"
+            android:adjustViewBounds="true"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:contentDescription="@null"
+            android:padding="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/rename" />
+    </LinearLayout>
+
+    <!--
+        聊天输入框：minWidth/minHeight 归零，否则 EditText 默认最小高（约 48dp）会高于
+        行高并把整行顶起（与决斗行同一条已验证结论）。flagNoExtractUi 必带：横屏全屏
+        输入法（extract）会盖住整屏，宿主窗内的弹窗层随之看不见也点不到。
+    -->
+    <EditText
+        android:id="@+id/et_lobby_chat_input"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/lobby_chat_row_height"
+        android:layout_weight="1"
+        android:layout_marginStart="4dp"
+        android:background="@drawable/ygopro_base_background"
+        android:gravity="center_vertical"
+        android:imeOptions="actionSend|flagNoExtractUi"
+        android:inputType="text"
+        android:maxLines="1"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        android:textColor="@color/white"
+        android:textSize="9sp" />
+</LinearLayout>

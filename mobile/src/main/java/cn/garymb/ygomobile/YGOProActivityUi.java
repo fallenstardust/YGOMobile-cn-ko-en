@@ -63,6 +63,7 @@ import cn.garymb.ygomobile.ui.dialogs.lobby.SettingsDialog;
 import cn.garymb.ygomobile.ui.dialogs.lobby.SingleModeDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.CrashHandler;
+import cn.garymb.ygomobile.utils.DialogLayerHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
@@ -595,6 +596,9 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         lanModeDialog = null;
         createHostDialog = null;
         playerWaitingDialog = null;
+        // 大厅宿主窗：上面的各窗 dismiss 只会收起自己的层，宿主窗本身（及其持有的 Activity
+        // 与整棵视图树）必须在这里释放，否则销毁后单例仍引用已死 Activity
+        DialogLayerHost.release();
         // 释放设置弹窗（独立 PopupWindow，显示中销毁会 WindowLeaked）并清引用
         if (settingsDialog != null) {
             settingsDialog.dismiss();

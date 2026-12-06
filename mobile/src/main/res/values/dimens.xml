@@ -129,4 +129,9 @@
     <dimen name="mycard_rank_text_size">16sp</dimen>
     <dimen name="mycard_win_text_size">16sp</dimen>
     <dimen name="mycard_lose_text_size">16sp</dimen>
+
+    <!-- 大厅专属底部行（4 按钮 + 聊天输入框）高度：与决斗底部行同基准，
+         竖屏 30dp（layout-port/layout_game_right.xml）/ 横屏 25dp（values-land 覆盖） -->
+    <dimen name="lobby_chat_row_height">30dp</dimen>
+    <dimen name="lobby_chat_row_btn_gap">2dp</dimen>
 </resources>

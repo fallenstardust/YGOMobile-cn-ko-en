@@ -600,6 +600,10 @@ public class ReplayModeDialog {
     public void reshow(View anchorView) {
         if (popupWindow == null || draggableHelper == null || popupWindow.isShowing()) return;
         refreshListPreservingSelection();
+        // 本窗按用户规格隐掉复用而不是重建，而面板尺寸只在首次 show 时按当时方向解算过一次；
+        // 旋转又不会重建本窗（Activity 声明了 configChanges），不重解就会沿用另一方向的比例
+        //（与 SingleMode/Lan 同一类问题，用户反馈的横屏下显示不完）
+        DraggablePopupHelper.refitPopupForOrientation(popupWindow);
         draggableHelper.showPopup(popupWindow, anchorView);
     }
 

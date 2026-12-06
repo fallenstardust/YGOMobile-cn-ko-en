@@ -124,7 +124,8 @@
                 android:gravity="center"
                 android:inputType="number"
                 android:text="8000"
-                android:textColor="#FFFFFF" />
+                android:textSize="12sp"
+                android:textColor="@color/white" />
         </LinearLayout>
     </LinearLayout>
 
@@ -186,7 +187,8 @@
                 android:gravity="center"
                 android:inputType="number"
                 android:text="5"
-                android:textColor="#FFFFFF" />
+                android:textSize="12sp"
+                android:textColor="@color/white" />
         </LinearLayout>
     </LinearLayout>
 
@@ -223,7 +225,8 @@
                 android:gravity="center"
                 android:inputType="number"
                 android:text="180"
-                android:textColor="#FFFFFF" />
+                android:textSize="12sp"
+                android:textColor="@color/white" />
         </LinearLayout>
 
         <LinearLayout
@@ -252,7 +255,8 @@
                 android:gravity="center"
                 android:inputType="number"
                 android:text="1"
-                android:textColor="#FFFFFF" />
+                android:textSize="12sp"
+                android:textColor="@color/white" />
         </LinearLayout>
     </LinearLayout>
 

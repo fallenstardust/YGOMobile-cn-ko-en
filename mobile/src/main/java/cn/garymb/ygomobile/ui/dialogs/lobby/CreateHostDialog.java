@@ -273,6 +273,9 @@ public class CreateHostDialog {
         if (popupWindow == null || draggableHelper == null) return;
         if (popupWindow.isShowing()) return;
         hiddenForReuse = false;
+        // 与 SingleMode/Lan/Replay 同一类问题：本窗隐掉复用而不重建，面板尺寸只在首次 show 时
+        // 按当时方向解算过，不重解就在另一方向沿用旧比例（旋转后重开高度超屏、显示不完）
+        DraggablePopupHelper.refitPopupForOrientation(popupWindow);
         draggableHelper.showPopup(popupWindow, anchorView);
     }
 

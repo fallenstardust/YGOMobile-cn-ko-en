@@ -56,7 +56,7 @@ public class DialogWindowHost {
 
     public DialogWindowHost(Context context, View contentView, int designW, int designH,
                             boolean swapForPortrait, String dialogId) {
-        this(context, contentView, designW, designH, swapForPortrait, dialogId, null, false);
+        this(context, contentView, designW, designH, swapForPortrait, dialogId, null, false, false);
     }
 
     /**
@@ -68,6 +68,25 @@ public class DialogWindowHost {
     public DialogWindowHost(Context context, View contentView, int designW, int designH,
                             boolean swapForPortrait, String dialogId,
                             View centerRegion, boolean dragEnabled) {
+        this(context, contentView, designW, designH, swapForPortrait, dialogId,
+                centerRegion, dragEnabled, false);
+    }
+
+    /**
+     * 以调用方自备的<b>全屏根视图</b>建宿主窗（{@link DialogLayerHost} 与用）。
+     * <p>与普通 lobby 弹窗的区别：普通弹窗的根就是居中面板，尺寸由 orientedFitSize 解算；
+     * 而宿主窗的根是一块铺满屏幕的容器，底下放常驻底部行（聊天输入框）、上面逐层叠弹窗，
+     * 所以不能套居中面板包装层，直接拿调用方的根作为 Dialog 内容。
+     */
+    public static DialogWindowHost forLayeredRoot(Context context, View layeredRoot,
+                                                 String dialogId) {
+        return new DialogWindowHost(context, layeredRoot, 0, 0, false, dialogId,
+                null, false, true);
+    }
+
+    private DialogWindowHost(Context context, View contentView, int designW, int designH,
+                             boolean swapForPortrait, String dialogId,
+                             View centerRegion, boolean dragEnabled, boolean layeredRoot) {
         this.centerRegion = centerRegion;
         DraggablePopupHelper helper = new DraggablePopupHelper(context, dialogId);
         dialog = new Dialog(context, R.style.AppTheme_BlockingLobbyDialog) {
@@ -88,8 +107,10 @@ public class DialogWindowHost {
         };
         // 先建 Dialog 再建包装层：包装层需要拿到窗口宿主（dialogHost(dialog)）才能做区域
         // 锚定守卫与点击置顶，旧写法在 createFullWindowWrapper 里根本不传 host，三项能力静默失效
-        wrapper = helper.createFullWindowWrapper(contentView, designW, designH, swapForPortrait,
-                DraggablePopupHelper.dialogHost(dialog), centerRegion, dragEnabled);
+        wrapper = layeredRoot
+                ? prepareLayeredRoot(contentView)
+                : helper.createFullWindowWrapper(contentView, designW, designH, swapForPortrait,
+                        DraggablePopupHelper.dialogHost(dialog), centerRegion, dragEnabled);
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
         if (wrapper != null) {
@@ -279,6 +300,10 @@ public class DialogWindowHost {
         // AppCompat 会在首次 show 的窗口装饰流程里按主题重设系统栏相关 flag，构造期的下发可能
         // 被覆盖，故显示后再原样重做一次（否则状态栏仍露出并带一条深蓝底）
         syncSystemBars(window);
+        // 按当前方向重解面板尺寸：本窗可能被隐掉复用（canReshow/reshow）而不是重建，而创建时的
+        // 尺寸只按当时方向算过一次；Activity 又声明了 configChanges 不会重建本窗，不重解就会沿用
+        // 另一方向的宽高比例（竖屏创建→横屏重显时高度超屏、上下显示不完，用户反馈）。
+        refitPanel();
         // 再隔一帧重下一次 MATCH_PARENT：WMS 在首次 show 时把 MATCH_PARENT 解析为当时的屏幕
         // 像素值，若本窗是从另一方向复用，需再下发一次才会按新屏幕重解（只做这一件事）
         window.getDecorView().post(() -> {
@@ -286,6 +311,8 @@ public class DialogWindowHost {
             if (w != null && dialog.isShowing()) {
                 w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT);
+                // 窗口尺寸真正按新屏幕落定后再重解一次，避开按旧可用区解算的比例残留
+                refitPanel();
             }
         });
         // 登记供旋转重建时统一重下窗口尺寸（先清掉本实例可能残留的旧条目，避免重显叠加）
@@ -298,6 +325,35 @@ public class DialogWindowHost {
             if (h == this || !h.dialog.isShowing()) it.remove();
         }
         LIVE.add(this);
+    }
+
+    /**
+     * 分层根预处理：不套居中包装层，只把调用方的根铺满窗口并允许子视图超出裁切（旋转重解
+     * 时子层尺寸可能短暂大于可用区，裁切会造成闪一下）。
+     */
+    private static View prepareLayeredRoot(View root) {
+        if (root == null) return null;
+        if (root.getParent() instanceof ViewGroup) {
+            ((ViewGroup) root.getParent()).removeView(root);
+        }
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (root instanceof ViewGroup) {
+            ((ViewGroup) root).setClipChildren(false);
+        }
+        return root;
+    }
+
+    /**
+     * 按当前屏幕方向重解面板显示尺寸（横屏按设计宽高比限宽，竖屏按换位标志取正方形）。
+     * relayoutForOrientation 内部用的是 setScaleX/Y 赋值而非累乘、createdFactor 不随调用变化，
+     * 所以反复调幂等；它开头会 clearDragOffset，而 lobby 定位弹窗本就禁用拖拽，无副作用。
+     */
+    private void refitPanel() {
+        // DragFrameLayout 是 DraggablePopupHelperBase 的包内嵌套类（DraggablePopupHelper 靠继承
+        // 直接引用它，本类不是其子类，必须限定名引用）
+        if (!(wrapper instanceof DraggablePopupHelperBase.DragFrameLayout)) return;
+        ((DraggablePopupHelperBase.DragFrameLayout) wrapper).relayoutForOrientation();
     }
 
     public void dismiss() {

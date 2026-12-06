@@ -1,3 +1,5 @@
 <resources>
     <dimen name="fab_margin">48dp</dimen>
+    <!-- 横屏：大厅专属底部行高度与横屏决斗行一致（25dp，默认 values 里的 30dp 为竖屏基准） -->
+    <dimen name="lobby_chat_row_height">25dp</dimen>
 </resources>

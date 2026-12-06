@@ -63,6 +63,7 @@ import cn.garymb.ygomobile.ui.dialogs.lobby.SettingsDialog;
 import cn.garymb.ygomobile.ui.dialogs.lobby.SingleModeDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.CrashHandler;
+import cn.garymb.ygomobile.utils.DialogLayerHost;
 import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
@@ -315,6 +316,9 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
         // 否则本窗只隐状态栏不隐导航栏，横屏会重新露出手势托盘。
         // 本入口覆盖 onCreate / 旋转重建 / onResume / 亮屏解冻全部四条路径。
         DialogWindowHost.refreshAllForOrientation(this);
+        // 大厅宿主窗（LanMode 等层）：窗口按新屏幕重解后，窗内每一层的面板尺寸也要按新方向
+        // 重算，否则横屏限宽 2/3 的层重显到竖屏（或反向）会沿用旧比例而显示不完
+        DialogLayerHost.refreshAllForOrientation(this);
     }
 
     protected void initViews() {

@@ -546,6 +546,20 @@ public abstract class DraggablePopupHelperBase {
     protected static final int ANCHOR_DOCK_LEFT = 1;
     protected static final int ANCHOR_TOP_RIGHT = 2;
     /**
+     * 重新按当前方向解算一个已包装弹窗的面板尺寸/比例（供 reshow / 重显路径调用）。
+     * <p>弹窗的显示尺寸是在创建（show）时按当时方向解算一次并写进面板 LayoutParams 的；
+     * 而 lobby 类弹窗按用户规格会被隐掉复用而不是重建（canReshow/reshow），旋转又因 Activity
+     * 声明了 configChanges 不会重建它们，于是在竖屏创建、横屏重显（或反之）时会沿用另一方向的
+     * 宽高比例，横屏下表现为高度超出屏高、上下显示不完（用户反馈）。
+     * relayoutActivePopupsForOrientation 只遍历已附着的 ACTIVE_LAYERS，隐着的弹窗不在表内，
+     * 因此重显时必须显式重解一次。
+     */
+    public static void refitPopupForOrientation(PopupWindow popupWindow) {
+        DragFrameLayout layer = findLayerOfPopup(popupWindow);
+        if (layer != null) layer.relayoutForOrientation();
+    }
+
+    /**
      * 按模式解算并应用区域锚定 margin（三种锚定的统一几何实现）：区域与窗口坐标一律
      * 实时测量，贴区域中心/左缘/右上角的公式与原各专用实现一致。返回 true 表示已应用
      * 或参数/视图结构异常（重试也无意义，终止）；返回 false 表示区域或承载窗口此刻
