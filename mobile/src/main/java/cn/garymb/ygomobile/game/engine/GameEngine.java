@@ -713,6 +713,10 @@ public class GameEngine {
 
     public boolean isResponseBlocked() { return undoCoord.isResponseBlocked(); }
 
+    /** 提示栏此刻是否在显「等待行动中…」（等价 gframe waitFrame>=0，真值在 DuelHintManager）：
+     *  为真说明服务端并不在等本端应答，命令菜单只能留「查看列表」（见 CmdMenuDialog） */
+    public boolean isWaitingForAction() { return hintManager.isWaitHintShowing(); }
+
     /** 此刻是否处于撤回/重连重同步的补发窗口（reload 已落地、回退点新询问尚未挂回；实现见
      *  UndoClientCoordinator，纯读不改任何屏障状态）：窗口内补下来的 refresh / 回合计数只落数据、不重播演出 */
     public boolean isUndoResyncQuiet() { return undoCoord.isUndoResyncQuiet(); }

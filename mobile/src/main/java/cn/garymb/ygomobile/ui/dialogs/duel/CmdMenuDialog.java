@@ -293,12 +293,37 @@ public class CmdMenuDialog extends CmdMenuDialogBase {
             }
         }
 
+        // 等待态收口（用户新规格）：提示栏在显「等待行动中」时除「查看列表」外不列任何命令按钮，
+        // 那些按钮的应答服务端已不在等（判据与 C++ waitFrame 同源，见 GameEngine.isWaitingForAction）
+        if (engine.isWaitingForAction()) {
+            keepOnlyViewListWhileWaiting(card, engine, options, actions);
+        }
+
         if (options.isEmpty()) {
             dismiss();
             return;
         }
         setItems(options, actions);
         show(anchorView, card, tapX, tapY);
+    }
+
+    /**
+     * 「等待行动中」态下的命令菜单收口（用户新规格）：提示栏正显示等待中（等价 gframe
+     * {@code waitFrame >= 0}）时，卡上的 cmdFlag 还是上一批 CMD_MENU 留下的旧值，而服务端已不在等
+     * 本端应答（自己回合内优先权已交给对方、或对手回合的连锁窗口已过都会落到这个态）：此时点
+     * 召唤/发动/攻击宣言只会向一个不在等应答的询问发应答，主机整批无响应（用户反馈的“点了没反应”）。
+     * 因此该态下除「查看列表」（纯本地展示，不发任何应答）外一律不列按钮；等待态一解除（下一条
+     * 通讯消息开始时由 MsgDispatchGate 停掉等待提示）菜单就恢复原有按钮。
+     * <p>「查看列表」对所有区域都给：堆叠四区与持素材的超量怪是本入口既有形态，手卡/怪兽区/魔陷区
+     *  则列出该侧该区全部卡片（{@link #showViewList} 已按区域取数并在通讯推进时实时刷新），
+     *  保证等待态下点卡不会“完全没反应”。
+     */
+    private void keepOnlyViewListWhileWaiting(ClientCard card, GameEngine engine,
+                                             List<String> options, List<Runnable> actions) {
+        options.clear();
+        actions.clear();
+        options.add(viewListText());
+        actions.add(() -> showViewList(card, engine));
     }
     /**
      * 中央 conti_act（待效果结算）堆叠被点击：菜单仅一个「效果处理」按钮

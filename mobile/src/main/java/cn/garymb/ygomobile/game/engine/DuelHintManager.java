@@ -34,8 +34,10 @@ public class DuelHintManager {
     private int waitHintIndex;
     /** 服务端告知的「此刻在等哪个席位应答」（STOC_WAITING_PLAYER，本工程扩展）；-1 = 未知 */
     private int waitingSeat = -1;
-    /** 等待提示当前是否在显：席位号迟到/变更时据此就地重画一次，否则要等下一次轮换才换名字 */
-    private boolean waitHintVisible;
+    /** 等待提示当前是否在显：席位号迟到/变更时据此就地重画一次，否则要等下一次轮换才换名字。
+     *  volatile：除主线程派发链的写（startWaitHint/stopWaitHint）外，命令菜单构建侧也会跨线程
+     *  读它（{@link #isWaitHintShowing()}），旧值使判断立即生效 */
+    private volatile boolean waitHintVisible;
     private final Runnable waitHintTicker = new Runnable() {
         @Override
         public void run() {
@@ -75,6 +77,16 @@ public class DuelHintManager {
     public void stopWaitHint() {
         waitHintVisible = false;
         engine.mainHandler.removeCallbacks(waitHintTicker);
+    }
+
+    /**
+     * 此刻提示栏是否正显示「等待行动中…」（等价 gframe 的 {@code waitFrame >= 0}）：
+     * 对齐 duelclient.cpp L1307-1311，除 MSG_WAITING/MSG_CARD_SELECTED 外的每条通讯消息开始都会
+     * 把它停下（{@code MsgDispatchGate.dispatchGameMsg}），因此为真就是「本端已把应答权交出、
+     * 服务端还在等别人」——命令菜单据此隐藏会发出应答的按钮（见 CmdMenuDialog）。
+     */
+    public boolean isWaitHintShowing() {
+        return waitHintVisible;
     }
 
     /**

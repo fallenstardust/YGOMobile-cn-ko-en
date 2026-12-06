@@ -414,7 +414,7 @@ abstract class CmdMenuDialogBase {
         final GameEngine eng = engine;
         final int obsCtrl = card.controler;
         final int obsLoc = card.location;
-        final boolean obsIsXyz = (card.location == LOC_MZONE);
+        final boolean obsIsXyz = (card.location == LOC_MZONE && !card.overlayed.isEmpty());
         final int obsHostSeq = obsIsXyz ? card.sequence : -1;
         if (obsIsXyz) {
             for (int i = 0; i < card.overlayed.size(); i++) {
@@ -450,7 +450,12 @@ abstract class CmdMenuDialogBase {
         }
         final GameField liveField = field;
         CardDisplayDialog.CardItemSupplier supplier = null;
-        if (liveField != null && (obsIsXyz || isPileLocation(obsLoc))) {
+        // 超量素材判定收紧为「在怪兽区且确实带着素材」：旧写法只要 location==MZONE 就走素材分支，
+        // 于无素材的普通怪兽会列出一张不存在的「超量素材」空表；现在这类卡落到下面的整区列表，
+        // 使「等待行动中」态点场上任意卡都能列得出它所在区域（见 CmdMenuDialog 的等待态收口）。
+        // 实时刷新供体对所有区域都给：两个分支（素材/整区）各自取数，旧写法只给堆叠四区与素材卡，
+        // 手卡/魔陷区列表不会随通讯刷新。
+        if (liveField != null) {
             supplier = () -> {
                 List<CardDisplayDialog.CardItem> fresh = new ArrayList<>();
                 if (obsIsXyz) {
@@ -846,13 +851,18 @@ abstract class CmdMenuDialogBase {
         return controler == 0 ? sysString(102, "我方") : sysString(103, "对方");
     }
 
-    /** 卡组/额外/墓地/除外区名称（走系统字符串 1000/1006/1004/1005，与 gframe STRING_LOCATION 一致） */
+    /** 区域名称（走系统字符串 1000~1006，与 gframe STRING_LOCATION 一致）：堆叠四区之外也补上手卡/
+     *  怪兽区/魔陷区，「等待行动中」态下点这些区的卡也只给「查看列表」（见 CmdMenuDialog），
+     *  标题不能退化成「我方卡片」 */
     protected static String pileName(int location) {
         switch (location) {
             case 0x01: return sysString(1000, "卡组");
-            case 0x40: return sysString(1006, "额外卡组");
+            case 0x02: return sysString(1001, "手卡");
+            case 0x04: return sysString(1002, "怪兽区");
+            case 0x08: return sysString(1003, "魔法陷阱区");
             case 0x10: return sysString(1004, "墓地");
-            case 0x20: return sysString(1005, "除外区");
+            case 0x20: return sysString(1005, "除外");
+            case 0x40: return sysString(1006, "额外卡组");
             default: return "卡片";
         }
     }
