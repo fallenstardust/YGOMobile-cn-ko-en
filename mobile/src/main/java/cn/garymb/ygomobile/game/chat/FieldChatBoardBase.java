@@ -249,52 +249,20 @@ abstract class FieldChatBoardBase {
     }
 
     /**
-     * 将服务端下发的 chat_player_type 直接映射为“是否与我在同一阵营”的判定，不依赖
-     * chatLocalType 的本地槽位映射——避免服务端 TPResult 已将 dp->type 重映射为 game-index、
-     * 而本端 inDuel 尚未置真的“等待先攻结果”窗口内，chatLocalType 仍按 lobby seat-index
-     * 语义处理而将同阵营聊天误归为对手一侧。
-     * <p>判定优先级：
-     * <ul>
-     *   <li>回放：同“对局中”，以 duelIsFirst 反推 host 队与 game team 的对应；</li>
-     *   <li>实况 inDuel=true：chat_player_type 已为 game-index，isDuelFirst 直接反映我方
-     *       所在 game team（观察者同样适用：服务端将 playertype 高位写入 duelIsFirst）；</li>
-     *   <li>实况 inDuel=false：默认 chat_player_type 仍为 lobby seat-index，观察者左侧
-     *       固定为 host 队伍、duel 玩家左侧为自身 lobby team；若 tpSwapped=true（服务端已
-     *       TPResult 而本端尚未处理 MSG_START），将左侧阵营位取反后再比较。</li>
-     * </ul>
+     * 聊天分侧（发送方是否落在本地左侧血条下）：直接取 {@link #chatLocalType(int)} 的槽位结果，
+     * 与昵称前缀共用同一个真值——gframe game.cpp AddChatMsg 就是按 ChatLocalPlayer 的结果分侧
+     *（{@code player == 0 || player == 2} 归左侧 hostname/hostname_tag），槽位的 bit0 就是侧位：
+     * 0=左队首、1=右队首、2=左队友、3=右队友（末尾的 tag 1↔2 互换已把队友位归到 bit1）。
+     * <p>为何不再单独算一套阵营位：旧写法分侧走 duelIsFirst、取名走 chatLocalType，两条链各自
+     * 判 inDuel/duelStarted/selfType，观战席位在消息积压窗口里（观战端 inDuel/duelStarted 常为假，
+     * 而「切换视角」只翻 duelIsFirst 与 playerInfos）分侧那一侧读不到视角——于是名字/血条/场面
+     * 已换边而聊天（历史与新发的）全部留在原侧（用户反馈：观战切视角后玩家A已在左血条，
+     * 其持续发送的聊天仍在右侧）。归一到 chatLocalType 后，侧位与名字同源，结构上不可能再分叉。
      */
     protected boolean isChatOurTeam(int playerType) {
         if (ctl.engine == null) return playerType == 0 || playerType == 2;
         if (playerType < 0 || playerType >= 4) return false;
-        boolean isTag = ctl.engine.getGameMode() == 2;
-        int sideBit = isTag ? 0x2 : 0x1;
-        int selfType = ctl.engine.getSelfType();
-        int leftTeamBit;
-        if (ctl.engine.replayMode || ctl.engine.isInDuel()
-                || (selfType >= 4 && ctl.engine.isStarted())) {
-            // 对局中（含回放）：以 duelIsFirst 为准，同 chatLocalType 中的 inDuel 分支。
-            // 观战（selfType>=4）已开局但 inDuel 尚未置真的积压窗口（STOC_DUEL_START 已到、
-            // MSG_START 仍被动画闸门压住，或中途接入）也走本分支：此时分边必须跟随视角
-            // （duelIsFirst），否则切视角后历史与新消息都不换边，而场/昵称/LP 已换——
-            // 即用户反馈的“聊天没跟随切换视角”。开局前 duelIsFirst 恒真、leftTeamBit=0，
-            // 与原 lobby 分支（观战左侧固定 host 队）完全一致，不改变既有行为
-            leftTeamBit = ctl.engine.isDuelFirst() ? 0 : sideBit;
-        } else {
-            // 未进入对局：默认 lobby seat-index。观察者左侧固定 host 队（bit 0），
-            // duel 玩家左侧为自己 lobby 队（selfType & sideBit）。
-            if (selfType >= 4) {
-                leftTeamBit = 0;
-            } else {
-                leftTeamBit = selfType & sideBit;
-            }
-            // 服务端 TPResult 已交换、本端尚未处理 MSG_START 时，需将左侧阵营位取反。
-            // !isSiding 与 chatLocalType 中的同一个预翻条件对齐：match 局间 DuelEndProc 已把
-            // dp->type 回写到 pplayer、onChangeSide 已复位 tpSwapped=false，正常不会同时命中
-            // siding=true 与 tpSwapped=true；这里的 !isSiding 是防回归的显式约束，确保
-            // 换备窗口内一律按 lobby seat-index 语义处理聊天分边。
-            if (ctl.engine.tpSwapped && !ctl.engine.isSiding()) leftTeamBit ^= sideBit;
-        }
-        return (playerType & sideBit) == leftTeamBit;
+        return (chatLocalType(playerType) & 1) == 0;
     }
 
     /**
@@ -305,6 +273,9 @@ abstract class FieldChatBoardBase {
      * <p>服务端 TPResult 已交换、本端尚未处理 MSG_START 的窗口内，chat_player_type 已是 game-index
      * 而 inDuel 仍为 false：此时先将 game-index 转回 lobby 语义再走下方 seat-index 映射，避免同阵营
      * 聊天错归为对手一侧。
+     * <p>观战席位（selftype>=4）与回放同形：左侧就是当前视角（duelIsFirst）下方那支队，只看视角、
+     * 不看自身座位也不看 inDuel/duelStarted——{@code isChatOurTeam} 与昵称前缀都走本方法，
+     * 因此「切换视角」时侧位与名字只能一起变，不可能一个换边一个不换。
      */
     protected int chatLocalType(int player) {
         if (player > 3) return player;
@@ -317,6 +288,15 @@ abstract class FieldChatBoardBase {
             // 映射式与实况对局内分支一致；不走 isStarted 门是因为回放恒不置 duelStarted/inDuel
             // （ReplayPlayer.startSession 依 C++ 回放态不置 dInfo.isStarted），修复切视角后聊天
             // 消息漂移到另一侧血条下（用户反馈：聊天记录切换视角后变成另一方发送）
+            player = ctl.engine.isDuelFirst() ? player : oppositeChatPlayer(player, isTag);
+        } else if (selftype >= 4) {
+            // 观战席位（协议 NETPLAYER_TYPE_OBSERVER=7，备用位 4-6）：左侧就是当前视角下方那支队，
+            // 与自身座位完全无关——走下面按 selftype 边界映射的分支等于拿一个不存在的“自己的队”定边。
+            // 这里不用 engine.isSpectator()：它读 field.isTag，而该位只在 STOC_DUEL_START/快照引导里赋值，
+            // tag 房中途接入时会把 selftype=2 的队友错判成观战；selftype>=4 不依赖任何赋值时序。
+            // 且不设 inDuel/duelStarted 门：观战端整条消息链常被动画闸门一段段持住、中途接入只收
+            // 快照，这两个标志在观战时经常为假，拿它们做条件就是“名字/血条已换边而聊天不换边”的根因；
+            // 「切换视角」只翻 duelIsFirst 与 playerInfos，这里同一条件、两侧永远同步
             player = ctl.engine.isDuelFirst() ? player : oppositeChatPlayer(player, isTag);
         } else if (ctl.engine.isStarted() || ctl.engine.isSiding()) {
             if (ctl.engine.isInDuel()) {

@@ -125,13 +125,13 @@ public class FieldChatBoard extends FieldChatBoardBase {
                 message = textSb.toString().trim();
                 if (message.isEmpty()) return;
             }
-            // 我方（含我方 tag 同伴）→ tv_chat_message_1；对方（含对方 tag）→ tv_chat_message_2。
-            // 先按 gframe ChatLocalPlayer 把发送方决斗序号转为命名槽位 chatType，
-            // 再据 chatType 分边与取名——修复后攻时对方消息被拼上我方昵称的错位。
-            // 分边：一律以 isChatOurTeam(playerType) 为准，直接根据服务端 chat_player_type
-            // 判定同阵营，保证“我方及队友固定左侧、对手固定右侧”不随 inDuel/tpSwapped 时间
-            // 窗口偏一；昵称前缀仍取 chatLocalType+chatNameByLocalType，保证同阵营中“队首与
-            // tag 同伴”在 hostname/hostname_tag 两个槽位上不错位。
+            // 我方（含我方 tag 同伴）→ 左血条下；对方（含对方 tag）→ 右血条下。
+            // 先按 gframe ChatLocalPlayer 把发送方决斗序号转为命名槽位 chatType（0=左队首、
+            // 1=右队首、2=左队友、3=右队友），然后侧位与昵称都从这一个真值取：侧位 =
+            // chatType 的 bit0（对齐 game.cpp AddChatMsg 的 player==0||2 归左侧），前缀 =
+            // chatNameByLocalType(chatType) 按同一侧读 playerInfos。旧写法侧位另走一套
+            // duelIsFirst+inDuel/selfType 判定，两条链在观战席位上不同步，就是“切视角后名字已
+            // 换边而聊天仍在原侧”的根因（现统一由 chatLocalType 随视角翻转）。
             int chatType = chatLocalType(playerType);
             boolean selfSide = isChatOurTeam(playerType);
             appendSideChat(selfSide, chatType, playerType, message);
@@ -589,9 +589,9 @@ public class FieldChatBoard extends FieldChatBoardBase {
     /** 将表情图片气泡显示到发送方头像下方，并刷新自动隐藏计时 */
     protected void showEmoteBubble(int playerType, String code) {
         if (ctl.engine == null) return;
-        // 与文字聊天同一套阵营判定：isChatOurTeam 直接以服务端 chat_player_type 映射同阵营位，
-        // 保证“我方与队友表情固定左侧头像、对手及对手队友表情固定右侧头像”，不受先攻交换＼
-        // 发牌动画期间本地 chatType 映射偏一影响。
+        // 与文字聊天同一个判定（isChatOurTeam 已收口到 chatLocalType 的槽位 bit0）：
+        // 保证“我方与队友表情固定左侧头像、对手及对手队友表情固定右侧头像”，并随观战
+        // 「切换视角」一同换边，不会出现在名字已换边而气泡还在原侧的情形。
         boolean selfSide = isChatOurTeam(playerType);
         ImageView bubble = selfSide ? ivPlayerEmoteBubble : ivOpponentEmoteBubble;
         if (bubble == null) return;
