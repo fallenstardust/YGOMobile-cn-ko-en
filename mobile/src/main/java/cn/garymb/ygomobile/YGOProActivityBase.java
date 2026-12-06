@@ -787,12 +787,18 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
      * 面板底缘就是竖屏背景图的基准区上边界（见 {@link #updateFieldRegionBackground}），切换后
      * 必须让窗口背景按新边界重画一次：否则“决斗结束回菜单”这类面板收起的过渡里，
      * 上一帧的背景仍按旧边界只铺下部 2/3，上方露出纯色空窗。
+     * <p>
+     * 顶部同时按刘海/挖孔安全区内缩：本界面用 {@code AppTheme.NativeGame}（windowFullscreen=true），
+     * 窗口画到屏幕物理顶边，而面板第一行就是卡片名称，不避开就会被前置摄像头压住
+     *（见 {@link ScreenEdgeUtil#applyTopCutoutInset}，幂等且只改 padding 不改面板底缘，背景区准不变）。
      */
     void setGameTopPanelVisible(boolean visible) {
         if (layoutGameTopPanel == null)
             layoutGameTopPanel = findViewById(R.id.layout_game_top_panel);
-        if (layoutGameTopPanel != null)
+        if (layoutGameTopPanel != null) {
             layoutGameTopPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
+            ScreenEdgeUtil.applyTopCutoutInset(layoutGameTopPanel);
+        }
         getWindow().getDecorView().invalidate();
     }
 

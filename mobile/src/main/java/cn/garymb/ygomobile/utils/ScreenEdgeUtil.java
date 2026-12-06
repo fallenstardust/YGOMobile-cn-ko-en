@@ -15,7 +15,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** 屏幕边缘适配：竖屏贴底按钮行按屏幕底部实际显示范围左右内缩，整窗屏蔽左右边缘手势返回 */
+import cn.garymb.ygomobile.AppsSettings;
+
+/**
+ * 屏幕边缘适配：竖屏贴底按钮行按屏幕底部实际显示范围左右内缩，整窗屏蔽左右边缘手势返回，
+ * 竖屏顶部面板按刘海/挖孔安全区下推（避开前置摄像头）
+ */
 public class ScreenEdgeUtil {
 
     /** 系统对单侧手势排除带宽度的上限（dp），超出则整组请求会被系统忽略 */
@@ -24,6 +29,8 @@ public class ScreenEdgeUtil {
     private static final float FALLBACK_CORNER_DP = 24f;
     /** 每侧最多让出的屏宽比例，防止异常半径把整行挤没 */
     private static final float MAX_INSET_RATIO = 0.125f;
+    /** 顶部让位最多占面板自身高度的比例，防止异常 insets 把面板内容整个顶没 */
+    private static final float MAX_TOP_INSET_RATIO = 0.25f;
     /** 各厂商在 android 包下公开的屏幕圆角半径资源名（探不到即为 0，不参与计算） */
     private static final String[] CORNER_RADIUS_DIMENS = {
             "rounded_corner_radius_bottom", "rounded_corner_radius",
@@ -58,6 +65,57 @@ public class ScreenEdgeUtil {
                 row.setPadding(left, row.getPaddingTop(), right, row.getPaddingBottom());
             }
         });
+    }
+
+    /**
+     * 竖屏顶部面板按刘海/挖孔安全区下推（幂等，可重复调用）：决斗界面用
+     * {@code AppTheme.NativeGame}（{@code windowFullscreen=true}），窗口一直画到屏幕物理顶边，
+     * 而竖屏顶部面板 layout_game_top_panel 的第一行就是卡片名称，正被前置摄像头压住。
+     * 这里把安全区高度加成本面板的顶部内边距，面板整块（卡名 → 卡图/详情 → 时点/录像/卡组
+     * 按钮行）一起让位；面板背景仍铺满含刘海的整块区域，不会露出透底或背景断层。
+     * <p>横屏布局没有这块面板（findViewById 为 null 直接早退），且侧边挖孔属上面
+     * {@link #applyBottomRowInset} 的左右让位范围，本方法只处理顶部。
+     */
+    public static void applyTopCutoutInset(final View panel) {
+        if (panel == null) return;
+        if (panel.getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) {
+            // 横屏不需要顶部让位；把竖屏时加过的内缩收回，避免旋转后残留
+            if (panel.getPaddingTop() != 0) {
+                panel.setPadding(panel.getPaddingLeft(), 0, panel.getPaddingRight(),
+                        panel.getPaddingBottom());
+            }
+            return;
+        }
+        // rootWindowInsets 要等视图随窗口完成首次遍历后才拿得到，推迟到布局完成再算
+        panel.post(new Runnable() {
+            @Override
+            public void run() {
+                int top = topInset(panel.getRootWindowInsets());
+                int height = panel.getHeight();
+                if (height > 0) {
+                    top = Math.min(top, Math.round(height * MAX_TOP_INSET_RATIO));
+                }
+                if (top < 0) top = 0;
+                if (panel.getPaddingTop() == top) return;
+                panel.setPadding(panel.getPaddingLeft(), top, panel.getPaddingRight(),
+                        panel.getPaddingBottom());
+            }
+        });
+    }
+
+    /**
+     * 顶部要让出的高度：API 28+ 一律以系统挖孔 insets 为准（报不出挖孔就是真没有，不能拿
+     * 旧的厂商刘海高度硬补）；28 以下没有 DisplayCutout API，取 HomeActivity 启动时按厂商接口
+     * 检测并持久化的刘海高度（非刘海机为 0）。
+     */
+    private static int topInset(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            DisplayCutout cutout = insets == null ? null : insets.getDisplayCutout();
+            return cutout == null ? 0 : cutout.getSafeInsetTop();
+        }
+        // 本方法在 view.post 里跑，理论上早于 AppsSettings.init 也能走到这里，取不到就当无刘海
+        AppsSettings settings = AppsSettings.get();
+        return settings == null ? 0 : settings.getNotchHeight();
     }
 
     /** 单侧让位宽度：刘海安全区与屏幕底部圆角切割取大，再按屏宽比例限幅（瀑布屏 insets 非公开 API，不参与） */
