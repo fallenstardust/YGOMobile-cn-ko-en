@@ -200,6 +200,8 @@ class DeckEditorViewHost {
             activity.cardDetailPanel.setDeckKeywordNavigator(null);
             // 同步清除关联卡列表展示器，退出后关联卡恢复为决斗态 KeywordCardListDialog 弹窗
             activity.cardDetailPanel.setDeckCardListHandler(null);
+            // 同样摘除卡组编辑检索词供体：退出编辑后不得把卡组检索词高亮带进决斗卡详
+            activity.cardDetailPanel.setKeywordHighlightSource(null);
         }
         activity.cardDetailPanel.exitDeckEditorMode();
         // 卡组编辑器隐藏后重算场景（无其他布局显示 → MENU）

@@ -128,6 +128,12 @@ abstract class CardDetailPanelBase {
         binder.setDeckCardListHandler(handler);
     }
 
+    /** 卡组编辑检索词供体（由 DeckEditorManager 注入、退出编辑置空）：非空且当前词不为空时，
+     *  卡名与描述里完全匹配该词的子段铺半透明灰底（与 CardSearcher 同款，用户新规格） */
+    public void setKeywordHighlightSource(java.util.function.Supplier<String> source) {
+        binder.setKeywordHighlightSource(source);
+    }
+
     /**
      * 更新聊天按钮图标（对齐 gframe event_handler.cpp BUTTON_CHATTING：启用聊天显示 tTalk）；
      * 停用聊天时聊天输入框就地转为卡片关键词检索，按钮改用既有搜索图标 ic_search
@@ -236,6 +242,14 @@ abstract class CardDetailPanelBase {
 
     public void showCard(ClientCard clientCard) {
         binder.showCard(clientCard);
+    }
+
+    /**
+     * 「持续适用中效果」列表行点击专用入口（用户新规格）：除卡码/半场外还带上列表那一行展示的
+     * 时长语子句与其段落文档序，详情里对应文本铺半透明灰底，玩家能一眼对上号。
+     */
+    public void showApplyingEffectCard(ClientCard clientCard, String clause, int clauseOffset) {
+        binder.showCard(clientCard, clause, clauseOffset);
     }
 
     public void showCard(Card card) {

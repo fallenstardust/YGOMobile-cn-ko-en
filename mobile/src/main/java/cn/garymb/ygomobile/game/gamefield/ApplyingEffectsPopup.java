@@ -59,9 +59,10 @@ public final class ApplyingEffectsPopup {
      *  由 item_applying_effect.xml 的 marginStart 2dp 单独控制（用户新规格：间隔缩小） */
     private static final float ROW_TEXT_PAD_DP = 5f;
 
-    /** 行点击回调（用户新规格：点列表上的卡 → carddetailpanel 显示该卡详情与已标记序号文本） */
+    /** 行点击回调（用户新规格：点列表上的卡 → carddetailpanel 显示该卡详情与已标记序号文本）：
+     *  同时带上本行展示的时长语子句与段落文档序，由卡详给对应文本铺半透明灰底（用户新规格） */
     public interface OnCardClick {
-        void onCardClick(int code, int side);
+        void onCardClick(int code, int side, String clause, int clauseOffset);
     }
 
     /**
@@ -293,9 +294,13 @@ public final class ApplyingEffectsPopup {
             // 这样点对方列表里的卡仍按对方半场取账本标记（红勾）
             final int clickedCode = item.code;
             final int clickedSide = item.side;
+            final String clickedClause = item.text;
+            final int clickedOffset = item.offset;
             row.setClickable(true);
             row.setOnClickListener(v -> {
-                if (onCardClick != null) onCardClick.onCardClick(clickedCode, clickedSide);
+                if (onCardClick != null) {
+                    onCardClick.onCardClick(clickedCode, clickedSide, clickedClause, clickedOffset);
+                }
             });
             p.rows.addView(row);
         }

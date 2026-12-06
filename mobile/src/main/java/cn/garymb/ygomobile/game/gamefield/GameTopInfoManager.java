@@ -130,7 +130,8 @@ public class GameTopInfoManager extends GameTopInfoManagerBase {
         if (applyingPopup == null) {
             applyingPopup = new ApplyingEffectsPopup(activity, activity.getImageLoader());
             // 行点击→卡详面板（用户新规格）：列表只给时长语子句，完整效果文本与已打勾的
-            // 序号段落回卡详看（与点场上卡/点询问窗卡图同一展示态路径）
+            // 序号段落回卡详看（与点场上卡/点询问窗卡图同一展示态路径）；本行那句文本
+            // 一并带上，由卡详给对应描述铺半透明灰底（用户新规格）
             applyingPopup.setOnCardClick(this::showApplyingEffectCardDetail);
         }
         applyingPopup.show(layoutTopInfo, layoutPlayerPanel, layoutOpponentPanel,
@@ -138,13 +139,14 @@ public class GameTopInfoManager extends GameTopInfoManagerBase {
     }
 
     /**
-     * 列表行点击→在 carddetailpanel 展示该卡详情与已标记的序号效果文本（用户新规格）：
+     * 列表行点击→在 carddetailpanel 展示该卡详情与已标记的序号效果文本（用户新规格），
+     * 并把本行展示的时长语子句与段落序一并交给卡详，给对应描述铺半透明灰底（用户新规格）：
      * 账本只记 卡码×半场×段落序，不带坐标，故按卡码合成携带归属半场的临时 ClientCard
      * （同 CardSelectController.showCardInfoFromItem / YesOrNoDialog.bindCardDetailClick 口径）：
      * 走 ClientCard 路径才能让 binder 按 displayedSide 取账本标记（我方绿勾/对方红勾）
      * 与可发动呼吸条目；改传 Card 则按双方合并展示（side=-1）并丢掉半场归属。
      */
-    private void showApplyingEffectCardDetail(int code, int side) {
+    private void showApplyingEffectCardDetail(int code, int side, String clause, int clauseOffset) {
         if (code <= 0) return;
         CardDetailPanel panel = activity.getCardDetailPanel();
         if (panel == null) return;
@@ -157,7 +159,7 @@ public class GameTopInfoManager extends GameTopInfoManagerBase {
         cc.location = 0;
         cc.sequence = 0;
         cc.position = 0x1;
-        panel.showCard(cc);
+        panel.showApplyingEffectCard(cc, clause, clauseOffset);
     }
 
     /** 统一初始化 layout_top_info 全部视图（由 YGOProActivity.initViews 调用） */

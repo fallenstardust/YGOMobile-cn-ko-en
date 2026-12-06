@@ -148,6 +148,9 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
             cardDetailPanel.setDeckKeywordNavigator(cardSearcherManager::searchByKeyword);
             // 卡组编辑态：点击卡详关联卡片按钮把关联卡列表直接填到卡组搜索结果列表，不另弹关键词列表弹窗
             cardDetailPanel.setDeckCardListHandler(cardSearcherManager::showRelatedCards);
+            // 卡组编辑态（用户新规格）：检索词不为空时，卡详的卡名与描述里完全匹配该词的子段
+            // 铺半透明灰底（与 CardSearcher 同款）；每次绑定现取，改完词再点下一张卡就是新词
+            cardDetailPanel.setKeywordHighlightSource(cardSearcherManager::getKeywordText);
         }
         setupDeckSelectorDialog();
     }
