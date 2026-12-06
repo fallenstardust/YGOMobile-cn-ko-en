@@ -117,6 +117,10 @@ public class SingleModeDialog {
     private int selectedBotIndex = -1;
     private Button tagBtnSelectDeck;
     private Button tagBtnStart;
+    /** 人机信息描述区（规则切换后需按 RefreshBot 口径清空/提示） */
+    private TextView tagBotDesc;
+    /** 人机页当前选中 duel_rule（1..5）：人机列表按 bot.conf 支持位过滤的键 */
+    private int tagCurrentDuelRule = 5;
     /** P2 卡组单元（提示文字 + 按钮）：仅在选中支持自选卡组的人机时整块显示 */
     private View tagBotDeckCell;
     /** 人机列表当前是否处于 TAG 复选态 */
@@ -203,6 +207,9 @@ public class SingleModeDialog {
         applySoloStrings(customView, soloBtnConfirm, soloBtnCancel);
 
         // 行3 两个下拉统一走 SimpleSpinnerAdapter 同一配置（颜色/下拉背景/字号），保证并列时观感一致
+        // 规则三项与桌面 game.cpp cbBotRule 同口径（bot.conf 只声明 3/4/5 三档的 SUPPORT_* 支持位，
+        // 大师规则与大师规则2 无任何人机声明支持，故不列入）；选中项 id 即协议 duel_rule，
+        // 切换时按支持位重列人机列表（见下方监听，对齐 game.cpp RefreshBot）
         List<SimpleSpinnerItem> ruleItems = new ArrayList<>();
         ruleItems.add(new SimpleSpinnerItem(5, mStringManager.getSystemString(1264, "大师规则（2020）")));
         ruleItems.add(new SimpleSpinnerItem(4, mStringManager.getSystemString(1263, "新大师规则")));
@@ -212,6 +219,11 @@ public class SingleModeDialog {
         ruleAdapter.set(ruleItems);
         spinnerRule.setAdapter(ruleAdapter);
         spinnerRule.setSelection(0);
+        tagBotDesc = tvBotDesc;
+        // 过滤键先与默认选中项（索引0 = duel_rule 5）对齐：首次列表构建（下方 applyBotListSelectMode）就
+        // 要用对档，不能等 setSelection 触发的首次回调（那要到首次布局才跑）；监听本身见下方与决斗模式
+        // 监听同处（需引用后面才声明的 currentMode/selectedPosition）
+        tagCurrentDuelRule = 5;
 
         // 决斗模式三项与建主页/纯单人页同口径（系统串 1244/1245/1246），选中值即协议 HostInfo.mode
         List<SimpleSpinnerItem> duelModeItems = new ArrayList<>();
@@ -282,6 +294,27 @@ public class SingleModeDialog {
                 if (currentMode[0] == 0) {
                     // 切赛制保留已选条目：单选项转为 TAG 的 ② 席位，反之亦然
                     selectedPosition[0] = applyBotListSelectMode(tag, selectedPosition[0]);
+                }
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+
+        // 规则下拉切换：对齐 game.cpp RefreshBot（cbBotRule 变更即重读 bot.conf 并只保留支持该规则的
+        // 人机）——按每个人机在 bot.conf 声明的 SUPPORT_MASTER_RULE_3 / SUPPORT_NEW_MASTER_RULE /
+        // SUPPORT_MASTER_RULE_2020 重列列表，已选但不支持当前规则的人机随之剔除（TAG 复选序同样剪掉）；
+        // 某档下无任何人机声明支持时列表为空并在信息区提示 1385
+        spinnerRule.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                int rule = (int) SimpleSpinnerAdapter.getSelect(spinnerRule);
+                if (rule == tagCurrentDuelRule) return;
+                tagCurrentDuelRule = rule;
+                // 规则行只在人机页显示（残局页整块隐藏，纯单人页有自己的规则下拉）
+                if (currentMode[0] == 0) {
+                    selectedPosition[0] = pruneSelectionsForRule(selectedPosition[0]);
                 }
             }
 
@@ -882,6 +915,35 @@ public class SingleModeDialog {
         boolean canStart = tagListMode ? selected > 0 : selectedPosition >= 0;
         tagBtnStart.setEnabled(canStart);
         tagBtnStart.setTextColor(YGOUtil.c(canStart ? R.color.white : R.color.grayDark2));
+        // 当前规则下没有任何人机声明支持（bot.conf 未给该档置位）：对齐 game.cpp RefreshBot 的
+        // botInfo.size()==0 分支，在信息区提示 1385，不让列表默默空着让人以为没加载出来
+        if (count == 0 && tagBotDesc != null)
+            tagBotDesc.setText(mStringManager.getSystemString(1385, "此模式人机尚未实装"));
+    }
+
+    /** 该人机在当前规则档下是否可列入列表（bot.conf 的 SUPPORT_* 标志位） */
+    private boolean isBotVisibleForRule(int botIndex) {
+        if (tagBotList == null || botIndex < 0 || botIndex >= tagBotList.size()) return false;
+        BotUtil.BotInfo bot = tagBotList.get(botIndex);
+        return bot != null && bot.supportsDuelRule(tagCurrentDuelRule);
+    }
+
+    /**
+     * 规则档切换后重列人机：已单选/已复选但不再支持新规则的人机先剔除（对齐 game.cpp RefreshBot
+     * 重读 bot.conf 后重建 lstBotList 并清空 stBotInfo 的做法），再刷新列表与按钮态。
+     *
+     * @return 剔除后的单选原始下标（无人可选时 -1）
+     */
+    private int pruneSelectionsForRule(int selectedPosition) {
+        if (selectedPosition >= 0 && !isBotVisibleForRule(selectedPosition)) selectedPosition = -1;
+        for (int i = botSelectionOrder.size() - 1; i >= 0; i--) {
+            if (!isBotVisibleForRule(botSelectionOrder.get(i))) botSelectionOrder.remove(i);
+        }
+        refreshBotListDisplay(selectedPosition);
+        // 选中被剔除时信息区清空（描述仍属于上一个规则的人机，留着会误导）
+        if (selectedPosition < 0 && tagBotDesc != null
+                && botDisplayIndices.size() > 0) tagBotDesc.setText("");
+        return selectedPosition;
     }
 
     /** 该 AI 因复选顺序将占据的人机席位号标记（P2→②、P3→③、P4→④），未被选中返回空串 */
@@ -897,18 +959,23 @@ public class SingleModeDialog {
     }
 
     /**
-     * 按收藏状态重建人机列表显示顺序：收藏项按原相对顺序置前，其余保持原顺序；
-     * 取消收藏后条目自然回到它在 bot.conf 中的原本位置。
+     * 按收藏状态重建人机列表显示顺序：先按当前规则档的 bot.conf 支持位过滤（对齐 game.cpp
+     * RefreshBot 把不支持 cbBotRule 的人机排除在 botInfo 外），再收藏项按原相对顺序置前，
+     * 其余保持原顺序；取消收藏后条目自然回到它在 bot.conf 中的原本位置。
      */
     private void rebuildBotDisplayOrder() {
         botDisplayIndices.clear();
         if (tagBotBaseNames == null) return;
         Set<String> favorites = SharedPreferenceUtil.getFavoriteBotNames();
-        for (int i = 0; i < tagBotBaseNames.size(); i++) {
-            if (favorites.contains(tagBotBaseNames.get(i))) botDisplayIndices.add(i);
-        }
-        for (int i = 0; i < tagBotBaseNames.size(); i++) {
-            if (!favorites.contains(tagBotBaseNames.get(i))) botDisplayIndices.add(i);
+        for (int pass = 0; pass < 2; pass++) {
+            // pass0 只收收藏项、pass1 只收其余，两趟均按 botList 原序遍历，故相对顺序不变
+            boolean wantFavorite = pass == 0;
+            for (int i = 0; i < tagBotBaseNames.size(); i++) {
+                if (!isBotVisibleForRule(i)) continue;
+                if (favorites.contains(tagBotBaseNames.get(i)) == wantFavorite) {
+                    botDisplayIndices.add(i);
+                }
+            }
         }
     }
 

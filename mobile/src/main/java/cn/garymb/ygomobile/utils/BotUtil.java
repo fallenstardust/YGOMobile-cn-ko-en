@@ -26,6 +26,29 @@ public class BotUtil {
         public String flags;                    // 标志
         public int aiLevel;                     // AI等级
         public boolean supportsDeckSelection;   // 是否支持选择卡组
+        // 各 master rule 支持位（对齐 game.h BotInfo 与 game.cpp RefreshBot L1966-1973）：
+        // bot.conf 行尾标志 SUPPORT_MASTER_RULE_3 / SUPPORT_NEW_MASTER_RULE / SUPPORT_MASTER_RULE_2020
+        public boolean supportsMasterRule3;
+        public boolean supportsNewMasterRule;
+        public boolean supportsMasterRule2020;
+
+        /**
+         * 该人机是否支持指定 duel_rule（协议 HostInfo.duel_rule，1..5）。
+         * bot.conf 只声明 3/4/5 三档的 SUPPORT_* 位，大师规则(1)与大师规则2(2) 无人可玩，
+         * 因此一律返回 false；人机页的规则下拉也据此只给 3/4/5（对齐桌面 cbBotRule 三档）。
+         */
+        public boolean supportsDuelRule(int duelRule) {
+            switch (duelRule) {
+                case 3:
+                    return supportsMasterRule3;
+                case 4:
+                    return supportsNewMasterRule;
+                case 5:
+                    return supportsMasterRule2020;
+                default:
+                    return false;
+            }
+        }
 
         @Override
         public String toString() {
@@ -92,6 +115,10 @@ public class BotUtil {
                         line.contains("AI_LV")) {
                     currentBot.flags = line;
                     currentBot.supportsDeckSelection = line.contains("SELECT_DECKFILE");
+                    // master rule 支持位：与 game.cpp RefreshBot 的 strstr 判定同口径
+                    currentBot.supportsMasterRule3 = line.contains("SUPPORT_MASTER_RULE_3");
+                    currentBot.supportsNewMasterRule = line.contains("SUPPORT_NEW_MASTER_RULE");
+                    currentBot.supportsMasterRule2020 = line.contains("SUPPORT_MASTER_RULE_2020");
 
                     // 提取AI等级
                     if (line.contains("AI_LV1")) currentBot.aiLevel = 1;
