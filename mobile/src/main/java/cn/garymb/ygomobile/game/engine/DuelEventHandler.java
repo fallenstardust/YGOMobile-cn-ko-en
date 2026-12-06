@@ -370,7 +370,14 @@ public class DuelEventHandler extends DuelEventHandlerBase {
             return;
         }
         if (hintType == GameField.CHINT_TURN) {
-            showTurnCounterAnimation(pcard, value);
+            // 撤回重同步批里服务端按回退点真值补发的那几条（见 DuelAnalyzer 的 liveTurnHints 留存）只落数据、
+            // 不重播居中大图与青框：回退后的计数不是“刚发生的一次计数动作”，把它当新事件播会把重同步
+            // 演成一叠倒计时长图（且每条持闸 30 帧，拖慢回退后询问的到达）；窗口终点就是回退点询问挂回
+            //（见 UndoClientCoordinator#isUndoResyncQuiet），实况新计数照常演出。
+            // 状态（cHint/chValue）已由上面的 applyCardHint 写入，长按气泡与卡面立即可读
+            if (!engine.isUndoResyncQuiet()) {
+                showTurnCounterAnimation(pcard, value);
+            }
         }
     }
 

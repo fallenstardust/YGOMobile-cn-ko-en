@@ -713,6 +713,10 @@ public class GameEngine {
 
     public boolean isResponseBlocked() { return undoCoord.isResponseBlocked(); }
 
+    /** 此刻是否处于撤回/重连重同步的补发窗口（reload 已落地、回退点新询问尚未挂回；实现见
+     *  UndoClientCoordinator，纯读不改任何屏障状态）：窗口内补下来的 refresh / 回合计数只落数据、不重播演出 */
+    public boolean isUndoResyncQuiet() { return undoCoord.isUndoResyncQuiet(); }
+
     public long captureQuestionToken() { return undoCoord.captureQuestionToken(); }
 
     public boolean isQuestionStale(long token) { return undoCoord.isQuestionStale(token); }

@@ -80,6 +80,18 @@ class UndoClientCoordinator {
     /** 最近一条询问快照，供撤回被拒时重派发 */
     int lastQuestionType = -1;
     byte[] lastQuestionBody;
+    /**
+     * 重同步补发静默窗：{@link #applyUndoResync} 消费重同步 latch（即 reload 已落地、紧跟的那一批
+     * refresh / 回合计数补发正在或即将派发）时置位，下一条询问派发时 {@link #onQuestionDispatched()}
+     * 与新一局 {@link #clearUndoResync()} 清除。
+     * <p>为何需要：服务端重同步批里会按回退点真值补发只表达「状态」的报文（如回合计数的
+     * MSG_CARD_HINT），而客户端实况处理把它们当「刚发生的动作」演（居中大图 + 30 帧持闸）；不静默就会
+     * 把一次回退演成一叠倒计时长图并拖慢回退点询问的到达。以 reload 落地为起点而非点撤回瞬间布防，
+     * 是因为观战与断线重连不设应答屏障但仍会收到同一批补发（ACK 也发给观战）。
+     * <p>只压住演出、不改数据：卡片字段照旧写入，长按气泡与卡面读取立即正确；残留风险有界：
+     * 若重同步后永不再来询问（本局已结束）则本标志随下一局开局复位，不会泄漏到其它对局。
+     */
+    private volatile boolean undoResyncQuiet;
     /** 本次布防期间是否丢弃过出口应答 */
     private volatile boolean undoBarrierDropped;
 
@@ -250,6 +262,8 @@ class UndoClientCoordinator {
         // 既支持纯单人模式一路撤回到底，也不让两批 ACK/reload 交叠
         engine.undoBlockedUntilNewAction = false;
         field.turnCount = turn;
+        // 重同步已落地：紧随本批的补发类报文（各区 refresh、回合计数 MSG_CARD_HINT）只落数据不重播演出
+        undoResyncQuiet = true;
         // 撤回重同步回到历史回合：发动标记的「本回合」基准随之校正，并刷新正在展示的卡详
         EffectActivationLedger.setCurrentTurn(turn);
         // 发动账本回退（用户新规格）：服务端重放前缀里只有 kept 条有效发动，账本尾部超出
@@ -299,6 +313,7 @@ class UndoClientCoordinator {
 
     void clearUndoResync() {
         resetUndoResyncLatch();
+        undoResyncQuiet = false;
         lastUndoSentAt = 0L;
         // 新一局服务端 ServerDuel 重建、轮次从头计数，客户端基准同步复位，
         // 否则新局的 round=1 会被上一局的 lastUndoAckRound 误判为陈旧
@@ -332,6 +347,8 @@ class UndoClientCoordinator {
 
     void onQuestionDispatched() {
         questionSeq++;
+        // 回退点的询问已挂回界面：重同步批已派完，之后的卡片提示属新发生的动作，恢复常规演出
+        undoResyncQuiet = false;
     }
 
     private void armUndoResponseBarrier() {
@@ -369,6 +386,16 @@ class UndoClientCoordinator {
         if (barrier < 0 || questionSeq > barrier) return false;
         undoBarrierDropped = true;
         return true;
+    }
+
+    /**
+     * 此刻是否正处于撤回/重连重同步的补发窗口（实现见 {@link #undoResyncQuiet}）：reload 已落地、
+     * 回退点的新询问尚未挂回之前，服务端按回退点真值补的状态类报文只落数据、不重播居中演出。
+     * <p>与 {@link #isResponseBlocked()} 的区别：那一个会顺手把「屏障期间丢弃过应答」置位，只在出口
+     * 应答路径上用；本方法纯读，不得改变任何屏障/应答恢复状态。
+     */
+    boolean isUndoResyncQuiet() {
+        return undoResyncQuiet;
     }
 
     long captureQuestionToken() {
