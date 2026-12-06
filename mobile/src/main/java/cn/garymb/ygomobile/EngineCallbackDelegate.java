@@ -133,8 +133,9 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
                     duelEnd.suppressDisconnectedReturn = false; // 退出入口已接管导航，单次消费
                     break;
                 }
-                // 重连终止（主机拒绝接入 / 30s 重连超时）已由 ConnectionManager#abortResume 送达
-                // 专属知会（1405/1502）并自行收尾 disconnect()：本处只做导航，不再叠加同义 toast
+                // 重连终止（30s 重连超时；拒绝接入不再走这条路，改为弹知会等点确定后重试）
+                // 已由 ConnectionManager#abortResume 送达专属知会（1502）并自行收尾 disconnect()：
+                // 本处只做导航，不再叠加同义 toast
                 //（单次消费）。导航落到 LanModeDialog 并回显上次的主机/端口/房间密码（用户规格）。
                 final boolean lossNotified = activity.engine != null
                         && activity.engine.linkLossNoticeShown;
@@ -589,6 +590,16 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
     @Override
     public void onNoticeMessage(String msg) {
         activity.runOnUiThread(() -> YesOrNoDialog.showMessageDialog(activity, msg));
+    }
+
+    /**
+     * 带收口回调的知会（用户新规格：主机拒绝接入后，重试要等玩家点「确定」关掉本窗才做）：
+     * 回调由 {@link YesOrNoDialog#showMessageDialog} 在 dismiss 时统一跑（覆盖点确定与窗被顶替
+     * 收口两条路径，不会把重连挂在暂停态）。
+     */
+    @Override
+    public void onNoticeMessage(String msg, Runnable onDismissed) {
+        activity.runOnUiThread(() -> YesOrNoDialog.showMessageDialog(activity, msg, onDismissed));
     }
 
     @Override

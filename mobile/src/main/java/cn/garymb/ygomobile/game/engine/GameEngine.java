@@ -64,6 +64,17 @@ public class GameEngine {
         /** Android 特有知会通道（连接/错误/撤回/操作反馈等非通讯文本）：文本显示功能已彻底移除，默认空实现，既有调用点不再产生任何展示 */
         default void onNoticeMessage(String msg) {}
 
+        /**
+         * 带收口回调的知会（用户新规格：「主机拒绝了连接」要等玩家点「确定」才继续重试）：
+         * {@code onDismissed} 在本窗收口时跑一次。
+         * <p>默认实现转普通知会后立即放行回调：接手方若不具备“窗→回调”的能力，不能把等回调的
+         * 一方（断线重连）永久挂在暂停态，宁可退回“当场就重试”的旧行为。
+         */
+        default void onNoticeMessage(String msg, Runnable onDismissed) {
+            onNoticeMessage(msg);
+            if (onDismissed != null) onDismissed.run();
+        }
+
         /** MSG_HINT 居中文本动画（duelclient.cpp L1463-1521）：sys1510/1511/1512，SpecEffectOverlay 串行队列展示 */
         default void onActionMessage(String text) {}
 
@@ -214,8 +225,9 @@ public class GameEngine {
     /** 对局中对方（含 tag 对手队）席位正在重连：下标为本地视角侧，0=我方、1=对方 */
     public final boolean[] peerLinkLost = new boolean[2];
     /**
-     * 本次断线反馈已由重连流程自身的知会（sys 1502/1405）送达：置位一次供界面在
+     * 本次断线反馈已由重连流程自身的知会（sys 1502 重连超时）送达：置位一次供界面在
      * DISCONNECTED 返回流程里消耗，不再叠加同义的“与服务器连接已断开” toast。
+     * <p>重连途中被拒（sys 1403/1404/1405）不置本位：那一条知会不伴随收尾，界面不会走返回流程。
      */
     public volatile boolean linkLossNoticeShown;
     /** 服务端确认存在可回退锚点（STOC_UNDO_STATE） */
@@ -618,12 +630,13 @@ public class GameEngine {
     }
 
     /**
-     * 重连期间收到 {@code ERRMSG_JOINERROR}（服务端已不再保留本席位）：终止重连并按断线收尾。
+     * 重连期间收到 {@code ERRMSG_JOINERROR}（服务端已不再保留本席位）：暂停每 2s 的自动重试，
+     * 弹一条知会，等玩家点「确定」后才再试一次（实现见 {@code ConnectionManager#onJoinRefused}）。
      *
      * @return true 表示该错误已被重连流程消费，调用方不再另弹错
      */
-    public boolean onLinkResumeRefused() {
-        return connection.onLinkResumeRefused();
+    public boolean onJoinRefused(int sysId, String fallback) {
+        return connection.onJoinRefused(sysId, fallback);
     }
 
     /** 作废进行中的重连尝试与各席链路标志（新连接建立/主动断开） */

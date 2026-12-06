@@ -367,16 +367,17 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         String errorMsg;
         switch (msg) {
             case YGOProtocol.ERRMSG_JOINERROR:
-                // 重连期间的拒绝＝服务端已不再保留本席位（宽限耗尽/房间已散）：交给重连流程终止
-                // 并按断线收尾，不再把本错误弹出去（每 2s 一次重试会按秒重弹）
-                if (engine.onLinkResumeRefused()) {
-                    return;
-                }
                 // 对齐 duelclient.cpp ERRMSG_JOINERROR 的码值→串号：0=人满(1403)、1=密码错误(1404)、
                 // 2=其余拒绝(1405)；服务端发完本包即关连，界面据 DISCONNECTED 停在局域网界面
-                errorMsg = engine.sysNotice(
-                        code == 0 ? 1403 : (code == 1 ? 1404 : 1405),
-                        code == 0 ? "无法加入主机。" : (code == 1 ? "密码错误。" : "主机拒绝了连接。"));
+                errorMsg = code == 0 ? "无法加入主机。" : (code == 1 ? "密码错误。" : "主机拒绝了连接。");
+                int joinErrSys = code == 0 ? 1403 : (code == 1 ? 1404 : 1405);
+                // 重连期间的拒绝＝服务端已不再保留本席位（宽限期耗尽/房间已散）：交给重连流程
+                // 暂停自动重试并弹唯一一条知会（用户新规格：点「确定」之后才再试一次，
+                // 不拦就会「拒绝→重试→拒绝」按秒刷屏）
+                if (engine.onJoinRefused(joinErrSys, errorMsg)) {
+                    return;
+                }
+                errorMsg = engine.sysNotice(joinErrSys, errorMsg);
                 break;
             case YGOProtocol.ERRMSG_DECKERROR: {
                 int errorType = (code >> 28) & 0xF;

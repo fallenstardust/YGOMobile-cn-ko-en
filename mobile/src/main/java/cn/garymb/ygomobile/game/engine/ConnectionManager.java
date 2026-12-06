@@ -163,9 +163,25 @@ public class ConnectionManager {
     /** 建立连接失败的统一知会（对齐 C++ {@code addMessageBox} + {@code PlaySoundEffect(SFX::INFO)}）：
      *  文案取 gframe 既有系统字符串，经 {@code onNoticeMessage} 弹「确定」询问窗 */
     private void notifyConnectFailed(int sysId, String fallback) {
+        notifyConnectFailed(sysId, fallback, null);
+    }
+
+    /**
+     * 同上，并带上知会窗收口回调（用户新规格：拒绝接入后要等玩家点「确定」才继续重试）：
+     * listener 未接手本通道时（默认实现丢弃回调）仍按普通知会弹一次，不影响发送流程。
+     */
+    private void notifyConnectFailed(int sysId, String fallback, Runnable onDismissed) {
         final String text = sysNotice(sysId, fallback);
         engine.mainHandler.post(() -> {
-            if (engine.listener != null) engine.listener.onNoticeMessage(text);
+            if (engine.listener == null) {
+                if (onDismissed != null) onDismissed.run();
+                return;
+            }
+            if (onDismissed != null) {
+                engine.listener.onNoticeMessage(text, onDismissed);
+            } else {
+                engine.listener.onNoticeMessage(text);
+            }
         });
     }
 
@@ -614,9 +630,22 @@ public class ConnectionManager {
      * 重连会话是否仍在进行：从 {@link #beginLinkResume} 起置真，直到接回成功（RESUME_ACK）或
      * 终止会话（{@link #abortResume}）才置假。
      * <p>不能用 {@code selfLinkLost} 代替：接回成功后它会被立即清掉，而多个并发尝试中某一条
-     * 迟到的拒绝仍需被重连流程消费（按用户规格退出本局并回到局域网界面，不能只在场上弹个窗）。
+     * 迟到的拒绝仍需被重连流程认出来（交给 {@link #onJoinRefused} 暂停重试并只弹一条知会，
+     * 而不是当成新的入房错误按秒重弹）。
      */
     private volatile boolean resumeInProgress;
+    /**
+     * 拒绝知会已弹出、正在等玩家点「确定」（用户新规格）：置位期间暂停每 2s 的自动重试，
+     * 后续迟到的同因拒绝包一律静吞（不再叠第二窗），知会窗收口时由
+     * {@link #onRefuseNoticeClosed()} 续上重连节奏。
+     */
+    private volatile boolean resumeNoticePending;
+    /** 上一次送达拒绝知会的时刻：同一原因的重复包（在途旧尝试迟到的拒绝）在此窗口内不再弹第二窗 */
+    private static final long REFUSE_NOTICE_DEDUPE_MS = 4000L;
+    private volatile long lastRefuseNoticeAt;
+    /** 上一次发起重连尝试的时刻：{@link DuelClient} 是单 socket 客户端，上一次的读线程还没
+     *  随链路落定就再开一条，会让两条读线程抢同一条输入流（包体错位、同一拒绝被送达多次） */
+    private volatile long lastResumeAttemptAt;
     /**
      * 对局中各席位的链路状态（下标即协议席位号）：服务端用 STOC_PEER_LINK_STATE 逐席告知
      * 掉线/重连/离开，本地按「本方队/对方队」聚合后交给头像指示。
@@ -628,6 +657,9 @@ public class ConnectionManager {
         public void run() {
             if (!engine.selfLinkLost) {
                 return;  // 已接回或已收尾
+            }
+            if (resumeNoticePending) {
+                return;  // 拒绝知会还在等玩家点确定：不自动重试（用户新规格），由知会收口接回本循环
             }
             if (System.currentTimeMillis() >= resumeDeadlineMs) {
                 abortResume(1502, "连接已断开。");
@@ -648,6 +680,8 @@ public class ConnectionManager {
      *
      * <p>不适用本机的三种情况：本机建主（自己就是服务端，回环掉了等于本局作废）、回放/残局（无对端）、
      * 观战（重连也只是个新观战会话）。
+     * <p>途中被主机拒绝接入时不在此当场收尾：由 {@link #onJoinRefused} 暂停重试并弹知会，
+     * 玩家点「确定」之后才再试一次（用户新规格），累计 30s 的用尽则按上述断线收尾。
      *
      * @return true 表示已进入重连（调用方不得再按断线退界面）
      */
@@ -668,6 +702,10 @@ public class ConnectionManager {
         }
         engine.selfLinkLost = true;
         resumeInProgress = true;
+        // 上一轮留下的「知会待确认」与本会话无关，不得把新一轮重试卡在暂停态
+        resumeNoticePending = false;
+        lastResumeAttemptAt = 0;
+        lastRefuseNoticeAt = 0;
         resumeDeadlineMs = System.currentTimeMillis() + RESUME_TOTAL_MS;
         Log.w(TAG, "link lost during duel (" + reason + "): resume to " + host + ":" + port);
         notifyLinkState(0, true);
@@ -690,6 +728,13 @@ public class ConnectionManager {
         if (host == null || port <= 0 || seat < 0) {
             return;
         }
+        final long now = System.currentTimeMillis();
+        // 上一次尝试的链路还没落定（拒绝包/EOF 迟到）时不再叠一条：重试仍按
+        // {@link #RESUME_RETRY_INTERVAL_MS} 的节奏走，延后一瞬不影响整体时限
+        if (now - lastResumeAttemptAt < RESUME_RETRY_INTERVAL_MS) {
+            return;
+        }
+        lastResumeAttemptAt = now;
         spawn("GameResume", "网络-断线重连", () -> {
             try {
                 if (!engine.client.connect(host, port)) {
@@ -712,11 +757,14 @@ public class ConnectionManager {
      * 随后的导航收弹窗（{@code dismissOpenGameDialogs}）又把它关掉，玩家看不到原因；
      * 而 {@code setState} 对同值去重，先置 DISCONNECTED 再调 disconnect 反而会错过导航。
      *
-     * @param sysId 知会串号：1502=重连超时，1405=主机拒绝接入
+     * @param sysId 知会串号：1502=重连超时（拒绝接入不再走本入口，改由 {@link #onJoinRefused}
+     *              弹知会并等玩家点确定后才重试）
      */
     private void abortResume(int sysId, String fallback) {
         engine.selfLinkLost = false;
         resumeInProgress = false;
+        // 本会话已收尾：在显的拒绝知会即使被关掉也不再续重试（见 onRefuseNoticeClosed 的 pending 闸门）
+        resumeNoticePending = false;
         engine.mainHandler.removeCallbacks(resumeRetryTask);
         notifyLinkState(0, false);
         Log.w(TAG, "resume aborted (sys " + sysId + ")");
@@ -736,6 +784,8 @@ public class ConnectionManager {
         engine.selfLinkLost = false;
         // 已接回：此后迟到的拒绝属于其它并发尝试的旧包，不再据此结束对局
         resumeInProgress = false;
+        // 接回成功后，之前弹出的拒绝知会即使还挂在屏上被关掉，也不得再发起新一轮重试
+        resumeNoticePending = false;
         if (seat >= 0 && seat < seatLinkLost.length) {
             seatLinkLost[seat] = false;
         }
@@ -748,21 +798,61 @@ public class ConnectionManager {
 
     /**
      * 重连期间收到 {@code ERRMSG_JOINERROR}（“主机拒绝了连接”）：说明服务端已不再保留本席位
-     * （宽限期耗尽/房间已散），继续重试没有意义——按用户规格直接结束本局并回到局域网主界面
-     * （隐藏中的 LanModeDialog 仍保留域名/端口/房间密码，由 {@code returnToLanMain} 回显）。
-     * <p>必须走本入口而不是把错误原文报出去：每 2s 一次重试会反复命中拒绝，不拦就会按秒重弹。
+     * （宽限期耗尽/房间已散）。按用户新规格不再当场结束本局、也不再每 2s 马上重试：
+     * <b>暂停自动重试并弹一条知会，玩家点「确定」把窗关掉之后才再试一次</b>（旧写法会把
+     * 「拒绝→重试→拒绝」连成一片，同一原因弹窗按秒刷屏，体验极差）。
+     * <p>同一原因的迟到拒绝（在途旧尝试的旧包）在 {@link #REFUSE_NOTICE_DEDUPE_MS} 内静吞，
+     * 绝不叠第二窗；30s 总时限已用完时不再给重试机会，直接按断线收尾（sys 1502）。
      *
-     * @return true 表示本错误已被重连流程消费（调用方不再另弹错）
+     * @param sysId     调用方按 code 定好的串号（1403 人满 / 1404 密码错 / 1405 其余拒绝）
+     * @param fallback  串号取不到时的兜底文案
+     * @return true 表示本错误已被重连流程消费（调用方不得再另弹错）
      */
-    boolean onLinkResumeRefused() {
-        if (!resumeInProgress) {
+    boolean onJoinRefused(int sysId, String fallback) {
+        final long now = System.currentTimeMillis();
+        // 知会还在屏上 / 刚送达过同一拒绝：静吞，不叠窗也不重发
+        if (resumeNoticePending || now - lastRefuseNoticeAt < REFUSE_NOTICE_DEDUPE_MS) {
+            return true;
+        }
+        if (!resumeInProgress && !engine.selfLinkLost) {
+            // 不在重连（入房阶段被拒）：按原有流程弹一次即可，本路没有重试要管
             return false;
         }
-        Log.w(TAG, "resume refused: server no longer holds this seat, leaving duel");
-        // 文案按用户规格取 sys 1401（与 C++ duelclient.cpp L329 的 BEV_EVENT_EOF 同一串）：
-        // 席位被拒等于这条会话已断，不该再向玩家区分“密码错/人满/被拒绝”这些入房阶段的原因
-        abortResume(1401, "连接已断开。");
+        lastRefuseNoticeAt = now;
+        if (now >= resumeDeadlineMs) {
+            // 重连总时限已用尽：不再给重试机会，按断线收尾（abortResume 自己送达 1502 知会）
+            abortResume(1502, "连接已断开。");
+            return true;
+        }
+        resumeNoticePending = true;
+        // 关键一步：停掉每 2s 的自动重试，把下一步交给知会窗（用户新规格）
+        engine.mainHandler.removeCallbacks(resumeRetryTask);
+        Log.w(TAG, "resume refused (sys " + sysId + "): retry held until notice dismissed");
+        notifyConnectFailed(sysId, fallback, this::onRefuseNoticeClosed);
         return true;
+    }
+
+    /**
+     * 拒绝知会窗收口（玩家点了「确定」，或窗被新知会顶替/退出对战收口）：这才续上重连节奏。
+     * <p>用 dismiss 而不是「确定」按钮回调作为触发：否则窗被其它知会顶掉时本流程永久停在暂停态。
+     */
+    private void onRefuseNoticeClosed() {
+        if (!resumeNoticePending) {
+            return;     // 会话已收尾或已接回
+        }
+        resumeNoticePending = false;
+        if (!engine.selfLinkLost) {
+            return;     // 等窗期间已接回/已收尾
+        }
+        if (System.currentTimeMillis() >= resumeDeadlineMs) {
+            abortResume(1502, "连接已断开。");
+            return;
+        }
+        Log.w(TAG, "refuse notice dismissed: resume retry continues");
+        lastResumeAttemptAt = 0;    // 刚弹过知会，不当作“上一次尝试未落定”，本拍就能重试
+        tryResumeOnce();
+        engine.mainHandler.removeCallbacks(resumeRetryTask);
+        engine.mainHandler.postDelayed(resumeRetryTask, RESUME_RETRY_INTERVAL_MS);
     }
 
     /** STOC_PEER_LINK_STATE：某席位掉线/重连/宽限耗尽。按本地视角归到两侧头像之一。 */
@@ -813,6 +903,8 @@ public class ConnectionManager {
         engine.mainHandler.removeCallbacks(resumeRetryTask);
         engine.selfLinkLost = false;
         resumeInProgress = false;
+        // 新连接/主动断开：作废待确认的拒绝知会回执，避开旧会话的窗在新会话里触发重试
+        resumeNoticePending = false;
         for (int i = 0; i < seatLinkLost.length; i++) {
             seatLinkLost[i] = false;
         }

@@ -107,7 +107,9 @@ public class DuelClient implements YGOProtocol {
     private Socket socket;
     private InputStream input;
     private OutputStream output;
-    private Thread readThread;
+    /** 当前那条接收线程（每次 connect 换一条）：volatile 使旧线程退出时能看到新引用，
+     *  据此不再代新链路收尾（见 {@link #readLoop} 的 finally） */
+    private volatile Thread readThread;
     private final AtomicBoolean connected = new AtomicBoolean(false);
     private final AtomicBoolean running = new AtomicBoolean(false);
     private ClientListener listener;
@@ -287,7 +289,12 @@ public class DuelClient implements YGOProtocol {
                 Log.e(TAG, "Read loop error", e);
             }
         } finally {
-            if (running.get()) {
+            // 只有「仍是当前那条读线程」时才由本线程收尾链路：重连每拍 connect() 都会换掉
+            // readThread 并把 running 重新置真，旧线程因 socket 被关闭而退出时若照常 closeLink，
+            // 会把刚建好的新链路一并掐掉（running 置假 + 多一次 onDisconnected），两条线程还会
+            // 同读一条输入流把包体读错位（同一 ERRMSG_JOINERROR 被送达多次、拒绝弹窗按秒刷屏）。
+            // 旧线程到此直接退出即可，新链路的生死由它自己的读线程负责。
+            if (Thread.currentThread() == readThread && running.get()) {
                 closeLinkByError();
             }
         }
