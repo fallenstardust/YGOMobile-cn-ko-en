@@ -58,6 +58,7 @@ import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.SystemUtils;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
@@ -256,7 +257,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         // 脚本档案/卡数据库单元已结束（跳过也算就绪）：放行等待界面的加载进度
         ScriptLoadStatus.resourceCheckFinished();
         if (taskException != null) {
-            Toast.makeText(mContext, "ERROR COPY: " + taskException.getMessage(), Toast.LENGTH_LONG).show();
+            SafeToast.show(mContext, "ERROR COPY: " + taskException.getMessage(), Toast.LENGTH_LONG);
         }
         // 只有复制成功才提交版本号，失败时下次启动仍会以 needsUpdate=true 重试
         if (isNewVersion && result != null && result == ERROR_NONE) {

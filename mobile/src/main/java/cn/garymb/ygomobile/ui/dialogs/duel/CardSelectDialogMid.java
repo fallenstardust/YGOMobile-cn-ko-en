@@ -39,6 +39,7 @@ import cn.garymb.ygomobile.render.card.CardStatusTipHelper;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -460,7 +461,7 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
             }
             case MODE_SUM: {
                 if (index < mustCards.size()) {
-                    Toast.makeText(context, "必选卡不可取消选择", Toast.LENGTH_SHORT).show();
+                    SafeToast.show(context, "必选卡不可取消选择", Toast.LENGTH_SHORT);
                     return;
                 }
                 int realIdx = index - mustCards.size();

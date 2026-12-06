@@ -48,6 +48,7 @@ import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
@@ -790,7 +791,7 @@ public class YesOrNoDialog extends YesOrNoDialogBase {
         dismissNoticeDialog();
         View region = gameDialogRegion(activity);
         if (region == null || !region.isShown()) {
-            Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
+            SafeToast.show(activity, text, Toast.LENGTH_LONG);
             SoundManager sm = activity.getSoundManager();
             if (sm != null) sm.playSoundEffect(SoundManager.SFX.INFO);
             return;

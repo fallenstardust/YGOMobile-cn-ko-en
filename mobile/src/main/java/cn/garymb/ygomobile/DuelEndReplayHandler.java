@@ -18,6 +18,7 @@ import cn.garymb.ygomobile.game.engine.GameEngine;
 import cn.garymb.ygomobile.game.replay.ReplayReader;
 import cn.garymb.ygomobile.ui.dialogs.common.EditTextDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
+import cn.garymb.ygomobile.utils.SafeToast;
 
 /** 决斗结束与录像保存子系统（自 EngineCallbackDelegate 拆出）：待处理录像队列、观战结算动画排空等待、逐个录像保存/自动保存对话框与落盘、决斗结束提示与对外复位/断开抑制标志。 */
 class DuelEndReplayHandler {
@@ -211,14 +212,14 @@ class DuelEndReplayHandler {
                 // 对齐 gframe 自動保存提示（系统字符串 1367「リプレイ自動保存 %ls.yrp」）：将 %ls 占位替换为实际保存的录像文件名
                 String template = activity.mStringManager
                         .getSystemString(1367, "リプレイ自動保存 %ls.yrp");
-                Toast.makeText(activity, template.replace("%ls", safeName), Toast.LENGTH_SHORT).show();
+                SafeToast.show(activity, template.replace("%ls", safeName), Toast.LENGTH_SHORT);
             } else {
-                Toast.makeText(activity, activity.mStringManager
-                        .getSystemString(1335, "保存成功"), Toast.LENGTH_SHORT).show();
+                SafeToast.show(activity, activity.mStringManager
+                        .getSystemString(1335, "保存成功"), Toast.LENGTH_SHORT);
             }
         } catch (IOException e) {
             Log.e(TAG, "Failed to save replay", e);
-            Toast.makeText(activity, "录像保存失败: " + safeName, Toast.LENGTH_SHORT).show();
+            SafeToast.show(activity, "录像保存失败: " + safeName, Toast.LENGTH_SHORT);
             // 对齐 gframe duelclient.cpp STOC_REPLAY L1078-1079：保存失败时兜底存为 _LastReplay.yrp
             saveLastReplay(data);
         }

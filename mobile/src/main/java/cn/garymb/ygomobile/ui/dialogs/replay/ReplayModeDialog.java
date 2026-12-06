@@ -42,6 +42,7 @@ import cn.garymb.ygomobile.ui.activities.ShareFileActivity;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.Constants;
 import ocgcore.DataManager;
@@ -201,7 +202,7 @@ public class ReplayModeDialog {
 
         btnShareReplay.setOnClickListener(v -> {
             if (selectedReplayFile == null) {
-                Toast.makeText(context, "请先选择录像", Toast.LENGTH_SHORT).show();
+                SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
                 return;
             }
             shareReplay(selectedReplayFile);
@@ -209,7 +210,7 @@ public class ReplayModeDialog {
 
         btnExtractDeck.setOnClickListener(v -> {
             if (selectedReplayFile == null) {
-                Toast.makeText(context, "请先选择录像", Toast.LENGTH_SHORT).show();
+                SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
                 return;
             }
             extractDeck(selectedReplayFile);
@@ -217,7 +218,7 @@ public class ReplayModeDialog {
 
         btnDeleteReplay.setOnClickListener(v -> {
             if (selectedReplayFile == null) {
-                Toast.makeText(context, "请先选择录像", Toast.LENGTH_SHORT).show();
+                SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
                 return;
             }
             confirmDeleteReplay(selectedReplayFile, lvReplayList);
@@ -225,7 +226,7 @@ public class ReplayModeDialog {
 
         btnLoadReplay.setOnClickListener(v -> {
             if (selectedReplayFile == null) {
-                Toast.makeText(context, "请先选择录像", Toast.LENGTH_SHORT).show();
+                SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
                 return;
             }
             loadReplay(selectedReplayFile);
@@ -233,7 +234,7 @@ public class ReplayModeDialog {
 
         btnRenameReplay.setOnClickListener(v -> {
             if (selectedReplayFile == null) {
-                Toast.makeText(context, "请先选择录像", Toast.LENGTH_SHORT).show();
+                SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
                 return;
             }
             showRenameDialog(selectedReplayFile, lvReplayList);
@@ -382,7 +383,7 @@ public class ReplayModeDialog {
     private void extractDeck(File replayFile) {
         ReplayReader.ReplayData replayData = ReplayReader.loadReplay(replayFile.getAbsolutePath());
         if (replayData == null) {
-            Toast.makeText(context, "无法加载录像", Toast.LENGTH_SHORT).show();
+            SafeToast.show(context, "无法加载录像", Toast.LENGTH_SHORT);
             return;
         }
 
@@ -421,7 +422,7 @@ public class ReplayModeDialog {
                 .setPositiveButton(v -> {
                     Set<Integer> selectedPositions = adapter.getMultiSelectedPositions();
                     if (selectedPositions.isEmpty()) {
-                        Toast.makeText(context, "未选择要提取的卡组", Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, "未选择要提取的卡组", Toast.LENGTH_SHORT);
                         return;
                     }
                     int successCount = 0;
@@ -433,9 +434,9 @@ public class ReplayModeDialog {
                             successCount++;
                         }
                     }
-                    Toast.makeText(context, successCount > 0
+                    SafeToast.show(context, successCount > 0
                             ? "成功提取 " + successCount + " 个卡组" : "提取失败",
-                            Toast.LENGTH_SHORT).show();
+                            Toast.LENGTH_SHORT);
                 });
         dialog.show();
     }
@@ -451,11 +452,11 @@ public class ReplayModeDialog {
                 .setPositiveButton(v -> {
                     boolean deleted = ReplayReader.deleteReplay(replayFile.getAbsolutePath());
                     if (deleted) {
-                        Toast.makeText(context, "已删除: " + replayFile.getName(), Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, "已删除: " + replayFile.getName(), Toast.LENGTH_SHORT);
                         selectedReplayFile = null;
                         refreshReplayList();
                     } else {
-                        Toast.makeText(context, "删除失败", Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, "删除失败", Toast.LENGTH_SHORT);
                     }
                 });
         dialog.show();
@@ -479,8 +480,8 @@ public class ReplayModeDialog {
         // 超出录像实际回合数：快进目标永远不会命中（skipTurn 减不到 0），起播只会直接跳到结尾，
         // 故不静默降级而是 toast 提示并留在本窗，让玩家改数再播
         if (replayTotalTurns > 0 && startTurn > replayTotalTurns) {
-            Toast.makeText(context, "该录像只有 " + replayTotalTurns + " 个回合，无法从第 "
-                    + startTurn + " 回合开始播放", Toast.LENGTH_SHORT).show();
+            SafeToast.show(context, "该录像只有 " + replayTotalTurns + " 个回合，无法从第 "
+                    + startTurn + " 回合开始播放", Toast.LENGTH_SHORT);
             return;
         }
         // 记录本次播放的录像，供退出回放后重新打开本界面时还原选中
@@ -507,14 +508,14 @@ public class ReplayModeDialog {
                     @Override
                     public boolean onConfirm(String newName) {
                         if (newName.isEmpty()) {
-                            Toast.makeText(context, "名称不能为空", Toast.LENGTH_SHORT).show();
+                            SafeToast.show(context, "名称不能为空", Toast.LENGTH_SHORT);
                             return false;
                         }
                         if (!ReplayReader.renameReplay(replayFile.getAbsolutePath(), newName)) {
-                            Toast.makeText(context, "重命名失败", Toast.LENGTH_SHORT).show();
+                            SafeToast.show(context, "重命名失败", Toast.LENGTH_SHORT);
                             return false;
                         }
-                        Toast.makeText(context, "重命名成功", Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, "重命名成功", Toast.LENGTH_SHORT);
                         selectedReplayFile = null;
                         refreshReplayList();
                         return true;

@@ -21,6 +21,7 @@ import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.utils.AiDeckUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
+import cn.garymb.ygomobile.utils.SafeToast;
 
 /** 大厅 “/ai” 人机卡组选择弹窗：首项为“随机-不指定”，其余显示 bot.conf 人机名；确定后回调卡组名（空串表示随机）。 */
 class AiDeckSelectDialog {
@@ -144,8 +145,8 @@ class AiDeckSelectDialog {
         refreshList();
         // 收藏重排会把条目移出当前视口（收藏置顶 / 取消后回原位），不同时提示的话用户会
         // 以为刚操作的人机“不见了”；文案与 SingleModeDialog 人机列表保持一致
-        Toast.makeText(context, context.getString(
+        SafeToast.show(context, context.getString(
                         favorite ? R.string.bot_favorite_added : R.string.bot_favorite_removed, name),
-                Toast.LENGTH_SHORT).show();
+                Toast.LENGTH_SHORT);
     }
 }

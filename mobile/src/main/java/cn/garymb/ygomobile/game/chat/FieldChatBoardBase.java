@@ -25,6 +25,7 @@ import java.util.List;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.YGOUtil;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.render.spec.SpecEffectOverlay;
 import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.ui.dialogs.lobby.PlayerWaitingDialog;
@@ -800,7 +801,7 @@ abstract class FieldChatBoardBase {
                 ctl.activity.getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) return;
         cm.setPrimaryClip(ClipData.newPlainText("chat", text));
-        Toast.makeText(ctl.activity, "已复制聊天内容", Toast.LENGTH_SHORT).show();
+        SafeToast.show(ctl.activity, "已复制聊天内容", Toast.LENGTH_SHORT);
     }
 
     /** 懒初始化长按时长与移动取消阈值（系统设定，含无障碍加长时）。 */

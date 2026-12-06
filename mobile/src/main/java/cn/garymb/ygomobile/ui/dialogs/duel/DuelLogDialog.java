@@ -25,6 +25,7 @@ import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.utils.YGOUtil;
 
 import ocgcore.DataManager;
@@ -281,7 +282,7 @@ public class DuelLogDialog {
             if (line == null || line.isEmpty()) return false;
             chatAdapter.setSelected(position);
             YGOUtil.copyMessage(activity, line);
-            Toast.makeText(activity, "已复制聊天内容", Toast.LENGTH_SHORT).show();
+            SafeToast.show(activity, "已复制聊天内容", Toast.LENGTH_SHORT);
             return true;
         });
         btnClear.setOnClickListener(v -> {

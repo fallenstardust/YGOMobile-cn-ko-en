@@ -17,6 +17,7 @@ import android.widget.Toast;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.utils.CardUtils;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.PackManager;
 import ocgcore.StringManager;
@@ -165,7 +166,7 @@ public class CardDetailRandom {
             sShowingToast = toast;
         }
         applyGravity(toast, orientation);
-        toast.show();
+        SafeToast.show(toast);
         sMainHandler.removeCallbacks(sAutoHide);
         sDeadlineUptime = SystemClock.uptimeMillis() + duration;
         sMainHandler.postDelayed(sAutoHide, duration);

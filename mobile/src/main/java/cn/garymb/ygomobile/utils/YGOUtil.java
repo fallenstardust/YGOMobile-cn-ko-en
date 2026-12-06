@@ -71,10 +71,12 @@ public class YGOUtil {
             Log.w("YGOUtil", "showTextToast(): App 未初始化，message=" + message);
             return;
         }
+        // 一律经 SafeToast 上屏：安卓 7.0/7.1 的 Toast 是在主线程 Looper 里处理 SHOW 消息时才加窗，
+        // 那一刻窗口 token 已失效就会抛 BadTokenException 直接把进程带走（调用点 catch 不到）
         mToast = Toast.makeText(context, message, duration);
         mToast.setGravity(gravity, 0, 0);
         mToast.setText(message);
-        mToast.show();
+        SafeToast.show(mToast);
     }
 
     public static void show(int id, Object... args) {
@@ -87,7 +89,7 @@ public class YGOUtil {
                 mToast.setText(str);
             }
             // 上面取不到 Context 时 showTextToast 不会建出 Toast，此处不能再无条件解引用
-            if (mToast != null) mToast.show();
+            if (mToast != null) SafeToast.show(mToast);
         });
     }
 
@@ -99,7 +101,7 @@ public class YGOUtil {
                 mToast.setText(str);
             }
             // 同上：showTextToast 可能因 App 未初始化而未建出 Toast
-            if (mToast != null) mToast.show();
+            if (mToast != null) SafeToast.show(mToast);
         });
     }
 

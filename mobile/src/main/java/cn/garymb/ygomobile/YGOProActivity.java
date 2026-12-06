@@ -66,6 +66,7 @@ import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import cn.garymb.ygomobile.utils.RightAlignedTiledDrawable;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
 
@@ -193,7 +194,7 @@ public class YGOProActivity extends YGOProActivityEngine {
             updateBGM();
         }
         if (toastMsg != null && !toastMsg.isEmpty()) {
-            Toast.makeText(this, toastMsg, Toast.LENGTH_SHORT).show();
+            SafeToast.show(this, toastMsg, Toast.LENGTH_SHORT);
         }
     }
 

@@ -44,6 +44,7 @@ import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.PuzzleUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -264,9 +265,9 @@ public class SingleModeDialog {
             refreshBotListDisplay(selectedPosition[0]);
             // 收藏重排会把条目移出当前视口（收藏置顶 / 取消后回原位），而列表视口不跟随：
             // 不提示时用户会以为刚操作的人机“不见了”，故明确告知它去往了哪里
-            Toast.makeText(context, context.getString(
+            SafeToast.show(context, context.getString(
                             favorite ? R.string.bot_favorite_added : R.string.bot_favorite_removed, name),
-                    Toast.LENGTH_SHORT).show();
+                    Toast.LENGTH_SHORT);
         });
         final SimpleListAdapter puzzleAdapter = new SimpleListAdapter(context);
         puzzleAdapter.set(puzzleNames);
@@ -444,7 +445,7 @@ public class SingleModeDialog {
                         botSelectionOrder.remove((Integer) botIndex);
                         botAdapter.setItemSelected(position, false);
                     } else if (botSelectionOrder.size() >= TAG_BOT_SEATS) {
-                        Toast.makeText(context, R.string.bot_tag_max_select, Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, R.string.bot_tag_max_select, Toast.LENGTH_SHORT);
                         return;
                     } else {
                         botSelectionOrder.add(botIndex);
@@ -591,7 +592,7 @@ public class SingleModeDialog {
             if (currentMode[0] == 0) {
                 if (!tagListMode && selectedPosition[0] >= botList.size()) {
                     // TAG 走复选集判定（下方按已选列表循环补位），此处只管单选赛型的未选择拦截
-                    Toast.makeText(context, mStringManager.getSystemString(1421, "无效的AI选择"), Toast.LENGTH_SHORT).show();
+                    SafeToast.show(context, mStringManager.getSystemString(1421, "无效的AI选择"), Toast.LENGTH_SHORT);
                     return;
                 }
 
@@ -611,7 +612,7 @@ public class SingleModeDialog {
                 List<String> deckFiles = new ArrayList<>();
                 if (duelMode == YGOProtocol.MODE_TAG) {
                     if (botSelectionOrder.isEmpty()) {
-                        Toast.makeText(context, mStringManager.getSystemString(1421, "无效的AI选择"), Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, mStringManager.getSystemString(1421, "无效的AI选择"), Toast.LENGTH_SHORT);
                         return;
                     }
                     int selected = botSelectionOrder.size();
@@ -621,7 +622,7 @@ public class SingleModeDialog {
                     }
                 } else {
                     if (selectedPosition[0] >= botList.size()) {
-                        Toast.makeText(context, mStringManager.getSystemString(1421, "无效的AI选择"), Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, mStringManager.getSystemString(1421, "无效的AI选择"), Toast.LENGTH_SHORT);
                         return;
                     }
                     appendBotSeat(botList.get(selectedPosition[0]), aiOnlyScissors, 0, botCommands, deckFiles);
@@ -636,7 +637,7 @@ public class SingleModeDialog {
                 }
             } else {
                 if (selectedPosition[0] >= puzzleList.size()) {
-                    Toast.makeText(context, mStringManager.getSystemString(1421, "无效的残局选择"), Toast.LENGTH_SHORT).show();
+                    SafeToast.show(context, mStringManager.getSystemString(1421, "无效的残局选择"), Toast.LENGTH_SHORT);
                     return;
                 }
 

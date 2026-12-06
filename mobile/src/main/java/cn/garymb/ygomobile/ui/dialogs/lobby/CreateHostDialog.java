@@ -26,6 +26,7 @@ import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerAdapter;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerItem;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.YGOUtil;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
 import ocgcore.StringManager;
@@ -244,13 +245,13 @@ public class CreateHostDialog {
     public void showRoomReadyNotice() {
         String localIp = LanDiscoveryManager.getLocalIpAddress();
         if (localIp != null) {
-            Toast.makeText(context,
+            SafeToast.show(context,
                     mStringManager.getSystemString(1701, "房间已创建，本机IP: %ls，等待玩家加入")
                             .replace("%ls", localIp + ":7911"),
-                    Toast.LENGTH_LONG).show();
+                    Toast.LENGTH_LONG);
         } else {
-            Toast.makeText(context, mStringManager.getSystemString(1702, "房间已创建，等待玩家加入"),
-                    Toast.LENGTH_SHORT).show();
+            SafeToast.show(context, mStringManager.getSystemString(1702, "房间已创建，等待玩家加入"),
+                    Toast.LENGTH_SHORT);
         }
     }
 

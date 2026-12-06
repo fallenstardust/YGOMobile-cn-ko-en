@@ -41,6 +41,7 @@ import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.AiDeckUtil;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.StringManager;
 import ocgcore.data.LimitList;
 
@@ -551,7 +552,7 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
             btnPwReady.setOnClickListener(v -> {
                 if (!isSelfReady) {
                     if (!sendDeckIfLoaded()) {
-                        Toast.makeText(context, mStringManager.getSystemString(1406, "无效卡组。"), Toast.LENGTH_SHORT).show();
+                        SafeToast.show(context, mStringManager.getSystemString(1406, "无效卡组。"), Toast.LENGTH_SHORT);
                         return;
                     }
                     isSelfReady = true;
@@ -584,9 +585,9 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         for (int seat = 0; seat < required; seat++) {
             List<List<Integer>> sec = parseDeckSections(soloSeatDeckPaths[seat]);
             if (sec == null) {
-                Toast.makeText(context, soloSeatHasDeck(seat)
+                SafeToast.show(context, soloSeatHasDeck(seat)
                         ? mStringManager.getSystemString(1406, "无效卡组")
-                        : mStringManager.getSystemString(1301, "请先选择卡组"), Toast.LENGTH_SHORT).show();
+                        : mStringManager.getSystemString(1301, "请先选择卡组"), Toast.LENGTH_SHORT);
                 return false;
             }
             parsed.add(sec);

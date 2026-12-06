@@ -23,6 +23,7 @@ import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.YGOUtil;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
 
@@ -207,7 +208,7 @@ public class LanModeDialog {
 
                 @Override
                 public void onDiscoveryError(String message) {
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
+                    SafeToast.show(context, message, Toast.LENGTH_SHORT);
                 }
             });
         });
@@ -219,11 +220,11 @@ public class LanModeDialog {
             String nickname = etNickname.getText().toString().trim();
 
             if (ip.isEmpty()) {
-                Toast.makeText(context, mStringManager.getSystemString(1705, "请输入主机IP"), Toast.LENGTH_SHORT).show();
+                SafeToast.show(context, mStringManager.getSystemString(1705, "请输入主机IP"), Toast.LENGTH_SHORT);
                 return;
             }
             if (port.isEmpty()) {
-                Toast.makeText(context, mStringManager.getSystemString(1706, "请输入端口"), Toast.LENGTH_SHORT).show();
+                SafeToast.show(context, mStringManager.getSystemString(1706, "请输入端口"), Toast.LENGTH_SHORT);
                 return;
             }
 

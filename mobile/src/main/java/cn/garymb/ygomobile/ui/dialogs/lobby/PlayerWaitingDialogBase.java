@@ -43,6 +43,7 @@ import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
 import ocgcore.StringManager;
@@ -233,7 +234,7 @@ abstract class PlayerWaitingDialogBase {
         }
         Toast toast = Toast.makeText(context, sb.toString(), Toast.LENGTH_SHORT);
         toast.setGravity(Gravity.END | Gravity.CENTER_VERTICAL, 0, 0);
-        toast.show();
+        SafeToast.show(toast);
     }
     public void setTagPlayersVisible(boolean visible) {
         if (layoutTagPlayers != null) {
@@ -591,7 +592,7 @@ abstract class PlayerWaitingDialogBase {
                     if (isChecked) {
                         // 房主随时准备都要立即上传卡组
                         if (!sendDeckIfLoaded()) {
-                            Toast.makeText(context, mStringManager.getSystemString(1406, "无效卡组。"), Toast.LENGTH_SHORT).show();
+                            SafeToast.show(context, mStringManager.getSystemString(1406, "无效卡组。"), Toast.LENGTH_SHORT);
                             buttonView.setChecked(false);
                             isSelfReady = false;
                             btnPwReady.setText(mStringManager.getSystemString(1218, "点击准备"));
@@ -637,7 +638,7 @@ abstract class PlayerWaitingDialogBase {
         if (soloMode) return true;
         List<List<Integer>> sec = parseDeckSections(currentDeckPath);
         if (sec == null) {
-            Toast.makeText(context, mStringManager.getSystemString(1406, "无效卡组"), Toast.LENGTH_SHORT).show();
+            SafeToast.show(context, mStringManager.getSystemString(1406, "无效卡组"), Toast.LENGTH_SHORT);
             return false;
         }
         if (listener != null) listener.onPlayerWaitingDeckUpdate(0, sec.get(0), sec.get(1), sec.get(2));

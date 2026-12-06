@@ -33,6 +33,7 @@ import cn.garymb.ygomobile.core.GameActivity;
 import cn.garymb.ygomobile.core.IrrlichtBridge;
 import cn.garymb.ygomobile.lib.R;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.utils.SignUtils;
 import cn.garymb.ygomobile.widget.ComboBoxCompat;
 import cn.garymb.ygomobile.widget.EditWindowCompat;
@@ -151,7 +152,7 @@ public class YGOMobileActivity extends GameActivity implements
     private void refreshTextures() {
         if (System.currentTimeMillis() - lastRefresh >= MAX_REFRESH) {
             lastRefresh = System.currentTimeMillis();
-            Toast.makeText(this, R.string.refresh_textures, Toast.LENGTH_SHORT).show();
+            SafeToast.show(this, R.string.refresh_textures, Toast.LENGTH_SHORT);
             IrrlichtBridge.refreshTexture();
         }
     }
@@ -434,7 +435,7 @@ public class YGOMobileActivity extends GameActivity implements
                     startActivity(intent);
                 } catch (Throwable e) {
                     //ignore
-                    Toast.makeText(YGOMobileActivity.this, "dev error:not found activity.", Toast.LENGTH_SHORT).show();
+                    SafeToast.show(YGOMobileActivity.this, "dev error:not found activity.", Toast.LENGTH_SHORT);
                 }
             }
         });

@@ -37,6 +37,7 @@ import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.ui.dialogs.duel.CardSelectDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.CmdMenuDialog;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
+import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.enums.DuelPhase;
 
 
@@ -314,9 +315,8 @@ abstract class GameFieldControllerBase implements GameFieldView.OnCardClickListe
     public void showHint(String msg, int durationMs) {
         View gameRight = activity.findViewById(R.id.layout_game_right);
         if (gameRight == null || !gameRight.isShown()) {
-            android.widget.Toast.makeText(activity, msg,
-                    durationMs > 2000 ? android.widget.Toast.LENGTH_LONG : android.widget.Toast.LENGTH_SHORT)
-                    .show();
+            SafeToast.show(activity, msg, durationMs > 2000
+                    ? android.widget.Toast.LENGTH_LONG : android.widget.Toast.LENGTH_SHORT);
             return;
         }
         if (hideHintRunnable == null) {
