@@ -73,8 +73,8 @@ abstract class FieldChatBoardBase {
         /** 发送方原始 chat_player_type（0-3）：视角切换时据此按当前视角重新分侧（幂等），
          *  不依赖“翻转一次=交换两侧”的对称假设 */
         final int playerType;
-        /** 发送时固定的发送者真名：重算前缀一律用它，不按 chatType 重查——视角切换后
-         *  chatType 的槽位语义已翻转，重查会把前缀换成对方名字 */
+        /** 发送时固定的发送者真名：重算前缀一律用它，不按 chatType 重查——本行一旦入列就代
+         *  表当时那个说话人，之后的切视角、换备重绑、开局帧前后的座位绑定都不该改写历史 */
         final String senderName;
         final String message;
         TimedLine(int chatType, int playerType, String senderName, String message,
@@ -322,24 +322,35 @@ abstract class FieldChatBoardBase {
     }
 
     /**
-     * chatType（0-3）→ 原始大厅座位 → seatNames 昵称。复刻 duelclient.cpp STOC_DUEL_START 对
-     * hostname/clientname/hostname_tag/clientname_tag 四个槽位的赋值
-     * （chatType0→hostname、1→clientname、2→hostname_tag、3→clientname_tag），修复后攻时命名错位。
+     * chatType（0-3）→ 发送者昵称。chatType 的 0/2 = 本地左侧那支队（队首／该队 tag 队友）、
+     * 1/3 = 右侧那支队，等价于 gframe 的 hostname/hostname_tag/clientname/clientname_tag 四个
+     * 命名槽位（duelclient.cpp STOC_DUEL_START 的赋值），因此取名一律先按<b>视角侧</b>读
+     * playerInfos——它与血条显示名（{@code DuelViewpointManager.displayName}）同源，前缀与
+     * 名字栏不可能错位。
+     * <p>为什么必须按视角侧读而不是按 seatNames 反查：gframe
+     * {@code ClientField::SwapField}（client_field.cpp L708-713）在翻转 isFirst 的<b>同一步</b>里
+     * {@code std::swap(hostname, clientname)} 与 tag 两槽，两次翻转互相抵消，AddChatMsg 按
+     * ChatLocalPlayer 的结果索引 hostname/clientname 才能拿到绝对正确的说话人。本端
+     * {@code performSpectatorSwap}/{@code ReplayPlayer.performSwapField} 交换的正是 playerInfos 的
+     * names/nameTag，与 C++ 同构；而 seatNames 是绝对的大厅座位名、从不随视角变，旧实现只让
+     * 回放走 playerInfos、实况改走 seatNames 反查，等于少 swap 一次——观战「切换视角」后
+     * duelIsFirst 翻转使 chatType 换槽，反查出来的前缀就成了对方的名字（用户反馈：消息已归到
+     * 各自血条下，但 ID 前缀串了）。
+     * <p>回放不经 STOC_HS_PLAYER_ENTER，seatNames 恒空，昵称只能取 playerInfos（其名字由
+     * ReplayPlayer.startSession 从录像头部写入）；这也修复切横竖屏/重渲染后聊天前缀退化为
+     * Player1/Player2（用户反馈：玩家名称丢失只显示默认名）。
      */
     protected String chatNameByLocalType(int chatType) {
         if (ctl.engine == null) return "Player" + (chatType + 1);
-        // 回放：录像不经 STOC_HS_PLAYER_ENTER，seatNames 恒空，昵称改取 playerInfos——
-        // 其名字由 ReplayPlayer.startSession 从录像头部（等价于通讯下发的玩家名）写入，
-        // 左右侧映射 chatType0/2=左(playerInfos[0])、1/3=右(playerInfos[1])；chatType2/3 为该队
-        // tag 队友，优先取 nameTag（对齐 hostname_tag/clientname_tag）。修复切横竖屏/重渲染后
-        // 聊天前缀退化为 Player1/Player2（用户反馈：玩家名称丢失只显示默认名）。
-        if (ctl.engine.replayMode) {
-            int localIdx = (chatType == 0 || chatType == 2) ? 0 : 1;
-            GameEngine.PlayerInfo info = ctl.engine.playerInfos[localIdx];
-            String rn = (chatType >= 2 && info.nameTag != null && !info.nameTag.isEmpty())
-                    ? info.nameTag : info.name;
-            if (rn != null && !rn.isEmpty()) return rn;
-        }
+        int localIdx = (chatType == 0 || chatType == 2) ? 0 : 1;
+        GameEngine.PlayerInfo info = ctl.engine.playerInfos[localIdx];
+        String viewName = (chatType >= 2 && info.nameTag != null && !info.nameTag.isEmpty())
+                ? info.nameTag : info.name;
+        if (viewName != null && !viewName.isEmpty()) return viewName;
+        // 回退：视角侧名字尚未绑定（开局帧未到、playerInfos 还是空串）时按大厅座位反查 seatNames。
+        // 复刻 duelclient.cpp STOC_DUEL_START 对四个槽位的赋值（chatType0→hostname、1→clientname、
+        // 2→hostname_tag、3→clientname_tag）：hostname/clientname 在 gframe 里绑的是「本地 0/1 侧」
+        // 的名字，故 selftype 决定座位基准；本路径不随视角翻转，只在默认边下取值正确，仅作兜底。
         boolean isTag = ctl.engine.getGameMode() == 2;
         int selftype = ctl.engine.getSelfType();
         int origSeat;

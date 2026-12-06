@@ -154,7 +154,8 @@ public class FieldChatBoard extends FieldChatBoardBase {
      * @param playerType 发送方原始 chat_player_type（0-3），视角切换时据此按新视角重新分侧
      */
     protected void appendSideChat(boolean selfSide, int chatType, int playerType, String message) {
-        // 发送时固定真名：视角切换后 chatType 的槽位语义翻转，重算前缀不能再用它反查名字
+        // 发送时固定真名：之后隐藏昵称开关重算、视角切换重排都只读这个串，不再回查任何
+        // 会随时间变化的名字源（开局帧前后的座位绑定、切视角后的槽位归属）
         String senderName = chatNameByLocalType(chatType);
         TimedLine entry = new TimedLine(chatType, playerType, senderName, message,
                 chatNickPrefix(senderName) + ": " + message, System.currentTimeMillis());
@@ -417,8 +418,8 @@ public class FieldChatBoard extends FieldChatBoardBase {
     }
 
     /** 按当前设置重算单行的展示文本：仅前缀由玩家昵称拼成的行（chatType 0-3）参与。
-     *  前缀一律用发送时固定的真名（senderName），不按 chatType 重查：视角切换后
-     *  chatType 的槽位语义已翻转，重查会把前缀换成对方名字（切视角后再开关隐藏昵称即串名） */
+     *  前缀一律用发送时固定的真名（senderName），不按 chatType 重查：历史行不该被之后的
+     *  视角切换、换备重绑改写（切视角后再开关隐藏昵称即串名） */
     protected void retextLine(TimedLine line) {
         if (line == null || line.chatType < 0 || line.chatType > 3) return;
         line.text = chatNickPrefix(line.senderName) + ": " + line.message;
