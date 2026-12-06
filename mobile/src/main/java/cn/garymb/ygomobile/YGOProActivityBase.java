@@ -226,6 +226,16 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
     public boolean soloLaunchedFromSingleMode = false;
 
     /**
+     * 本次会话是否由 SingleModeDialog 开启（人机建主 / 纯单人建主 / 残局开局时置真）。
+     * <p>{@code MainMenuNavigator.onExitWaiting} 只处理「退出等待界面」（对局尚未开始）的
+     * bot→SingleModeDialog 导航；一旦对局已开始并进入决斗界面，退出走
+     * {@code YGOProActivity.returnToLanMain}，那里只按 lastJoinHost 在 LanModeDialog 与
+     * MainMenuDialog 之间选路，不知道本局来自单人页，于是直接落到主菜单（用户反馈）。
+     * 本位就是补上这段缺失的来源记录，由 returnToLanMain 消费后立即清零。
+     */
+    public boolean singleModeSession = false;
+
+    /**
      * 主进程内当前存活的决斗界面实例（{@code YGOProActivity} 为 singleTop 且与 MainActivity 同
      * task/同进程，故至多一个）：外部入口（{@code GameUriManager} 打开 .yrp/.lua）据此判「是否正在
      * 进行游戏」。{@code YGOStarter.isGameRunning} 只认经典界面的 {@code :game} 进程，认不到本 UI，

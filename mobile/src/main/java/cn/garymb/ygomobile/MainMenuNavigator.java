@@ -253,6 +253,9 @@ class MainMenuNavigator implements
             if (soloMode) activity.engine.soloMode = false;
         }
         if (botMode) {
+            // 尚未开局就退出等待：导航由本入口直接开单人页，不走 returnToLanMain，故清掉会话
+            // 来源位；否则一次无关的 LAN 对局退出会误命中该位而跳回单人页
+            activity.singleModeSession = false;
             SingleModeDialog.showSingleModeDialog(activity);
             return;
         }
@@ -260,6 +263,7 @@ class MainMenuNavigator implements
             // 来自 SingleModeDialog 纯单人页：直接回 MainMenuDialog，不重开 SingleModeDialog（用户规格），
             // 不回落 LanModeDialog；处理完毕将来源位清零，避免后续无关退出误命中此分支
             activity.soloLaunchedFromSingleMode = false;
+            activity.singleModeSession = false;
             activity.getMainMenuDialog().restoreMainMenu();
             return;
         }

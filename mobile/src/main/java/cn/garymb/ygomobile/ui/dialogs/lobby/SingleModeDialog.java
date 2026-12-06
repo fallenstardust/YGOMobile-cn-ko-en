@@ -1097,6 +1097,8 @@ public class SingleModeDialog {
                 GameEngine engine = activity.getEngine();
                 engine.setBotMode(true);
                 engine.setPlayerName(Constants.PlayerName);
+                // 记下本局来源：对局已开始后退出走 returnToLanMain，那里据此回到单人页而非主菜单
+                activity.singleModeSession = true;
                 // 1. 建立局域网主机：参数对齐 duelclient.cpp 中 bot_mode 的 CTOS_CreateGame，
                 //    lflist=0（无禁限）/ rule=5(放开卡池) / 时限固定 0（人机页不提供回合时间）；
                 //    duel_rule / no_check_deck / no_shuffle_deck / mode / LP / 起手 / 抽卡 均取自人机页面板
@@ -1128,6 +1130,8 @@ public class SingleModeDialog {
 
             @Override
             public void onStartSingleMode(String luaFilePath, boolean noShuffleToDeck) {
+                // 残局同样属于单人页开启的会话（退出经 returnToLanMain 回单人页）
+                activity.singleModeSession = true;
                 activity.getEngine().startSingleMode(luaFilePath, noShuffleToDeck);
             }
 
@@ -1137,6 +1141,8 @@ public class SingleModeDialog {
                                         boolean noCheckDeck, boolean noShuffleDeck) {
                 GameEngine engine = activity.getEngine();
                 engine.setPlayerName(Constants.PlayerName);
+                // 记下本局来源：对局已开始后退出走 returnToLanMain，那里据此回到单人页而非主菜单
+                activity.singleModeSession = true;
                 // soloMode 编码到 mode bit4(0x10)，服务端 GameRoom.createGame 从 hostInfo.soloMode() 读取，
                 // 同一连接归位 players[0]==players[1]（对齐 MainMenuNavigator.onCreateHostConfirmed 纯单人分支）
                 engine.soloMode = true;

@@ -181,6 +181,25 @@ public class YGOProActivity extends YGOProActivityEngine {
             createHostDialog.hideForNavigation();
         }
 
+        if (TextUtils.isEmpty(lastJoinHost) && singleModeSession) {
+            // 本局由 SingleModeDialog 开启（人机建主 / 纯单人 / 残局）：对局结束后应回到单人页
+            // 而不是主菜单（onExitWaiting 只管「尚未开局就退出等待界面」那一条，已开局退出
+            // 全走本入口，旧写法不知道来源故直落主菜单，用户反馈）。
+            // 会话来源位一次性消费，并同步清掉引擎侧的 bot/solo 标志，避免后续无关退出误命中
+            singleModeSession = false;
+            soloLaunchedFromSingleMode = false;
+            if (engine != null) {
+                engine.setBotMode(false);
+                engine.soloMode = false;
+            }
+            SingleModeDialog.showSingleModeDialog(this);
+            updateBGM();
+            if (toastMsg != null && !toastMsg.isEmpty()) {
+                // 刚做完弹窗导航（上一局窗口正在收尾），直调 Toast 在安卓 7.x 上极易踩到失效 token
+                SafeToast.show(this, toastMsg, Toast.LENGTH_SHORT);
+            }
+            return;
+        }
         if (TextUtils.isEmpty(lastJoinHost)) {
             getMainMenuDialog().restoreMainMenu();
         } else {
