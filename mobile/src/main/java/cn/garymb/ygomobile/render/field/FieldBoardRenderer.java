@@ -34,7 +34,8 @@ public final class FieldBoardRenderer {
 
     /**
      * 场地底板：对齐 gframe drawing.cpp L326/L369 ——
-     * rule=(duel_rule>=4)?1:0 选 field3/field2；显示场地魔法卡时改用 field-transparent 版。
+     * rule=(duel_rule>=4)?1:0 选 field3/field2（大师规则/大师规则2/大师规则3 同用 rule0 的 field2）；
+     * 显示场地魔法卡时改用 field-transparent 版。
      * 底板矩形取 materials.cpp vField（-1..9 × -4..4）经 fx 映射，与格子/卡片同仿射，网格完美重叠。
      * 其余区域保持透明，透出窗口背景。
      */
@@ -148,7 +149,7 @@ public final class FieldBoardRenderer {
      * 青色脉冲空格子槽：布局按 duel_rule 分流（对齐 drawing.cpp DrawBackGround L458-460 的
      * 规则过滤：MR<4 怪兽区仅 seq0-4、魔法陷阱区含左右额外格 seq6/7；MR≥4 怪兽区 7 格、
      * 魔法陷阱区仅 seq0-5），与 field2/field3 底板贴图印刷的格子对齐；
-     * duelRule 已在 STOC_JOIN_GAME（猜拳前）写入 dInfo，见 EngineCallbackDelegate#onJoinGame
+     * duelRule 已在 STOC_JOIN_GAME（猜拳前）经 GameField.setDuelRule 写入，见 EngineCallbackDelegate#onJoinGame
      */
     public void drawZoneSlots(GameField f) {
         float pulse = 0.10f + 0.08f * (float) Math.sin(view.animTimeMs * 0.002);

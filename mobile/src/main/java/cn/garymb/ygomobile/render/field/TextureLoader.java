@@ -196,6 +196,7 @@ public class TextureLoader {
     /**
      * 对齐 gframe drawing.cpp L326/L369：rule=(duel_rule>=4)?1:0，
      * rule=1→field3/field-transparent3，rule=0→field2/field-transparent2，缺失时回退另一版本。
+     * 与桌面同口径：大师规则/大师规则2/大师规则3 共用 rule0（field2）一套布局与底图。
      * transparent 版含 alpha 通道，必须按 ARGB_8888 解码（getTexture 默认 RGB_565 会丢透明通道）。
      */
     public Bitmap getFieldTexture(int rule, boolean transparent) {
