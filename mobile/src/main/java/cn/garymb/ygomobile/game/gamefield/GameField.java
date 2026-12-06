@@ -365,6 +365,16 @@ public class GameField {
     }
 
     /**
+     * 本局场地布局档（对齐 materials.cpp 的 rule 维：duel_rule>=4 为 rule1/field3，否则 rule0/field2，
+     * 即大师规则、大师规则2、大师规则3 与桌面同口径共用 field2 一套格位与底图）：
+     * 随档重算的预计算表（如 FieldCamera 的取景矩形）以此为键，避开把 static final 快照固定在
+     * 类加载当时的默认档上。
+     */
+    public static boolean isFieldRule1() {
+        return sDuelRule >= 4;
+    }
+
+    /**
      * 竖屏我方手卡绘制尺寸倍率的静态镜像（由 FieldCamera 每次重建相机时写入，横屏/未解算时 1）：
      * 卡面尺寸在渲染层（FieldCardRenderer.handScale）、手卡落点在几何层，两层必须用同一个倍率——
      * 间距与最小露出量按同倍放大，才能使「相邻两卡之间露出的间隔」与横屏等像素；整排带宽封顶

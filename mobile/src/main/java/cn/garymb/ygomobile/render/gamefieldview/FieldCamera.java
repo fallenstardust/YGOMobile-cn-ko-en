@@ -97,15 +97,31 @@ public final class FieldCamera {
      * 需要完整入镜的可交互内容（怪兽区 / 魔陷区 / 堆叠区）→ {横向半宽(相对场地中轴), 所在 y 行}。
      * 底板贴图的空白边距不计入：横向取景只保证“能点到的东西”不被裁掉，
      * 从而在同样的屏幕宽高比下让卡片尽可能大（底板近端两角允许略微出画）。
+     * <p>必须随布局档（materials.cpp 的 rule 维，duel_rule>=4 与否）重算：rule0（大师规则/2/3）的
+     * 除外区画在外侧凸格（raw x -0.4/8.3），比 rule1（0.6/7.3）更靠场地两端，沿用启动时按
+     * 默认档解出的矩形会把凸格外沿裁掉。
      */
-    private static final float[][] CONTENT_RECTS = buildContentRects();
+    private static boolean sContentRule1;
+    private static float[][] sContentRects = null;
 
-    private static float[][] buildContentRects() {
+    /** 当前布局档的内容矩形（档变则重算）：解算在 GL 线程与设计预览线程均会进入，统一加锁 */
+    private static synchronized float[][] contentRects() {
+        boolean rule1 = GameField.isFieldRule1();
+        if (sContentRects == null || rule1 != sContentRule1) {
+            sContentRects = buildContentRects(rule1);
+            sContentRule1 = rule1;
+        }
+        return sContentRects;
+    }
+
+    private static float[][] buildContentRects(boolean rule1) {
         float[][] tmp = new float[64][];
         int[] piles = {0x01, 0x10, 0x20, 0x40};
         int n = 0;
         for (int p = 0; p < 2; p++) {
-            for (int i = 0; i < GameField.MAX_MONSTER_ZONE && n < tmp.length; i++)
+            // 怪兽区按本档可用格数取：rule1 含额外怪兽区 7 格，rule0 只有主区 5 格
+            int mzones = rule1 ? GameField.MAX_MONSTER_ZONE : 5;
+            for (int i = 0; i < mzones && n < tmp.length; i++)
                 n = addContentRect(tmp, n, GameField.getZoneRect(p, 0x04, i));
             for (int i = 0; i < GameField.MAX_SPELL_ZONE && n < tmp.length; i++)
                 n = addContentRect(tmp, n, GameField.getZoneRect(p, 0x08, i));
@@ -443,8 +459,9 @@ public final class FieldCamera {
      */
     private static float contentHalfTan(float eyeY, float eyeZ, float dY, float dZ) {
         float need = 0f;
-        for (int i = 0; i < CONTENT_RECTS.length; i++) {
-            float[] r = CONTENT_RECTS[i];
+        float[][] rects = contentRects();
+        for (int i = 0; i < rects.length; i++) {
+            float[] r = rects[i];
             float depth = (r[1] - eyeY) * dY + (0f - eyeZ) * dZ;
             if (depth < 0.2f) continue;
             float t = r[0] / depth;
