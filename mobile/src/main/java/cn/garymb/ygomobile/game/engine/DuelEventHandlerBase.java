@@ -278,6 +278,10 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         // 挂账而未落账的召唤不带到下个回合（一次召唤的 *SUMMONING→*SUMMONED 在本回合内必闭合）
         SummonPledgeLedger.dropPending();
         CardDetailPanel.refreshCardDetailMarks();
+        // 持续适用中效果徽标与列表同样随新回合重解（本方法上方注释既定的调用点，旧实现漏挂）：
+        // 只靠其它事件触发时，「本回合」类条目会一直挂在屏上直到下一次链/召唤才掉，而「这场决斗中」
+        // 类必须跨回合保留（用户新规格），两者都只能靠回合边界这一次重解才能同时准确。
+        GameTopInfoManager.refreshApplyingEffects();
         // HINT_ZONE 纵列玫红标注清除：无限泡影类无效效果均携 RESET_PHASE+PHASE_END 于
         // 发动回合结束时失效，而客户端无显式失效通讯，下一个 MSG_NEW_TURN 即已跨过
         // 该 End Phase，此刻清除与效果寿命对齐（duelclient.cpp 仅瞬时高亮 40 帧，无持久态可照抄）

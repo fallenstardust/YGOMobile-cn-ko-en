@@ -69,6 +69,23 @@ final class EffectParagraphLookup {
      */
     static int categoryParagraph(int code, int descRaw) {
         if (!isCategoryDesc(descRaw)) return -1;
+        return soleParagraphCode(code);
+    }
+
+    /**
+     * 发动账本专用的「卡面唯一效果段」归轴（用户新规格3）：脚本没给「卡的发动」写
+     * {@code SetDescription}（{@code descRaw == 0}，如灵摆呼唤、过度调和、天底的使徒一类只有 ①、
+     * 没有 ② 以上的卡）时，本次链上的发动只可能是卡面那唯一一段，否则这笔发动根本不入账、
+     * 「持续适用中效果」列表永远看不到它。
+     * <p>绝不可复用到可发动登记（{@link EffectActivatableHints#register}）：那里的 desc==0 大量是
+     * 召唤/特殊召唤/盖放那类不携效果文字的选项，归轴会把 ① 错标成「此刻可发动」并让它呼吸。
+     */
+    static int soleParagraphForNoDescActivation(int code) {
+        return soleParagraphCode(code);
+    }
+
+    /** 卡面恰只有一个带序号效果段落时返回该段文档序 0，否则 -1（多段卡宁缺不错） */
+    private static int soleParagraphCode(int code) {
         Card card = DataManager.get().getCardManager().getCard(code);
         if (card == null || card.Desc == null || card.Desc.isEmpty()) return -1;
         EffectParagraphs model = modelFor(code, card.Desc);

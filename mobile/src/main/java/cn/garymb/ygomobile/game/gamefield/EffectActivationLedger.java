@@ -146,10 +146,13 @@ public final class EffectActivationLedger {
         long uid = descRaw & 0xFFFFFFFFL;
         if (code <= 0) return;
         // 与可发动登记同口径：系统串只接受「动作分类串（1160/1163~1169）+ 卡面唯一效果段」
-        //（实测 与神之假身的接触 6417578 的 MSG_CHAINING desc=0x491=1169「融合召唤」），
-        // 其余系统串与 desc==0（如两颗心灵的纯「卡的发动」）仍不入账，后续靠选项窗/HINT 补记
+        //（实测 与神之假身的接触 6417578 的 MSG_CHAINING desc=0x491=1169「融合召唤」）；
+        // 【用户新规格3】desc==0（脚本没给卡的发动设 description）不再一律丢弃：本消息只在真正的
+        // 效果发动链上出现（召唤/特召/盖放根本不发 MSG_CHAINING），卡面只有唯一 ① 段时本次发动
+        // 即该段（灵摆呼唤/过度调和/天底的使徒一类），否则这类卡永不入账、持续适用列表永无它们。
         boolean category = uid <= DataManager.MAX_STRING_ID;
-        if (category && EffectParagraphLookup.categoryParagraph(code, descRaw) < 0) {
+        if (category && EffectParagraphLookup.categoryParagraph(code, descRaw) < 0
+                && !(descRaw == 0 && EffectParagraphLookup.soleParagraphForNoDescActivation(code) >= 0)) {
             Log.d(EffectActivatableHints.MARK_TAG, "use-skip code=" + code + " desc=0x"
                     + Integer.toHexString(descRaw) + " (无段落含义)");
             return;

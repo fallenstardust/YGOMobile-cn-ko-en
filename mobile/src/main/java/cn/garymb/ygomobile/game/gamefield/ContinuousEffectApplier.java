@@ -47,6 +47,17 @@ import ocgcore.data.Card;
  * MSG_CHAINING 带的发动区域判（{@link EffectActivationLedger.Activation#location}：手卡 0x02 /
  * 魔陷区 0x08），区域不符则该句不列；区域未知（引擎提示来源）时不判。
  * <p>纯函数、无视图依赖，可在主线程调用（账本条目个位数～几十，段落模型按卡码缓存）。
+ * <p>两条存续与归轴口径（用户新规格）：
+ * <ul>
+ * <li>【新规格1】抽出的适用句自己就写着「这场决斗中…」（圣王的粉碎/灵王的波动/雪花之光一类）即
+ * 整局级，必须跨回合一直显示，不再额外要求段首上方的「决斗中只能使用1次」限制行——那是使用次数
+ * 限制，与「本句持续多久」不同轴。回合轮转处（MSG_NEW_TURN）同步重解，使「本回合」类准点离场、
+ * 「决斗中」类稳定保留。</li>
+ * <li>【新规格3】卡面只有唯一 ① 段（没有 ② 以上）时，本次发动/适用只可能是那一段：脚本没写
+ * SetDescription（desc==0，见 {@code EffectActivationLedger.record}）与脚本侧序号偏移（offset 越界）
+ * 都归轴到 0 段取本段文本，不再靠整卡唯一句兜底——同段两句都带时长语时兜底会判歧义而整条不列
+ *（灵摆呼唤/过度调和/天底的使徒一类）。</li>
+ * </ul>
  */
 public final class ContinuousEffectApplier {
 
@@ -431,11 +442,23 @@ public final class ContinuousEffectApplier {
             if (!seen.add(canonical + ":" + a.offset + ":" + a.turn)) continue;
             // 例外：全文无①②序号也无 ● 项目符的传统单效果卡（paragraphCount==0，如多数
             // 永续/场地魔法）没有段落可命中，但它的 desc 就是该效果本身，同样纳入判定
+            // 【用户新规格3】卡面只有唯一 ① 段（没有 ② 以上）时，本次发动只可能是那一段：
+            // 除了脚本没写 SetDescription（desc==0，由 record 归轴到 0 段）之外，还有一类把序号写成
+            // aux.Stringid(id,1) 的卡（index 0 被「这个卡名的…」限制句占用，实测 53334641 同型），
+            // 文本反查失手时 a.offset 落到 1 而卡面只有 0 段——旧写法只能靠整卡唯一句兜底，
+            // 同段里只要有两句话都带时长语就整条不列（灵摆呼唤/过度调和/天底的使徒一类），
+            // 现在直接把这类发动归到那唯一一段。
             EffectParagraphs model = modelFor(canonical);
             boolean legacySingle = model.paragraphCount == 0;
+            boolean sole = model.paragraphCount == 1;
             boolean hit = model.hasParagraph(a.offset);
-            if (!hit && !legacySingle) continue;
-            String paragraph = hit ? model.blockText(a.offset) : (legacySingle ? model.desc : "");
+            if (!hit && !legacySingle && !sole) continue;
+            // 段落可解（命中或唯一段归轴）时用段自身文本；传统单效果卡退回整卡 desc
+            boolean paragraphKnown = hit || sole;
+            int effOffset = hit ? a.offset : 0;
+            String paragraph = paragraphKnown
+                    ? model.blockText(effOffset)
+                    : (legacySingle ? model.desc : "");
             // cdb str（短标签或全文）：按发动时的原始 str 索引取——文本反查后 a.offset 是卡面
             // 段落文档序，与 cdb str 索引已不同轴，不能再拿它拼 code*16+offset
             String str = DataManager.get().getDesc((int) ((long) canonical * 16 + a.descOffset), "");
@@ -454,8 +477,10 @@ public final class ContinuousEffectApplier {
             // 「这个回合」就会被当成本次发动的适用句列出（用户反馈：不要显示没有发动过的效果里包含关键词的文本）。
             // 本次发动的段落（blockText 与它的 cdb str）抽不出适用句即整条丢弃，宁缺勿错列。
             // 仅两类段落对不上的情形保留整卡唯一适用句兜底：全卡无①②序号的传统单效果卡（legacySingle，
-            // 整张卡的 desc 就是本次发动的效果，不存在跨段误染）与脚本序与文本圆圈序不一致（hit==false）。
-            if (clause.isEmpty() && !hit) {
+            // 整张卡的 desc 就是本次发动的效果，不存在跨段误染）与段落数多于一却反查不到本次段落
+            // （hit==false 且非 sole）；卡面只有唯一 ① 段（sole）时 blockText(0) 已含段首上方的限制行，
+            // 不再扫整卡 desc。
+            if (clause.isEmpty() && !paragraphKnown) {
                 clause = uniqueCardClause(model.desc, maxGrade, a.location);
             }
             // 兜底2（用户新规格：黑点子效果无协议帧可判定哪一个在生效）：发动段落抽不出任何时长语子句时，
@@ -468,14 +493,18 @@ public final class ContinuousEffectApplier {
             boolean span = !duel && hasNextTurnPledge(clause);
             int untilTurn = duel ? Integer.MAX_VALUE : (span ? a.turn + NEXT_TURN_SPAN : a.turn);
             // 门控②存续：与卡详已发动勾同款判定（当回合恒存续，更早回合须命中 per-duel 条款），
-            // 再叠加跨回合誓约的到期放行
-            if (a.turn != nowTurn && !(hit && model.isPerDuel(a.offset))
+            // 再叠加跨回合誓约的到期放行。
+            // 【用户新规格1】另加一道 `!duel`：抽出的子句自己就写着「这场决斗中…」时（圣王的粉碎/
+            // 灵王的波动/雪花之光一类），整局级已由本句文本证实，不得再要求段首上方那行
+            // 「决斗中只能使用1次」条款（isPerDuel 判的是使用限制句，两者并不等价）——否则进入
+            // 新一回合后这些明明还适用的效果会从列表里消失（untilTurn 已是 MAX_VALUE 却仍被抹掉）。
+            if (a.turn != nowTurn && !duel && !(paragraphKnown && model.isPerDuel(effOffset))
                     && !(span && nowTurn <= untilTurn)) continue;
             String text = clause.trim();
             if (text.isEmpty()) continue;
             // 兜底路径可能把同码多个 offset 归到同一句，同句不重复成行
             if (listsSameText(out, canonical, text)) continue;
-            out.add(new Applying(canonical, a.offset, side, a.turn, text, duel, untilTurn));
+            out.add(new Applying(canonical, effOffset, side, a.turn, text, duel, untilTurn));
         }
         appendSummonEntries(side, out, seen, nowTurn, negatedOnField);
         // 引擎权威来源（用户新规格）：在场卡 descHints 指向的段落确为「此刻适用中」的持续效果，
@@ -515,9 +544,14 @@ public final class ContinuousEffectApplier {
             int maxGrade = fieldNegated(GRADE_ALL, code, canonical, negatedOnField);
             // 提示本身不带发动区域信息，传 0 不做前置条件判定（条件本身已由提示存在与否保证）
             String clause = "";
-            boolean paragraphKnown = model.hasParagraph(offset);
+            // 与发动来源同一口径（用户新规格3）：卡面只有唯一 ① 段时，脚本侧 offset 对不上圆圈序
+            // 也只可能是那一段，直接归轴到 0 段取本段文本，不再靠整卡唯一句兜底（同段两句适用句
+            // 会被判歧义而整条不列）
+            boolean soleHint = model.paragraphCount == 1;
+            boolean paragraphKnown = model.hasParagraph(offset) || soleHint;
+            int effOffset = model.hasParagraph(offset) ? offset : 0;
             if (paragraphKnown) {
-                clause = durationClause(model.blockText(offset), maxGrade, 0);
+                clause = durationClause(model.blockText(effOffset), maxGrade, 0);
                 if (clause.isEmpty()) {
                     String str = DataManager.get().getDesc((int) ((long) canonical * 16 + offset), "");
                     clause = durationClause(str, maxGrade, 0);
@@ -526,7 +560,7 @@ public final class ContinuousEffectApplier {
                 // 指到生效段落，该段落抽不出适用句即整条丢弃，不再扫本框其它段落（隔壁没发动过的序号句
                 // 含「这个回合」也不算本条）
             } else {
-                // offset 对不上文本圆圈序（脚本侧偏移）时的整卡唯一适用句兜底
+                // 段落数多于一却对不上文本圆圈序（脚本侧偏移）时的整卡唯一适用句兜底
                 clause = uniqueCardClause(model.desc, maxGrade, 0);
             }
             if (clause.isEmpty()) continue;
@@ -536,7 +570,7 @@ public final class ContinuousEffectApplier {
             String text = clause.trim();
             if (text.isEmpty()) continue;
             if (listsSameText(out, canonical, text)) continue;
-            out.add(new Applying(canonical, offset, side, nowTurn, text, duel, untilTurn));
+            out.add(new Applying(canonical, effOffset, side, nowTurn, text, duel, untilTurn));
         }
     }
 
