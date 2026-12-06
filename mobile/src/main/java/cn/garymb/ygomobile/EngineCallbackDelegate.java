@@ -721,8 +721,10 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         // 用户规格（对齐 gframe Handle_STOC_JOIN_GAME 才 ShowElement(wHostPrepare)）：收到服务端
         // 入房回执才弹出玩家等待界面；发起连接当拍不再预弹，失败时因此也不会闪现等待界面
         activity.onRoomJoinAck();
-        // 对齐 gframe duelclient.cpp L737：STOC_JOIN_GAME 到达即写入 duel_rule/start_lp，早于 MSG_START（猜拳之前），让场地贴图 field/field2/field3 与格子布局按 rule 提前分流
-        activity.engine.field.dInfo.duelRule = duelRule;
+        // 对齐 gframe duelclient.cpp L737：STOC_JOIN_GAME 到达即写入 duel_rule/start_lp，早于 MSG_START（猜拳之前），
+        // 让场地底图（field2/field3）与格子布局按 rule 提前分流。必须走 setDuelRule：
+        // 卡片落点取的是静态镜像 GameField.sDuelRule，直接写 dInfo 会让底图与落点分叉到 MSG_START 才一致
+        activity.engine.field.setDuelRule(duelRule);
         activity.engine.field.dInfo.startLp = startLp;
         activity.runOnUiThread(() -> {
             if (activity.playerWaitingDialog != null)

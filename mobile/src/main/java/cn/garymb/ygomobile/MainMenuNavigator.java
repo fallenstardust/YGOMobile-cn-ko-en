@@ -84,7 +84,8 @@ class MainMenuNavigator implements
         activity.engine.gameRule = cardAllowed;
         activity.engine.gameMode = modeIdx; // store stripped duel mode locally (SINGLE/MATCH/TAG)
         activity.engine.soloMode = soloMode; // early-enable solo UI (dual-deck pick) before loop-back
-        activity.engine.field.dInfo.duelRule = duelRule;
+        // 走 setDuelRule 而非直写 dInfo：底图与卡片落点读的是静态镜像 sDuelRule，两者必须同时写入
+        activity.engine.field.setDuelRule(duelRule);
         activity.engine.gameNoCheckDeck = noCheckDeck ? 1 : 0;
         activity.engine.gameNoShuffleDeck = noShuffleDeck ? 1 : 0;
         activity.engine.gameStartLp = startLP;

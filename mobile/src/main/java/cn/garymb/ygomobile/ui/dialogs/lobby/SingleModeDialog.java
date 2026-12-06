@@ -1041,7 +1041,9 @@ public class SingleModeDialog {
                 engine.gameLflist = 0;
                 engine.gameRule = 5;
                 engine.gameMode = duelMode;
-                engine.field.dInfo.duelRule = duelRule;
+                // 走 setDuelRule 而非直写 dInfo：场地底图与卡片落点按 duel_rule 分流，而落点读的是
+                // 静态镜像 sDuelRule，猜拳前的等待界面就要看到正确布局
+                engine.field.setDuelRule(duelRule);
                 engine.gameNoCheckDeck = noCheckDeck ? 1 : 0;
                 engine.gameNoShuffleDeck = noShuffleDeck ? 1 : 0;
                 engine.gameStartLp = startLP;
@@ -1080,6 +1082,8 @@ public class SingleModeDialog {
                 engine.gameLflist = lflist;
                 engine.gameRule = cardAllowed;
                 engine.gameMode = modeIdx;
+                // 纯单人房主同样已掌握 duel_rule：提前写入，使等待/开局前的场地布局档与所选规则一致
+                engine.field.setDuelRule(duelRule);
                 engine.gameNoCheckDeck = noCheckDeck ? 1 : 0;
                 engine.gameNoShuffleDeck = noShuffleDeck ? 1 : 0;
                 engine.gameStartLp = startLP;
