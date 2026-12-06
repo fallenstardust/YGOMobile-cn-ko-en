@@ -58,8 +58,10 @@ public final class CardChainBadgeHelper {
     private static final int MAX_BADGES_PER_CORNER = 3;
     /** 角标与卡角的内边距（dp） */
     private static final int BADGE_EDGE_DP = 2;
-    /** 同角多枚角标的叠压步进（dp）：负向重叠成扇形，避免把卡角整排铺满 */
-    private static final int BADGE_OVERLAP_DP = 3;
+    /** 同角多枚角标的叠压比例（用户规格）：被多张卡取对象时横排逐枚铺开，
+     *  后一枚压住前一枚的 1/3 宽（marginStart=-size/3，与询问窗卡图堆栈同式，
+     *  LinearLayout 子视图序天然使后追加者盖在上层） */
+    private static final float BADGE_OVERLAP_FRACTION = 1f / 3f;
     /** 场上连锁贴图绘制 alpha（对齐 drawChainIcons 的 0.92f） */
     private static final float CHAIN_ALPHA = 0.92f;
 
@@ -377,10 +379,11 @@ public final class CardChainBadgeHelper {
         return badge;
     }
 
-    /** 角标在横排容器内的布局参数：同角多枚时负向叠压成扇形（首枚贴边，其余压前一枚一角） */
+    /** 角标在横排容器内的布局参数：同角多枚时按链序横排，每枚相对前一枚回退
+     *  1/3 宽叠压（首枚贴边；三枚总宽 = size×(1+2×2/3) ≈ 0.93 卡宽，不铺满卡底） */
     private LinearLayout.LayoutParams boxBadgeLp(int size, int order) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-        if (order > 0) lp.leftMargin = -dp(BADGE_OVERLAP_DP) * 2;
+        if (order > 0) lp.leftMargin = -Math.round(size * BADGE_OVERLAP_FRACTION);
         return lp;
     }
 
