@@ -384,6 +384,9 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     count = msg[cursor] & 0xFF;
                     cursor++;
                     cursor += count * 8;
+                    // 里侧表示的卡整区重排：本消息不发 MSG_MOVE，客户端靠它重排格上卡，
+                    // 旧账归属已不可靠，整个区域的回合计数一律作废（宁可少显，不可错挂别张卡）
+                    forgetTurnHintsIn(loc);
                     broadcastMsg(range(msg, start, cursor));
                     if (loc == OcgDuelEngine.LOCATION_MZONE) {
                         refreshMzone(0, SHUFFLE_SET_FLAG, 0);
@@ -451,6 +454,7 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     int body = cursor;
                     int pc = msg[body + 4] & 0xFF;
                     int pl = msg[body + 5] & 0xFF;
+                    int ps = msg[body + 6] & 0xFF;
                     int cc = msg[body + 8] & 0xFF;
                     int cl = msg[body + 9] & 0xFF;
                     int cs = msg[body + 10] & 0xFF;
@@ -482,6 +486,9 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     }
                     byte[] masked = range(msg, start, cursor);
                     sendDualViewAndRecord(cc, full, masked);
+                    // 旧格上的卡已离开：它的回合计数随本次移动作废（客户端同口径清 cHint/chValue），
+                    // 否则重同步按旧格补发会把计数挂到占了同一格的另一张卡上
+                    forgetTurnHint(pc, pl, ps);
                     if (cl != 0 && (cl & EngineMessage.LOCATION_OVERLAY) == 0 && (cl != pl || pc != cc)) {
                         refreshSingle(cc, cl, cs);
                     }
@@ -527,6 +534,9 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     int l2 = msg[body + 13] & 0xFF;
                     int s2 = msg[body + 14] & 0xFF;
                     cursor = body + 16;
+                    // 两格互换了卡：两边的回合计数都不再属于原来那张，随本次交换一并作废
+                    forgetTurnHint(c1, l1, s1);
+                    forgetTurnHint(c2, l2, s2);
                     broadcastMsg(range(msg, start, cursor));
                     refreshSingle(c1, l1, s1);
                     refreshSingle(c2, l2, s2);
@@ -799,6 +809,13 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     return 1;
                 }
                 case EngineMessage.MSG_CARD_HINT: {
+                    // 回合计数（CHINT_TURN）逐格留存：ocgcore 的 card::turn_counter 没有任何 QUERY_* 位
+                    // 可查，reload 载荷也不携，而撤回/重连的重同步会把客户端场地清场重建——不补发就再也
+                    // 看不到「还剩 n 个回合」。live 与静默重放共用本分支，重放到回退点停下即回退点真值
+                    //（与 liveDisabledField / liveDeckReversed 同一套口径），补发见 UndoQuestionGuard。
+                    if (cursor + 9 <= msg.length) {
+                        noteTurnHint(readInt32(msg, cursor), msg[cursor + 4] & 0xFF, readInt32(msg, cursor + 5));
+                    }
                     cursor += 9;
                     broadcastMsg(range(msg, start, cursor));
                     break;
@@ -815,6 +832,8 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     int tsEcount = msg[cursor + 2] & 0xFF;
                     int tsHcount = msg[cursor + 4] & 0xFF;
                     cursor += 5 + 4 + tsHcount * 4 + tsEcount * 4;
+                    // TAG 换人把该位场上怪兽/魔陷整区收回去再上新卡：旧计数归属失效，整位作废
+                    forgetTurnHintsOf(swapPlayer & 1);
                     byte[] full = range(msg, start, cursor);
                     if (soloMode) {
                         // solo：4 席位同一连接由房主一人操控，全量下发即无信息泄漏；

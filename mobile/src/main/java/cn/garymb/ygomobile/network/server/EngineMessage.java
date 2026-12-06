@@ -120,6 +120,14 @@ public final class EngineMessage {
     public static final int POS_FACEDOWN = 0xa;
     public static final int POS_REVEAL = 0x80;
 
+    /**
+     * common.h L371 CHINT_TURN：{@code MSG_CARD_HINT} 的卡片提示类型「回合计数」，由
+     * {@code card::count_turn}（card.cpp L2225-2231）在脚本调 {@code Card.SetTurnCounter} 时下发，
+     * 值即该卡还剩几个回合（光之护封剑/终焉倒计时一类）。本常量只在服务器侧重同步补发时用，
+     * 与客户端 {@code GameField.CHINT_TURN} 同值。
+     */
+    public static final int CHINT_TURN = 1;
+
     // ===== 阶段位（common.h L407-408 PHASE_*，infos.phase 为其中单一位） =====
     public static final int PHASE_DRAW = 0x01;
     public static final int PHASE_STANDBY = 0x02;

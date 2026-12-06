@@ -3,6 +3,7 @@ package cn.garymb.ygomobile.network.server;
 import android.util.Log;
 
 import java.util.Arrays;
+import java.util.Map;
 
 import cn.garymb.ygomobile.network.YGOProtocol;
 
@@ -27,7 +28,9 @@ final class UndoQuestionGuard implements YGOProtocol {
      * 遮蔽语义（Mzone 用 {@link DuelAnalyzer#RESYNC_MZONE_FLAG} 额外携素材卡码；Extra 与 Removed 走双视角，
      * 因为 reload 不写它们的姿态与卡码，堆顶表侧卡与表侧除外卡的身份、朝向只能靠这次刷新送到双方与观战侧）；
      * ③ 引擎处于卡组翻转态（天变地异）时补发 MSG_REVERSE_DECK + 双方 MSG_DECK_TOP，
-     * 使正面朝上的卡组在回退后仍是正面朝上且顶卡可见卡图；④ 复位两席位
+     * 使正面朝上的卡组在回退后仍是正面朝上且顶卡可见卡图；④ 按静默重放留存的回退点真值补发场地
+     * 封锁（MSG_FIELD_DISABLED）与各格回合计数（MSG_CARD_HINT/CHINT_TURN，reload 与查询都不携的一项）；
+     * ⑤ 复位两席位
      * 状态并记下待重挂询问席位（{@link DuelAnalyzer#undoAskResponder}），询问由
      * {@link #hangUndoTerminalQuestion()} 延后单独挂回。全程 recordSuppressed：重同步不写录像。
      * <p>本阶段查询一律 use_cache=0：全量重载下客户端按占位新建全零 ClientCard，被省略字段无人
@@ -49,8 +52,8 @@ final class UndoQuestionGuard implements YGOProtocol {
             // 的掩码；实时流程的 refreshMzone 仍用原掩码，录像与逐帧序列不受影响。
             analyzer.refreshMzone(0, DuelAnalyzer.RESYNC_MZONE_FLAG, 0);
             analyzer.refreshMzone(1, DuelAnalyzer.RESYNC_MZONE_FLAG, 0);
-            analyzer.refreshSzone(0, DuelAnalyzer.REFRESH_SZONE_FLAG, 0);
-            analyzer.refreshSzone(1, DuelAnalyzer.REFRESH_SZONE_FLAG, 0);
+            analyzer.refreshSzone(0, DuelAnalyzer.RESYNC_SZONE_FLAG, 0);
+            analyzer.refreshSzone(1, DuelAnalyzer.RESYNC_SZONE_FLAG, 0);
             analyzer.refreshHand(0, DuelAnalyzer.REFRESH_HAND_FLAG, 0);
             analyzer.refreshHand(1, DuelAnalyzer.REFRESH_HAND_FLAG, 0);
             analyzer.refreshGrave(0, DuelAnalyzer.REFRESH_GRAVE_FLAG, 0);
@@ -83,6 +86,25 @@ final class UndoQuestionGuard implements YGOProtocol {
             // 无条件补发一条完整掩码（与实况同一条 applyFieldDisabled 路径）：仍在封的格保留、
             // 已解禁的格即时清掉。整局重放自行回到回退点的席位经 undoResyncBurst 闸门跳过。
             analyzer.broadcastMsg(DuelZoneRefresh.disabledFieldPayload(analyzer.liveDisabledField));
+            // 回合计数（光之护封剑/终焉倒计时一类「还剩 n 个回合」）状态回退补齐（用户反馈：撤回后
+            // 指示物与回合计数没跟着回到回退点的量）：本项 ocgcore 只在 card::count_turn 发
+            // MSG_CARD_HINT 通报，既不入 query_field_info 的 reload 载荷也无 QUERY_* 位可查，而客户端
+            // 已把旧卡连同 cHint/chValue 一起清掉重建，只能按静默重放逐格留存的回退点真值合成补发。
+            // 必须排在各区 refresh 之后（卡片得先存在，applyCardHint 才定位得到）；整局重放自行回到
+            // 回退点的席位经 undoResyncBurst 闸门跳过，不写录像（recordSuppressed 全程置位）。
+            int replayedTurnHints = 0;
+            for (Map.Entry<Integer, int[]> hint : analyzer.liveTurnHints.entrySet()) {
+                int[] stored = hint.getValue();
+                if (stored == null || stored[1] == 0) {
+                    continue;
+                }
+                analyzer.broadcastMsg(DuelZoneRefresh.cardHintPayload(
+                        stored[0], EngineMessage.CHINT_TURN, stored[1]));
+                replayedTurnHints++;
+            }
+            if (replayedTurnHints > 0) {
+                Log.i(TAG, "undo 重同步：按回退点真值补发回合计数 " + replayedTurnHints + " 格");
+            }
             int responder = analyzer.room.lastResponse;
             byte[] terminal = analyzer.silentTerminal;
             // 状态门复位无条件先做（旧实现把它排在重挂可行性判定之后，一旦早退就连复位一起跳过）：
@@ -300,6 +322,9 @@ final class UndoQuestionGuard implements YGOProtocol {
         // 场地封锁掩码同理：重建引擎开局无任何封区，重放里的 MSG_FIELD_DISABLED 逐条整值覆盖，
         // 停下后即回退点的真值（供 resyncAfterUndo 补发，客户端据此即时消除已失效的白 X）
         analyzer.liveDisabledField = 0;
+        // 回合计数同理重建：引擎重建后一切卡上的 turn_counter 归零，重放里的 MSG_CARD_HINT(CHINT_TURN)
+        // 逐条重写，停下后即回退点场上各格该有的计数（本项无查询位可取，只能靠这条留存）
+        analyzer.liveTurnHints.clear();
         // 引擎即将重建：旧的 liveQuestion 属于要被抹掉的那一段，保活绝不能再把它重发出去
         analyzer.liveQuestion = null;
         analyzer.liveQuestionGeneration = -1;

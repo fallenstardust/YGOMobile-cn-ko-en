@@ -2,7 +2,10 @@ package cn.garymb.ygomobile.network.server;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.network.YGOProtocol;
@@ -31,8 +34,21 @@ abstract class DuelAnalyzerBase implements YGOProtocol {
     protected static final int SHUFFLE_HAND_FLAG = 0x781fff;
     protected static final int SHUFFLE_SET_FLAG = 0x181fff;
 
-    /** 撤回全量重同步专用 Mzone 掩码：{@link #REFRESH_MZONE_FLAG} 之上追加 {@code QUERY_OVERLAY_CARD}，补发素材卡码（对齐 ocgapi.cpp，否则叠放素材渲染成卡背）。 */
-    static final int RESYNC_MZONE_FLAG = REFRESH_MZONE_FLAG | OcgDuelEngine.QUERY_OVERLAY_CARD;
+    /**
+     * 撤回全量重同步专用 Mzone 掩码：{@link #REFRESH_MZONE_FLAG} 之上追加
+     * {@code QUERY_OVERLAY_CARD} 补发素材卡码（对齐 ocgapi.cpp，否则叠放素材渲染成卡背）、
+     * {@code QUERY_COUNTERS} 补发指示物整值（用户反馈：撤回后卡上的各种指示物没跟着回退）。
+     * <p>指示物在实况链路里只由 {@code MSG_ADD/REMOVE_COUNTER} 逐次增减（客户端
+     * {@code ClientCard.counters}），而 {@code query_field_info} 的 reload 载荷只写张数与姿态；重同步批
+     * 若不带上本查询位，客户端清场重建出的全新卡片就没有任何来源把回退点的指示物填回去，
+     * 表现为「撤回一次，场上所有指示物凭空消失」。ocgcore 的 {@code card::get_infos} 对本查询位
+     * 不受 use_cache 影响、恒写该卡当前全部指示物（card.cpp L323-329），故整值即回退点真值。
+     */
+    static final int RESYNC_MZONE_FLAG = REFRESH_MZONE_FLAG | OcgDuelEngine.QUERY_OVERLAY_CARD
+            | OcgDuelEngine.QUERY_COUNTERS;
+    /** 撤回全量重同步专用 Szone 掩码：与 {@link #RESYNC_MZONE_FLAG} 同一理由补 {@code QUERY_COUNTERS}
+     *  （永续/场地/装备魔陷上的指示物同样只活在增减消息里）；素材卡码本区无，不追加。 */
+    static final int RESYNC_SZONE_FLAG = REFRESH_SZONE_FLAG | OcgDuelEngine.QUERY_COUNTERS;
 
     static final int QUERY_CODE_POSITION = OcgDuelEngine.QUERY_CODE | OcgDuelEngine.QUERY_POSITION;
     static final int MSG_HEADER_LEN = 3; // MSG_UPDATE_DATA + player + location
@@ -170,6 +186,74 @@ abstract class DuelAnalyzerBase implements YGOProtocol {
      *  末尾补发一条 MSG_FIELD_DISABLED——query_field_info 的 reload 载荷不携禁用态，不补发则客户端只能
      *  靠发动条数戳剪除白 X，链外适用的封区（戳为 0）永远剪不掉（用户反馈：撤回后白 X 不消失）。 */
     int liveDisabledField;
+
+    /**
+     * 场上各格当前的「回合计数」（ocgcore {@code card::count_turn} 发的 {@code MSG_CARD_HINT}/CHINT_TURN）：
+     * key = 协议侧 {@code controler | location<<8 | sequence<<16}（与 {@code get_info_location()} 前三字节同构，
+     * 第 4 字节在素材位上是子序号、在场卡上是姿态，客户端本来就读而不用，故不入键），
+     * value = {@code [原始 info_location 四字节, 计数值]}，用 {@link LinkedHashMap} 保持首次登记的先后。
+     *
+     * <p>为什么只能服务端留：{@code card::turn_counter}（card.h L181）在 ocgcore 里没有任何
+     * {@code QUERY_*} 位可查，{@code query_field_info} 的 reload 载荷也不携；而撤回/重连的重同步会让客户端
+     * {@code field.clear()} 后重建全新 {@code ClientCard}，不补发就没有任何来源把回退点的计数写回去
+     *（用户反馈：撤回后「还剩 n 个回合」一类计数没跟着回退）。
+     *
+     * <p>口径与 {@link #liveDisabledField} 一致：live 与静默重放共用同一解析主循环（{@code DuelAnalyzer#analyze}），
+     * {@link UndoQuestionGuard#beginSilentReplay()} 先清空、重放里的本消息逐条重写，停下即回退点的真值。
+     * 客户端在 {@code MSG_MOVE} 里一律清掉该卡的 cHint/chValue（duelclient.cpp L2999-3000），所以卡一
+     * 移动就必须作废本格条目（见 {@link #forgetTurnHint}），否则补发会把旧账挂到占了同一格的新卡上。
+     */
+    final Map<Integer, int[]> liveTurnHints = new LinkedHashMap<>();
+
+    /** 回合计数留存格的键（协议侧控制者/区域/序号三元组，与 {@code get_info_location()} 低 24 位同构）。 */
+    static int turnHintKey(int cc, int cl, int cs) {
+        return (cc & 0xFF) | ((cl & 0xFF) << 8) | ((cs & 0xFF) << 16);
+    }
+
+    /**
+     * 记下（或覆盖）一格的回合计数：只处理 {@code CHINT_TURN}，其余 chtype（选卡/种族/属性/数字
+     * 属询问途中的临时通报，desc 类另有留存）一律忽略；计数归零即删条目，与客户端「value==0 不显示」
+     * 同口径，免得重同步批为空计数白发包。
+     */
+    void noteTurnHint(int infoLocation, int hintType, int value) {
+        if (hintType != EngineMessage.CHINT_TURN) {
+            return;
+        }
+        int cc = infoLocation & 0xFF;
+        int cl = (infoLocation >> 8) & 0xFF;
+        int cs = (infoLocation >> 16) & 0xFF;
+        if (value == 0) {
+            liveTurnHints.remove(turnHintKey(cc, cl, cs));
+            return;
+        }
+        liveTurnHints.put(turnHintKey(cc, cl, cs), new int[]{infoLocation, value});
+    }
+
+    /** 某格上的卡移动/换位/离场：该格的回合计数随本次位移作废（与客户端 MSG_MOVE 清 cHint 同步）。 */
+    void forgetTurnHint(int cc, int cl, int cs) {
+        liveTurnHints.remove(turnHintKey(cc, cl, cs));
+    }
+
+    /** 整个区域（里侧魔陷洗牌一类）的回合计数条目一律作废。 */
+    void forgetTurnHintsIn(int location) {
+        for (Iterator<Map.Entry<Integer, int[]>> it = liveTurnHints.entrySet().iterator(); it.hasNext(); ) {
+            if (((it.next().getKey() >> 8) & 0xFF) == (location & 0xFF)) {
+                it.remove();
+            }
+        }
+    }
+
+    /** TAG 换人（MSG_TAG_SWAP）：该位场上怪兽/魔陷区的格全部换了一批卡，计数随之一律作废。 */
+    void forgetTurnHintsOf(int player) {
+        for (Iterator<Map.Entry<Integer, int[]>> it = liveTurnHints.entrySet().iterator(); it.hasNext(); ) {
+            int key = it.next().getKey();
+            int cl = (key >> 8) & 0xFF;
+            if ((key & 0xFF) == (player & 0xFF)
+                    && (cl == EngineMessage.LOCATION_MZONE || cl == EngineMessage.LOCATION_SZONE)) {
+                it.remove();
+            }
+        }
+    }
 
     // 协作类（同包，持 analyzer 反向引用，共享状态读写本体）
     DuelViewBroadcaster broadcaster;

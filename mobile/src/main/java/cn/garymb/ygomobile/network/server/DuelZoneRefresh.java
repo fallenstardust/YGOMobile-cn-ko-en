@@ -259,4 +259,20 @@ final class DuelZoneRefresh {
                 .putInt(mask)
                 .array();
     }
+
+    /**
+     * 合成一条 MSG_CARD_HINT（{@code infoLocation(int32 LE) hintType(1B) value(int32 LE)}）：字节与
+     * ocgcore {@code card::count_turn}（card.cpp L2225-2231）写的完全同构，客户端走的也是实况那一条
+     * {@code GameFieldCards.applyCardHint} 落库路径，不需任何新增解析分支。{@code infoLocation} 直接用
+     * 引擎原报文里的四字节（前三字节定位卡片，第 4 字节客户端读而不问），供撤回重同步与
+     * 观战中途接入快照补发回退点的回合计数（见 {@code UndoQuestionGuard#resyncAfterUndo}）。
+     */
+    static byte[] cardHintPayload(int infoLocation, int hintType, int value) {
+        return ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN)
+                .put((byte) EngineMessage.MSG_CARD_HINT)
+                .putInt(infoLocation)
+                .put((byte) hintType)
+                .putInt(value)
+                .array();
+    }
 }

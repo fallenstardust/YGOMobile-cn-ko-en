@@ -4,6 +4,7 @@ import android.util.Log;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Map;
 
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.network.YGOProtocol;
@@ -24,7 +25,8 @@ import cn.garymb.ygomobile.network.YGOProtocol;
  * 刷新补齐（MZONE 用 {@link DuelAnalyzer#RESYNC_MZONE_FLAG} 以带上超量素材卡码；手卡与里侧除外、
  * 里侧额外按实况同一判据清零，观战不得看到任何私有卡码）；</li>
  * <li>卡组翻转态（天变地异）与场地封锁（白 X）：reload 帧同样不携这两项，按 {@code analyze} 一路
- * 维护下来的引擎真值补发，否则中途接入的观战看到是“没翻转、没封锁”的局面；</li>
+ * 维护下来的引擎真值补发，否则中途接入的观战看到是“没翻转、没封锁”的局面；回合计数（既不入 reload
+ * 帧也无 {@code QUERY_*} 位）同理由 {@code liveTurnHints} 逐格补发；</li>
  * <li>{@code STOC_FIELD_FINISH} 收尾，载荷 {@code [turn][currentPlayer][phase(u16 LE)][viewSwap]}——
  * reload 帧不携这三项，客户端据此回填回合数/回合方/阶段并切进决斗界面；{@code viewSwap} 是本局
  * 是否换过边（{@code players[0] != pplayer[0]}），相当于开局帧 {@code playertype} 高位的 0x11，
@@ -86,7 +88,7 @@ final class SpectatorSnapshot implements YGOProtocol {
                             DuelAnalyzer.RESYNC_MZONE_FLAG, 0)[1]);
             sink.send(STOC_GAME_MSG,
                     analyzer.zoneRefresh.fullAndMaskedZone(p, OcgDuelEngine.LOCATION_SZONE,
-                            DuelAnalyzer.REFRESH_SZONE_FLAG, 0)[1]);
+                            DuelAnalyzer.RESYNC_SZONE_FLAG, 0)[1]);
             sink.send(STOC_GAME_MSG,
                     analyzer.zoneRefresh.fullAndMaskedHand(p, DuelAnalyzer.REFRESH_HAND_FLAG, 0)[1]);
             sink.send(STOC_GAME_MSG,
@@ -109,6 +111,16 @@ final class SpectatorSnapshot implements YGOProtocol {
         }
         if (analyzer.liveDisabledField != 0) {
             sink.send(STOC_GAME_MSG, DuelZoneRefresh.disabledFieldPayload(analyzer.liveDisabledField));
+        }
+        // 回合计数（CHINT_TURN）同样不在 reload 与查询载荷里，中途接入的观战从未见过实况那几条
+        // MSG_CARD_HINT，按服务端逐格留存的当前真值补发一次，否则他看到的卡永远不带「还剩 n 个回合」
+        for (Map.Entry<Integer, int[]> hint : analyzer.liveTurnHints.entrySet()) {
+            int[] stored = hint.getValue();
+            if (stored == null || stored[1] == 0) {
+                continue;
+            }
+            sink.send(STOC_GAME_MSG,
+                    DuelZoneRefresh.cardHintPayload(stored[0], EngineMessage.CHINT_TURN, stored[1]));
         }
         sink.send(STOC_FIELD_FINISH, finishPayload());
     }
