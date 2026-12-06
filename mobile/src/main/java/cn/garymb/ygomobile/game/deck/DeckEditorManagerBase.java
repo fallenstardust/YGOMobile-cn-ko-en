@@ -22,6 +22,7 @@ import java.util.Random;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.YGOProActivity;
 import cn.garymb.ygomobile.bean.DeckInfo;
 import cn.garymb.ygomobile.bean.events.DeckFile;
 import cn.garymb.ygomobile.lite.R;
@@ -678,6 +679,17 @@ abstract class DeckEditorManagerBase {
             }
             // 长按入口（进入批量模式）与打勾态随视图重建一并施加
             if (batchSelection != null) batchSelection.attachCardView(cardView, type, index);
+        }
+    }
+
+    /**
+     * 请宿主 Activity 重算崩溃诊断场景名：场景归宿主统一核算（它才知道编辑器/决斗场/菜单
+     * 当前哪一层在显示，批量勾选子态则经 {@code DeckEditorManager#isBatchSelectionMode()} 回读），
+     * 本类只在批量勾选进出时调用，避免两处各自维护字符串
+     */
+    void refreshCrashScene() {
+        if (activity instanceof YGOProActivity) {
+            ((YGOProActivity) activity).updateCrashScene();
         }
     }
 

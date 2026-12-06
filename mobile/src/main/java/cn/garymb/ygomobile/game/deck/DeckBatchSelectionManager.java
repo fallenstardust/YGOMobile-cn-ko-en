@@ -118,7 +118,11 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
         batchMode = false;
         clearChecks();
         applyExitButtonVisibility();
-        if (wasBatch) rebindCardViewTouchListeners();
+        if (wasBatch) {
+            rebindCardViewTouchListeners();
+            // 退出批量勾选后重算崩溃诊断场景名（收掉 -批量勾选 子态）
+            owner.refreshCrashScene();
+        }
     }
 
     boolean isBatchMode() {
@@ -371,6 +375,8 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
             rebindCardViewTouchListeners();
             // 不再弹操作提示 toast（会盖住卡片），改由侧边按钮列上只在本模式点亮的退出键提示
             applyExitButtonVisibility();
+            // 本模式是删卡/整组搬运类崩溃的发生现场，场景名带上子态便于定位
+            owner.refreshCrashScene();
         }
         if (!isChecked(type, index)) setChecked(type, index, true);
         return true;

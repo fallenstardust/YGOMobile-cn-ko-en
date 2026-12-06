@@ -112,6 +112,7 @@ import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.ui.widget.SectionDividerDecoration;
 import cn.garymb.ygomobile.utils.BitmapUtil;
+import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
@@ -452,6 +453,8 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
                     public void onBatchModeChanged(boolean enabled) {
                         //批量模式决定了本行“undo/redo 与垃圾桶/退出键”的互斥显隐
                         updateUndoRedoButtonVisibility();
+                        //批量勾选就是删卡/整组搬运那类崩溃的发生现场，子态跟着进场景名
+                        updateCrashScene();
                     }
 
                     @Override
@@ -733,6 +736,25 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
     public void onResume() {
         super.onResume();
         reloadLimitListIfPending();
+        updateCrashScene();
+    }
+
+    /**
+     * 本页的崩溃诊断场景名：与 {@code HomeActivity.TAB_SCENES} 里卡组页签那一段同前缀，
+     * 再按当前是否处于批量勾选模式带出子态，使“栈里没有应用帧”的框架层崩溃
+     *（如安卓 7.x 的 Toast BadTokenException）能定位到本页与当时的手势态。
+     * <p>页签靠 hide/show 切换，故在非隐藏的三个入口（onResume / onUserVisible /
+     * onHiddenChanged(false)）与批量模式进出时重报；<b>隐藏时不在这里改写</b>：
+     * 一是 hide 过的 fragment 在 Activity 恢复时照样会收到 onResume，写了会把当页签的场景盖掉；
+     * 二是 {@code HomeActivity.switchFragment} 先写新页签场景，本页的 onHiddenChanged(true) 后执行。
+     */
+    private void updateCrashScene() {
+        if (isHidden()) return; // 页签切走：场景名归当前可见页，不得由本页代写
+        String scene = "主界面-卡组编辑";
+        if (mDeckBatchController != null && mDeckBatchController.isBatchMode()) {
+            scene = scene + "-批量勾选";
+        }
+        CrashHandler.getInstance().setScene(scene);
     }
 
     @Override
@@ -757,6 +779,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
         // 同理复核一次禁限表：本页可能在顶部资源检查未完成时就被打开
         if (!hidden) {
             reloadLimitListIfPending();
+            updateCrashScene();
         }
     }
 
@@ -816,6 +839,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
         }
         // 同理复核禁限表（资源检查可能刚完成）
         reloadLimitListIfPending();
+        updateCrashScene();
     }
 
     @Override

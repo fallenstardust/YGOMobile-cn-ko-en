@@ -73,6 +73,15 @@ class BgmSceneController {
     }
 
     /**
+     * 决斗是否真正进行中（{@link #enterDuel()} 置真、{@link #leaveDuel()} 置假）。
+     * 供崩溃诊断场景名复用同一判据（见 {@link YGOProActivityBase#updateCrashScene}）：
+     * 不得改取 layout_game_right 可见性，玩家等待/大厅聊天同样会让它可见。
+     */
+    boolean isDuelActive() {
+        return duelActive;
+    }
+
+    /**
      * 进入决斗场 UI（实况/观战/录像/残局开局）：置决斗进行标志并清除上一局残留的胜负覆盖，
      * 使刚开局按 LP 初始差（通常为 0）走 DUEL。调用方随后 updateBGM 生效。
      */

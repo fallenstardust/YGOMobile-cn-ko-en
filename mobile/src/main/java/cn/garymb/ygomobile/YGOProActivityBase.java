@@ -609,6 +609,31 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
         bgmCtl.setDuelResult(selfWon);
     }
 
+    /**
+     * 崩溃诊断场景名（{@link CrashHandler#setScene}）集中核算：决斗内卡组编辑器在显示 →
+     * {@code 游戏-决斗内卡组编辑}（处于批量勾选时再带一级子态）；决斗真正进行中 →
+     * {@code 游戏-横屏决斗场}；其余（主菜单 / 建主 / 等待大厅）→ {@code 游戏-菜单与大厅}。
+     * <p>决斗判据取 {@link BgmSceneController#isDuelActive()} 而非 layout_game_right 可见性：
+     * 玩家等待/大厅聊天同样会让 game_right 可见，据其判定会把大厅误报成决斗场（与 BGM 同一口径）。
+     * <p>调用点：卡组编辑器的显示/隐藏收口（{@link DeckEditorViewHost}）与批量勾选模式进出
+     * （{@code DeckBatchSelectionManager}）；{@code showGameUI} / {@code hideGameUI} 仍自报各自场景。
+     * 目的：让「栈里没有应用帧」的框架层崩溃（如安卓 7.x 的 Toast BadTokenException）也能定位到页面。
+     */
+    public void updateCrashScene() {
+        String scene;
+        if (layoutDeckEditor != null && layoutDeckEditor.getVisibility() == View.VISIBLE) {
+            scene = "游戏-决斗内卡组编辑";
+            if (deckEditorManager != null && deckEditorManager.isBatchSelectionMode()) {
+                scene = scene + "-批量勾选";
+            }
+        } else if (bgmCtl.isDuelActive()) {
+            scene = "游戏-横屏决斗场";
+        } else {
+            scene = "游戏-菜单与大厅";
+        }
+        CrashHandler.getInstance().setScene(scene);
+    }
+
     public void hideGameUI() {
         // 离开决斗场即切出对局/回放语境，崩溃诊断场景跟着回退
         CrashHandler.getInstance().setScene("游戏-菜单与大厅");

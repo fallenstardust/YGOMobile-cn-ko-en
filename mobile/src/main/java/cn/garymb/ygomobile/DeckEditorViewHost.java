@@ -173,6 +173,9 @@ class DeckEditorViewHost {
         activity.updateBGM();
         // 卡组编辑属聊天抑制场景（对齐 gframe is_building 隐藏 wChat）：隐藏聊天输入框与开关
         activity.updateChatUIVisibility();
+        // 场景名必须在本方法末尾上报：showInternal 开头的 hideGameUI 会把场景打回「菜单与大厅」，
+        // 而此刻 layout_deck_editor 已可见，才能核算出「决斗内卡组编辑」
+        activity.updateCrashScene();
     }
 
     void hide() {
@@ -204,5 +207,8 @@ class DeckEditorViewHost {
         // layoutDeckEditor 已置 GONE、btnChat 被 exitDeckEditorMode 重绑为默认可见：
         // 按退出后的实际场景重算聊天输入框与开关显隐
         activity.updateChatUIVisibility();
+        // 编辑器已收起：场景名跟着回到实际显示的那一层（决斗进行中→决斗场，否则菜单/大厅），
+        // 必须排在 exitBatchSelectionMode 之后，否则批量勾选子态会把场景写回已退出的编辑器
+        activity.updateCrashScene();
     }
 }

@@ -60,6 +60,7 @@ import cn.garymb.ygomobile.ui.mycard.arena.MycardDuelArenaFragment;
 import cn.garymb.ygomobile.ui.mycard.mcchat.MycardChatFragment;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.ui.settings.SettingFragment;
+import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.DownloadUtil;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
@@ -88,6 +89,14 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     private static final String PREF_HOME_TAB_INDEX = "home_tab_index";
     /** 底部页签总数（0首页 / 1检索 / 2卡组管理 / 3萌卡 / 4设置） */
     private static final int HOME_TAB_COUNT = 5;
+    /**
+     * 各页签的崩溃诊断场景名（与 {@link #HOME_TAB_COUNT} 一一对应，下标即页签序号）：
+     * 本页各页签靠 hide/show 切换，fragment 生命周期不随之变化，故在切页入口统一登记；
+     * 使“栈里没有应用帧”的框架层崩溃（如安卓 7.x 的 Toast BadTokenException）也能定位到页面。
+     * 卡组页的批量勾选子态由 {@code DeckManagerFragmentBase} 在同一前缀上细化。
+     */
+    private static final String[] TAB_SCENES = {
+            "主界面-首页", "主界面-卡片检索", "主界面-卡组编辑", "主界面-萌卡", "主界面-设置"};
 
     /**
      * 冷启动（从桌面图标经 LogoActivity 进入）时清掉页签记忆：完全退出应用后重新打开
@@ -223,6 +232,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
         fragment_mycard_web = new MyCardWebFragment();
 
         mFragment = tabFragment(first);
+        markTabScene(first);
         getSupportFragmentManager().beginTransaction()
                 .setCustomAnimations(R.anim.push_in, R.anim.push_out,
                         R.anim.push_in, R.anim.push_out)
@@ -244,6 +254,16 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
             default:
                 return fragment_home;
         }
+    }
+
+    /**
+     * 把当前页登记为崩溃诊断场景名（越界退回首页名）。决斗界面/回放自己会写更精确的
+     * 场景，回到本页时由 {@link #onResume} 重新覆盖回页签场景；本页内部的对话框（如
+     * {@code DeckManageDialog}）不暂停 fragment，不会覆盖这里。
+     */
+    private void markTabScene(int page) {
+        CrashHandler.getInstance().setScene(page >= 0 && page < TAB_SCENES.length
+                ? TAB_SCENES[page] : TAB_SCENES[0]);
     }
 
     private void showNewsCounts() {
@@ -310,6 +330,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     @SuppressLint("ResourceType")
     public void switchSettingFragment() {
         AppsSettings.get().saveIntSettings(PREF_HOME_TAB_INDEX, 4);
+        markTabScene(4);
         bottomNavigationBar.setFirstSelectedPosition(4).initialise();
         getSupportFragmentManager().beginTransaction()
                 .setCustomAnimations(R.anim.push_in, R.anim.push_out,
@@ -335,6 +356,8 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     public void switchFragment(Fragment fragment, int page, boolean replace) {
         // 记下当前页签：本页被重建时据此回到离开前那一页（见 {@link #PREF_HOME_TAB_INDEX}）
         AppsSettings.get().saveIntSettings(PREF_HOME_TAB_INDEX, page);
+        // 崩溃诊断场景名跟着页签走（hide/show 切页不会触发 fragment 生命周期，只能在此登记）
+        markTabScene(page);
         if (fragment_settings != null && fragment_settings.isAdded() && !fragment_settings.isHidden())
             getSupportFragmentManager().beginTransaction()
                     .setCustomAnimations(R.anim.push_in, R.anim.push_out,
@@ -414,6 +437,9 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
     @Override
     protected void onResume() {
         super.onResume();
+        // 从决斗界面/其他 Activity 返回：场景名回到当前页签（随后非隐藏 fragment 的 onResume
+        // 会把卡组页这类页面级的子态再补上）
+        markTabScene(AppsSettings.get().getIntSettings(PREF_HOME_TAB_INDEX, 0));
         ServerUtil.initExCardState();//检查扩展卡版本
         //应用内更新：经典界面对局进程异常结束时清掉"对局中"；已下完而通知显示不了时，提示一次安装
         DuelPresence.check();
