@@ -398,6 +398,11 @@ public class ClientCard {
         }
         if ((flag & GameField.QUERY_COUNTERS) != 0 && buf.remaining() >= 4) {
             int count = buf.getInt();
+            // 本块是权威整值而非增量：ocgcore card::get_infos（card.cpp L323-329）写的是该卡此刻
+            // 全部指示物，且不受 use_cache 影响，所以未列出的类型就是已经不存在。旧写法只 put 不清，
+            // 撤回到取除了指示物的那一步时，本端先按实况增量算好的旧值会活下来（实况链路的
+            // refreshSingle 不带本查询位，不会误清），表现为取除与随卡离场的指示物回不去
+            counters.clear();
             for (int i = 0; i < count && buf.remaining() >= 4; i++) {
                 int ctype = buf.getShort() & 0xFFFF;
                 int ccount = buf.getShort() & 0xFFFF;
