@@ -219,21 +219,6 @@ abstract class DragFrameLayoutBase extends FrameLayout {
             applyDragOffsetToChildren();
         }
 
-        /**
-         * 回放已记忆的拖拽平移量（供同窗 overlay 使用）。
-         * <p>{@link #handleDrag} 在抬起时存的是「本层屏幕原点 + dragTX/Y」；overlay 层铺满父窗且
-         * 父窗为全屏（屏幕原点即 (0,0)），故存下来的数值就是纯平移量，重建包装层后按同值直接
-         * 回填 translation 即可，不必走 PopupWindow 路径那套 showAtLocation 窗口偏移回放
-         *（overlay 没有自己的窗口，也没有可按绝对坐标重放的锚点）。
-         */
-        void restoreDragOffset(float tx, float ty) {
-            dragTX = tx;
-            dragTY = ty;
-            startDragTX = tx;
-            startDragTY = ty;
-            applyDragOffsetToChildren();
-        }
-
         void setDesignSize(int w, int h, float createdF) {
             this.designW = w;
             this.designH = h;

@@ -274,13 +274,15 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
      * 为「父窗同窗 overlay」（{@link DialogWindowHost#addOverlayChild}）造一个可拖动的包装层。
      * <p>为什么需要单独的入口：走 overlay 的子窗不经 {@link #setupDraggablePopup}（那个方法的
      * 全部逻辑围绕一个 PopupWindow），也就没有 DragFrameLayout，于是一次拖动都不响应（用户
-     * 反馈：P2 选卡组窗拖不动）。本方法只补拖动需要的最小集：尺寸限宽、内容居中、可拖与
-     * 拖拽位回放。
-     * <p>与 PopupWindow 路径的三点差异：
+     * 反馈：P2 选卡组窗拖不动）。本方法只补拖动需要的最小集：尺寸限宽、内容居中与可拖
+     * （拖拽位置不跨次记忆）。
+     * <p>与 PopupWindow 路径的四点差异：
      * <ul>
      *   <li><b>不做区域锚定</b>（{@code centerRegionId} 保持 NO_ID）：overlay 不需要贴
-     *       layout_game_right，也不应被旋转/IME 重锚抢掉玩家拖到的位置；同时使
-     *       {@code handleDrag} 的拖拽落点仍然写入 prefs（该写入只对非区域锚定层开放）；</li>
+     *       layout_game_right，也不应被旋转/IME 重锚抢掉玩家拖到的位置；</li>
+     *   <li><b>不记忆拖拽位置</b>：拖拽只在本次显示内生效（{@code setDragPersistPosition(false)}
+     *       不写 prefs），也不再回放上一次的落点，关闭后重开一律回到父窗默认居中（用户规格：
+     *       竖屏把选卡组窗拖走后点确定关闭，再次打开不应停在关闭前的位置）；</li>
      *   <li><b>无宿主窗口</b>（{@code setHostPopup(null)}）：不参与点击置顶与在显守卫，因为
      *       它根本没有自己的窗口，置顶就等于置顶整个父窗；</li>
      *   <li><b>转发目标指向父窗包装层</b>：登记为 {@code passThroughTarget}，避免
@@ -305,6 +307,8 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         layer.setDesignSize(designW, designH, DialogScale.factor(content.getContext()));
         layer.setSwapForPortrait(false);
         layer.setDragEnabled(true);
+        // 不写拖拽落点：同窗 overlay 的位置不跨次记忆，每次打开都回默认居中（见方法注释）
+        layer.setDragPersistPosition(false);
         // 拖拽起始阈值抬到 14dp：overlay 里玩家主要是在选分类/选卡组/按确定，而默认
         // DRAG_THRESHOLD=8px 在高密度屏上比手指按下的天然抖动还小，会把点击误判为拖动
         // 并给列表/按钮补发 ACTION_CANCEL（拖一次之后整个面板点不动，用户反馈）。
@@ -322,9 +326,6 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         layer.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         layer.setClipChildren(false);
-        if (hasSavedPosition) {
-            layer.restoreDragOffset(lastX, lastY);
-        }
         return layer;
     }
 

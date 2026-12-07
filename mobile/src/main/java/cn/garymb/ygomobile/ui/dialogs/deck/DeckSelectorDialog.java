@@ -326,7 +326,8 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         // 同窗 overlay 路径：父窗正在以 Dialog 宿主显示时，本窗作为父窗窗口内的最顶层子视图弹出。
         // 不再先隐藏父窗（用户规格）：父窗保持可见且在下一层，选完卡组回到父窗时不会闪一下。
         // 拖拽层由 createDraggableOverlay 提供：与 PopupWindow 路径同源的限宽解算（旧写法直接用
-        // 未限宽的 popupWidth，竖屏/窄屏上面板比屏还宽，右侧整排按钮落在屏外）+ 可拖 + 拖拽位回放
+        // 未限宽的 popupWidth，竖屏/窄屏上面板比屏还宽，右侧整排按钮落在屏外）+ 可拖；
+        // 拖拽位置只在本次显示内有效，关闭后重开一律回默认居中（不跨次记忆）
         //（旧写法只塞了个普通 FrameLayout，根本没有拖拽层，所以一次拖动都不响应）。
         if (host != null) {
             draggableHelper = new DraggablePopupHelper(context, "deck_selector_dialog");
