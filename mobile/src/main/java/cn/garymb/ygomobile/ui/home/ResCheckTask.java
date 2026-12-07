@@ -20,6 +20,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.os.AsyncTask;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Message;
 import android.os.SystemClock;
@@ -28,6 +29,9 @@ import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -512,6 +516,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         mBannerText = mBanner.findViewById(R.id.tv_res_check_step);
         mBannerBar = mBanner.findViewById(R.id.pb_res_check);
         ((ViewGroup) root).addView(mBanner);
+        watchBannerTopInset(mBanner);
         // 从屏幕顶沿下滑入场
         mBanner.setAlpha(0f);
         mBanner.post(() -> {
@@ -522,6 +527,60 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             mBanner.animate().alpha(1f).translationY(0f).setDuration(200).start();
         });
         return true;
+    }
+
+    /**
+     * 顶边距按窗口系统栏 inset 自行下移，避开状态栏（时间/电量栏）与刘海。
+     * <p>浮窗挂在 {@code android.R.id.content} 上，与页面内容根同级；而页面内容根（activity_home）
+     * 靠 {@code fitsSystemWindows} 先一步消费掉系统栏 inset、只给自己子视图补内边距，浮窗作为
+     * 后面的兄弟收不到这份 inset，位置仍从窗口顶沿（状态栏底下）算起，顶部一截被状态栏盖住。
+     * <p>故改读窗口根的原始 inset（{@link View#getRootWindowInsets()} 不受上层消费影响），与浮窗
+     * 当前布局位置比较后只补差额：上层已经让开时差额为 0，不产生额外位移；差额只增不减，
+     * 布局回调重入也不会来回抖。
+     */
+    private void watchBannerTopInset(final View banner) {
+        banner.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                       int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                // 布局过程中改 LayoutParams 会再排一次布局，推到本次布局之后执行
+                v.post(() -> applyBannerTopInset(v));
+            }
+        });
+    }
+
+    /** @see #watchBannerTopInset */
+    @SuppressWarnings("deprecation")
+    private void applyBannerTopInset(View banner) {
+        if (!(banner.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        WindowInsets insets = banner.getRootWindowInsets();
+        if (insets == null) {
+            return;
+        }
+        int insetTop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()).top
+                : insets.getSystemWindowInsetTop();
+        if (insetTop <= 0) {
+            return;
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) banner.getLayoutParams();
+        // 浮窗上沿在窗口内的位置（getTop 不含自身 translation，入场动画不干扰），
+        // 减掉当前顶边距即得「顶边距为零时」的上沿，据此算出刚好让开系统栏所需的顶边距
+        int topInWindow = 0;
+        for (View v = banner; v != null; ) {
+            topInWindow += v.getTop();
+            ViewParent parent = v.getParent();
+            v = parent instanceof View ? (View) parent : null;
+        }
+        int needed = insetTop - (topInWindow - lp.topMargin);
+        if (needed <= lp.topMargin) {
+            return;
+        }
+        lp.topMargin = needed;
+        banner.setLayoutParams(lp);
     }
 
     /** 收起进度提示：浮窗向上滑出并移出视图树，对话框直接 dismiss。 */
