@@ -4,11 +4,14 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.PopupWindow;
@@ -53,6 +56,11 @@ public class DialogWindowHost implements OverlayHost {
     /** 内容居中基准区域（如 layout_game_right）；null = 整窗居中 */
     private View centerRegion;
     private PopupWindow.OnDismissListener dismissListener;
+
+    /** 输入法遮挡补偿的内容视图（= Dialog 内容：分层根或居中包装层） */
+    private View imeCoverView;
+    /** 键盘升降动画/窗口重排的中间帧不可信，insets 下发后再延迟复查一次 */
+    private final Runnable imeCoverRecheck = this::applyImeCover;
 
     public DialogWindowHost(Context context, View contentView, int designW, int designH,
                             boolean swapForPortrait, String dialogId) {
@@ -118,6 +126,12 @@ public class DialogWindowHost implements OverlayHost {
         } else {
             dialog.setContentView(contentView);
         }
+        // 新版系统（Android 15+ 强制边缘到边 / 部分新 ROM）不再因输入法压缩窗口：键盘只盖不压，
+        // 静置的层面板与层内输入框被遮住（用户反馈：LanModeDialog 的昵称/主机/端口/密码输入框
+        // 弹键盘后不跟随抬高，而同类的 CreateHostDialog 弹窗正常）。监听本窗 insets，窗口未被
+        // 系统压缩时按键盘高度给内容加底部内边距，层面板与底部行像旧系统 ADJUST_RESIZE 一样
+        // 整体上移；窗口已被压缩（旧系统）时判据不成立，不会双重抬高。
+        installImeCover(wrapper != null ? wrapper : contentView);
         dialog.setOnDismissListener(d -> {
             if (dismissListener != null) dismissListener.onDismiss();
         });
@@ -280,6 +294,8 @@ public class DialogWindowHost implements OverlayHost {
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         if (wrapper != null) {
             wrapper.requestLayout();
+            // 新方向下重新按当前输入法态算一次内容底部让位（键盘未开时为 0）
+            wrapper.requestApplyInsets();
         }
         // 面板尺寸/居中不在此重解：包装层已登记在 DraggablePopupHelper 的 ACTIVE_LAYERS，
         // 由 rebuildUiForOrientation 尾部的 relayoutActivePopupsForOrientation 统一按新屏处理
@@ -325,8 +341,74 @@ public class DialogWindowHost implements OverlayHost {
                 refitPanel();
             }
         });
-        // 登记供旋转重建时统一重下窗口尺寸（先清掉本实例可能残留的旧条目，避免重显叠加）
+        // 登记供旋转重建时统一下窗口尺寸（先清掉本实例可能残留的旧条目，避免重显叠加）
         pruneAndRegister();
+        // 复用重显：按当前输入法态补一次 insets 下发（键盘未开时底部内边距为 0，无副作用）
+        if (imeCoverView != null) imeCoverView.requestApplyInsets();
+    }
+
+    /**
+     * 挂输入法遮挡补偿监听（惰性生效：show 后 requestApplyInsets 触发首轮）。
+     * 监听挂在 Dialog 内容视图上（本窗生命周期内不变，复用重显无需重挂）。
+     */
+    private void installImeCover(View content) {
+        if (content == null) return;
+        imeCoverView = content;
+        content.setOnApplyWindowInsetsListener((v, insets) -> {
+            applyImeCover(insets);
+            // 键盘升降带动画、窗口重排也有延迟：落定后复查一次（中间帧不可信）
+            v.removeCallbacks(imeCoverRecheck);
+            v.postDelayed(imeCoverRecheck, 120L);
+            return insets;
+        });
+    }
+
+    /** 延迟复查入口：取本窗最新 insets 重算（视图未附着时跳过） */
+    private void applyImeCover() {
+        View v = imeCoverView;
+        Window window = dialog.getWindow();
+        if (v == null || !v.isAttachedToWindow() || window == null) return;
+        applyImeCover(v.getRootWindowInsets());
+    }
+
+    /**
+     * 新版系统输入法遮挡补偿（与 {@code YGOProActivityBase#installImeBottomCover} 同口径）：
+     * ADJUST_RESIZE 在新系统/边缘到边窗口上失效后，键盘只覆盖不压缩窗口，静置的层面板与
+     * 层内输入框被盖住。把「窗口未被压缩而键盘盖在窗口上」的高度补给内容视图底部内边距，
+     * 使层面板（Gravity.CENTER）与底部行像旧系统一样整体上移；键盘收起后清零还原。
+     * <p>判据双保险：①窗口高度仍≈整屏且 ime inset&gt;0（未被 WMS 压缩）；②可视帧被侵占
+     * 超过屏高 15% 兜底。旧系统 ADJUST_RESIZE 已把窗口压到键盘上方，两条都不成立，不会
+     * 双重抬高。
+     */
+    private void applyImeCover(WindowInsets insets) {
+        View target = imeCoverView;
+        Window window = dialog.getWindow();
+        if (target == null || window == null) return;
+        View decor = window.getDecorView();
+        int height = decor.getHeight();
+        if (height <= 0) return;
+        int cover = 0;
+        float density = dialog.getContext().getResources().getDisplayMetrics().density;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && insets != null) {
+            int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            int screenHeight = dialog.getContext().getResources()
+                    .getDisplayMetrics().heightPixels;
+            int tolerance = Math.max(1, Math.round(2 * density));
+            // 窗口仍占满整屏（未被系统压缩）时键盘才是「盖在窗口上」，需自行让位；
+            // adjustResize 生效的旧系统窗口高度已减掉键盘，不会走到这里
+            if (ime > 0 && height >= screenHeight - tolerance) cover = ime;
+        }
+        if (cover == 0) {
+            // 旧系统/个别 ROM 的 insets 不可靠时，按可视帧被输入法侵占的高度兜底
+            Rect frame = new Rect();
+            decor.getWindowVisibleDisplayFrame(frame);
+            int occluded = height - frame.bottom;
+            if (occluded > height * 0.15f) cover = occluded;
+        }
+        if (cover < 0) cover = 0;
+        if (target.getPaddingBottom() == cover) return;
+        target.setPadding(target.getPaddingLeft(), target.getPaddingTop(),
+                target.getPaddingRight(), cover);
     }
 
     private void pruneAndRegister() {
