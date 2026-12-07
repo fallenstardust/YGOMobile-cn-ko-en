@@ -722,8 +722,24 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
     return nullptr;
 }
 
-// 引擎消息信号回调：本层由 Java 主动 get_message 拉取，无需处理，返回 0 即可
-uint32_t engineMessageHandler(intptr_t /*pduel*/, uint32_t /*type*/) {
+// 引擎脚本日志（对齐 gframe single_duel.cpp::MessageHandler → Game::AddDebugMsg）：
+// ocgcore 在 process() 内部通过 set_message_handler 上报脚本错误/日志，日志内容不在
+// get_message 的消息流里，只能在本回调里 get_log_message 取出。本层按线程累积，Java 在
+// 同一次 process() 之后调 nativePollEngineLog 拉走（process 与拉取同为驱动线程，
+// thread_local 即可，无需加锁）；多条以 '\0' 分隔（C 串本身不可能含 NUL，不会歧义）。
+thread_local std::string g_pendingEngineLog;
+
+uint32_t engineMessageHandler(intptr_t pduel, uint32_t /*type*/) {
+    if (pduel != 0) {
+        char buf[1024];
+        buf[0] = 0;
+        get_log_message(pduel, buf);
+        if (buf[0] != 0) {
+            if (!g_pendingEngineLog.empty())
+                g_pendingEngineLog += '\0';
+            g_pendingEngineLog += buf;
+        }
+    }
     return 0;
 }
 
@@ -1143,6 +1159,20 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeGetMessage(JNIEnv* env, jcla
     jbyteArray arr = env->NewByteArray(len);
     if (arr && len > 0)
         env->SetByteArrayRegion(arr, 0, len, reinterpret_cast<const jbyte*>(buf));
+    return arr;
+}
+
+/* 拉取本线程自上次调用以来累积的脚本日志（UTF-8，多条以 '\0' 分隔）；无则返回空数组。
+ * 与 process() 同线程调用：日志由 engineMessageHandler 在 process 内部产生。 */
+JNIEXPORT jbyteArray JNICALL
+Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativePollEngineLog(JNIEnv* env, jclass /*clazz*/) {
+    const jsize len = static_cast<jsize>(g_pendingEngineLog.size());
+    jbyteArray arr = env->NewByteArray(len);
+    if (arr != nullptr && len > 0) {
+        env->SetByteArrayRegion(arr, 0, len,
+                                reinterpret_cast<const jbyte*>(g_pendingEngineLog.data()));
+    }
+    g_pendingEngineLog.clear();
     return arr;
 }
 

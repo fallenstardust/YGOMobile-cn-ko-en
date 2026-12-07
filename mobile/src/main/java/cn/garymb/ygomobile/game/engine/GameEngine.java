@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.engine.LuaScriptEngine;
+import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.network.DuelClient;
 import cn.garymb.ygomobile.network.DuelStocHandler;
 import cn.garymb.ygomobile.network.YGOProtocol;
@@ -50,6 +51,13 @@ public class GameEngine {
         void onTurnStarted(int player);
 
         void onChatReceived(int playerType, String message);
+
+        /**
+         * 引擎脚本日志（对齐 gframe Game::AddDebugMsg / errorlog）：ocgcore 在 process() 里上报的
+         * 脚本错误（Lua 报错、卡数据缺失等），已由 OcgDuelEngine 从 native 拉取并在主线程回调。
+         * 宿主要求：写 error.log（带时间戳）并以「[Script Error]」上屏。
+         */
+        default void onScriptLog(String message) {}
 
         void onSelectRequired(int selectType, ByteBuffer data);
 
@@ -351,6 +359,15 @@ public class GameEngine {
         this.replayPlayer = new ReplayPlayer(this);
         this.singleRunner = new SingleModeRunner(this);
         client.setListener(new DuelStocHandler(this));
+        // 引擎脚本日志（errorlog）：native 驱动线程拉到的日志经主线程转给 EngineListener.onScriptLog
+        OcgDuelEngine.setEngineLogListener(this::dispatchEngineLog);
+    }
+
+    /** 引擎脚本日志转发：native 驱动线程（服务端/残局/回放）→ 主线程 → EngineListener */
+    private void dispatchEngineLog(String message) {
+        mainHandler.post(() -> {
+            if (listener != null) listener.onScriptLog(message);
+        });
     }
 
     public void setListener(EngineListener listener) {
@@ -1112,6 +1129,8 @@ public class GameEngine {
     }
 
     public void release() {
+        // 注销引擎日志监听，避免 native 线程继续向已销毁的引擎派发
+        OcgDuelEngine.setEngineLogListener(null);
         replayPlayer.stop();
         singleRunner.stop();
         disconnect();

@@ -416,6 +416,12 @@ public class GameFieldController extends GameFieldControllerBase {
         chat.appendChat(playerType, message);
     }
 
+    /** 本地引擎脚本日志上屏（errorlog，对齐 gframe Game::AddDebugMsg）：转发 FieldChatBoard 的
+     *  type 9 专用入口（不走「停用聊天/屏蔽观战」等通讯门控） */
+    public void appendScriptLog(String message) {
+        if (chat != null) chat.appendScriptLog(message);
+    }
+
     /** 切换视角（观战/录像 ReplaySwap）：左右对调双方聊天内容（与 gametopinfo 昵称同步对调） */
     public void swapChatSides() {
         if (chat != null) chat.swapChatSides();

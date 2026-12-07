@@ -140,6 +140,31 @@ public class FieldChatBoard extends FieldChatBoardBase {
             showChatDanmaku(showType, message);
         }
     }
+
+    /**
+     * 本地引擎脚本日志上屏（errorlog，对齐 gframe game.cpp Game::AddDebugMsg 的 enable_log&1
+     * 分支：直接 {@code AddChatMsg(msg, 9)}，绕过 STOC_CHAT 的门控）：以「[Script Error]」显示，
+     * 不受「停用聊天/屏蔽观战」开关影响——脚本错误属于本地诊断信息，被设置项吞掉会让报错
+     * 彻底消失。大厅态进静态列表、决斗态进弹幕、决斗未开始则随其它非玩家消息缓存待回灌。
+     */
+    public void appendScriptLog(String message) {
+        if (message == null || message.isEmpty()) return;
+        // 消息记录·聊天tab 同步入表（回放态不重复记录，与 appendChat 同口径）
+        if (ctl.engine == null || !ctl.engine.replayMode)
+            DuelLogDialog.addChat(9, message, formatChatLogLine(9, message));
+        if (lobbyChatMode) {
+            appendLobbyChat(9, message);
+            return;
+        }
+        if (!duelUiStarted()) {
+            pendingLobbyMsgs.addLast(new PendingLobbyMsg(9, message));
+            while (pendingLobbyMsgs.size() > MAX_LOBBY_CHAT_LINES) {
+                pendingLobbyMsgs.removeFirst();
+            }
+            return;
+        }
+        showChatDanmaku(9, message);
+    }
     /**
      * 我方/对方侧玩家聊天（含同队 tag 队友）：对局玩家聊天不是弹幕——在发送方
      * LP 血条正下方自上而下逐行显示（我方队→我方血条下、对方队→对方血条下，

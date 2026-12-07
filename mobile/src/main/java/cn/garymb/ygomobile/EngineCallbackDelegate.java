@@ -15,6 +15,7 @@ import cn.garymb.ygomobile.render.card.CardChainBadgeHelper;
 import cn.garymb.ygomobile.render.spec.SpecEffectOverlay;
 import cn.garymb.ygomobile.ui.dialogs.duel.CardDisplayDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
+import cn.garymb.ygomobile.utils.EngineErrorLog;
 import ocgcore.enums.DuelPhase;
 
 /** 引擎回调委托类（由 YGOProActivity 按 // === 分栏拆分而来）：承载 GameEngine.EngineListener 全部回调实现，并内聚居中特效覆盖层（SpecEffectOverlay）、阶段文字码与本地玩家显示名解析；决斗结束/录像处理子系统拆入同包 DuelEndReplayHandler。与门面同包，通过包级私有直连 YGOProActivity 的共享状态字段与 UI 编排方法，不引入 Context 对象。 */
@@ -292,6 +293,20 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
     @Override
     public void onReplayChatReset() {
         activity.runOnUiThread(() -> activity.fieldCtl.clearChatMessages());
+    }
+
+    /**
+     * 引擎脚本日志（对齐 gframe Game::AddDebugMsg / errorlog，gameConf.enable_log = 3）：
+     * ① 追加写 error.log（带时间戳，与崩溃日志同目录的 ygocore/log/error.log）；
+     * ② 以「[Script Error]」上屏（chat type 9，绕过通讯侧「停用聊天/屏蔽观战」门控）。
+     * 来源为 ocgcore 在 process() 中的脚本报错回调（如 Lua 运行时错误、卡数据缺失）。
+     */
+    @Override
+    public void onScriptLog(String message) {
+        EngineErrorLog.append(message);
+        activity.runOnUiThread(() -> {
+            if (activity.fieldCtl != null) activity.fieldCtl.appendScriptLog(message);
+        });
     }
 
     /** 录像打开即全部可见：聊天时间线全部帧体一次性预载入消息记录·聊天tab（解析/格式化在 FieldChatBoard 主线程完成） */

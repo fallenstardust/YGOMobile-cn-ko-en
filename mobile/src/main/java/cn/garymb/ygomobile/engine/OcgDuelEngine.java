@@ -117,6 +117,20 @@ public final class OcgDuelEngine {
         return true;
     }
 
+    // ==================== 引擎脚本日志（errorlog） ====================
+
+    /** 引擎脚本日志监听（对齐 gframe Game::AddDebugMsg）：在驱动 process() 的线程上回调 */
+    public interface EngineLogListener {
+        void onEngineLog(String message);
+    }
+
+    /** 进程内同一时刻只有一个引擎宿主（单个 Activity），故用静态登记；由 GameEngine 挂接/注销 */
+    private static volatile EngineLogListener sEngineLogListener;
+
+    public static void setEngineLogListener(EngineLogListener listener) {
+        sEngineLogListener = listener;
+    }
+
     // ==================== native 方法（唯一声明处） ====================
 
     private static native boolean nativeInit(String rootPath, String[] cdbPaths,
@@ -146,6 +160,9 @@ public final class OcgDuelEngine {
     private static native int nativeProcess(long duel);
 
     private static native byte[] nativeGetMessage(long duel);
+
+    /** 拉取本驱动线程自上次 process() 以来累积的脚本日志（UTF-8，多条以 '\0' 分隔） */
+    private static native byte[] nativePollEngineLog();
 
     private static native void nativeSetResponseI(long duel, int value);
 
@@ -286,7 +303,34 @@ public final class OcgDuelEngine {
         if (notReady("process") || duel == 0L) {
             return PROCESSOR_END;
         }
-        return nativeProcess(duel);
+        int result = nativeProcess(duel);
+        drainEngineLog();
+        return result;
+    }
+
+    /**
+     * 派发本线程在刚才那次 process() 里产生的脚本日志（对齐 gframe single_duel.cpp::MessageHandler
+     * → Game::AddDebugMsg）：脚本错误不在 get_message 的消息流里，只能在这里拉取。
+     * <p>旧版 libygoengine.so 未导出 nativePollEngineLog 时静默跳过（UnsatisfiedLinkError 兜住），
+     * 不影响对局本身；无监听方时也照常拉走，避免 native 缓冲无限累积。
+     */
+    private static void drainEngineLog() {
+        byte[] data;
+        try {
+            data = nativePollEngineLog();
+        } catch (Throwable t) {
+            return;
+        }
+        EngineLogListener listener = sEngineLogListener;
+        if (listener == null || data == null || data.length == 0) {
+            return;
+        }
+        String all = new String(data, java.nio.charset.StandardCharsets.UTF_8);
+        for (String msg : all.split("\u0000")) {
+            if (!msg.isEmpty()) {
+                listener.onEngineLog(msg);
+            }
+        }
     }
 
     /** 取出一条引擎消息；无消息或不可用时返回空数组。 */
