@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.AbsListView;
@@ -167,6 +168,23 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
         }
 
         /**
+         * 目标是否为本层自身或本层的祖先（父窗包装层 / 祖先弹窗层）。本层若以「父窗同窗 overlay」
+         * 呈现（{@link DraggablePopupHelper#createDraggableOverlay}），
+         * 其铺满父窗的容器正是祖先包装层的子视图：把触摸转发给祖先会被祖先重新派发回本层，
+         * 形成 overlay ⇄ 父窗包装层的无限转发递归，最终以 StackOverflow 被
+         * {@link #forwardEventTo} 的 catch(Throwable) 吞掉——主线程白烧 CPU、整层点不动
+         * （表现为 ANR）。命中时一律不转发，由本层自行消化。
+         */
+        protected boolean isForwardingCycle(View target) {
+            if (target == null) return false;
+            if (target == this) return true;
+            for (ViewParent p = getParent(); p != null; p = p.getParent()) {
+                if (p == target) return true;
+            }
+            return false;
+        }
+
+        /**
          * 判定本次手势的转发目标：
          * 0) 触点在本层内容区 → null（自身处理，按钮点击/拖拽照旧）；弹窗底部的是/否、
          *    确定、翻页滑块与卡片列表底排常与底部聊天输入框矩形重叠，故内容优先于输入框；
@@ -174,6 +192,8 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
          *    输入框的非内容区域时点击仍直达输入框）；
          * 2) 触点在其他弹窗层内容区 → 该层（跨窗口转发，抬手后置顶）；
          * 3) 都不命中 → Activity decorView（决斗场、手卡、侧边六按钮等树内下层 UI 继续响应）
+         * <p>转发目标落在本层自身或祖先（{@link #isForwardingCycle}）时一律不转发：那会被
+         * 目标层重新派发回本层形成环路，改为本层消化。
          */
         protected View resolveGestureTarget(MotionEvent ev) {
             // 屏幕点一律由「本层布局坐标 + 本层窗口原点」推导，不再使用 getRawX()/getRawY()：
@@ -198,17 +218,26 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
                 ChatInputUI.clearChatInputFocus(resolveActivity(getContext()));
                 return null;
             }
+            if (isForwardingCycle(layer)) {
+                // 命中本层所在的父窗包装层：本层的全屏容器是它的子视图，向它转发会被它重新
+                // 派发回本层（overlay ⇄ 父窗包装层的转发环），故面板外触摸归本层消化
+                ChatInputUI.clearChatInputFocus(resolveActivity(getContext()));
+                return null;
+            }
             if (layer != null) {
                 // 下层弹窗元素优先于底部的聊天输入框（两层重叠且压在输入框行时同理）
                 ChatInputUI.clearChatInputFocus(resolveActivity(getContext()));
                 return layer;
             }
-            // 不在任何弹窗内容内：落在聊天输入框上时转给 Activity 树（点击直达输入框抬键盘），
-            // 否则让持有焦点的输入框失焦并收起输入法（本层接管的按下事件不经
-            // Activity.dispatchTouchEvent，需在此补同一判定）
-            if (isTouchOnChatInput(screenX, screenY)) return passThroughTarget;
+            // 不在任何弹窗内容内：转发目标若同样绕回本层（跨窗 overlay 的 passThroughTarget
+            // 就是父窗包装层），不得转发，改为本层消化
+            View passTarget = isForwardingCycle(passThroughTarget) ? null : passThroughTarget;
+            // 落在聊天输入框上时转给 Activity 树（点击直达输入框抬键盘），否则让持有焦点的
+            // 输入框失焦并收起输入法（本层接管的按下事件不经 Activity.dispatchTouchEvent，
+            // 需在此补同一判定）
+            if (isTouchOnChatInput(screenX, screenY)) return passTarget;
             ChatInputUI.clearFocusIfTouchedOutside(resolveActivity(getContext()), screenX, screenY);
-            return passThroughTarget;
+            return passTarget;
         }
 
         /**
@@ -275,17 +304,18 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
         }
 
         /**
-         * 把本弹窗所在窗口重排到同类型窗口的最上层：直接对窗口 decor（PopupDecorView 或
-         * Dialog 的 DecorView）做无动画的 removeViewImmediate + addView，不走 PopupWindow.dismiss
-         * 也不走 Dialog.dismiss，避免误触发各对话框 OnDismissListener 的业务清理；包装层实例与
-         * 拖拽位移原样保留，位置与内容状态不丢失。
-         * <p>置顶本身只依赖 decor 与其 WindowManager.LayoutParams，不依赖具体窗口类型，故宿主
-         * 换成 {@link PopupHost} 后 Dialog 窗也同语义工作（旧写法 hostPopup 恒为 null，Dialog 宿主
-         * 下点下层区域不会把该窗提到最前）。
+         * 把本弹窗所在窗口重排到同类型窗口的最上层：只对 PopupWindow 的 decor（PopupDecorView）
+         * 做无动画的 removeViewImmediate + addView，不走 PopupWindow.dismiss，避免误触发各对话框
+         * OnDismissListener 的业务清理；包装层实例与拖拽位移原样保留，位置与内容状态不丢失。
+         * <p>Dialog 宿主（{@link DialogWindowHost} 承载的大厅父窗）不走本路径：它本身就是整个
+         * 父窗，窗内还挂着同窗 overlay 子窗（如 P2 选卡组窗），拆掉再挂会让整棵树连同子窗一起
+         * 脱离/重入窗口，焦点、输入法目标与 surface 全部重建，重则界面长时间无响应。
          */
         protected void bringHostPopupToFront() {
             PopupHost host = hostPopup;
             if (host == null || !host.isShowing() || !isAttachedToWindow()) return;
+            // Dialog 宿主不做重建式置顶（窗口级重建代价见方法注释）
+            if (host.isDialogHost()) return;
             View decor = getRootView();
             if (decor == this) return;
             ViewGroup.LayoutParams raw = decor.getLayoutParams();

@@ -89,7 +89,8 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
     /**
      * Dialog 宿主适配器（{@link DialogWindowHost}）：不参与 {@code ImePopupAdjuster} 的窗口收缩/贴底
      * 联动（那一套专为铺满窗口的 PopupWindow 设计，会改写窗口矩形与内容重力），其抬高由
-     * 宿主自身不叠加 translationY 抬升，故抬升态恒为 false。
+     * 宿主自身不叠加 translationY 抬升，故抬升态恒为 false；同时标记为 Dialog 宿主，
+     * 点击置顶时跳过窗口级重建（见 {@link PopupHost#isDialogHost()}）。
      */
     public static PopupHost dialogHost(final Dialog dialog) {
         return new PopupHost() {
@@ -98,6 +99,9 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
             }
             @Override public boolean isImeAdjusted() {
                 return false;
+            }
+            @Override public boolean isDialogHost() {
+                return true;
             }
         };
     }
@@ -223,13 +227,13 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
 
     /**
      * 全窗口包装层完整版：除了尺寸/居中/转发，还把窗口宿主与可选居中区域一并登记，
-     * 使 Dialog 宿主拿到与 PopupWindow 同级的三项能力：
+     * 使 Dialog 宿主拿到与 PopupWindow 同级的窗口能力：
      * <ul>
      *   <li><b>区域锚定</b>：传 {@code centerRegion}（如 layout_game_right）时内容贴其中心而非整屏中心；</li>
      *   <li><b>IME 升降后重锚</b>：包装层 {@code onSizeChanged} 只在 {@code host.isShowing()} 为真时
-     *       补锚（旧写法 Dialog 路径根子上没设 host，三项全部静默失效）；</li>
-     *   <li><b>点击置顶</b>：{@code DragFrameLayoutImpl.bringHostPopupToFront} 只依赖 decor 与其
-     *       {@code WindowManager.LayoutParams}，host 换成 {@link PopupHost} 后对 Dialog 窗同语义生效。</li>
+     *       补锚（旧写法 Dialog 路径根子上没设 host，能力全部静默失效）；</li>
+     *   <li><b>点击置顶</b>：仅 PopupWindow 宿主生效（对 PopupDecorView 做无动画重排）；Dialog 宿主
+     *       承载整个父窗且窗内挂着同窗 overlay，不做窗口级重建（见 {@link PopupHost#isDialogHost()}）。</li>
      * </ul>
      *
      * @param host         宿主适配器（{@link #dialogHost(Dialog)}），可为 null（无守卫与置顶）
@@ -279,9 +283,11 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
      *       {@code handleDrag} 的拖拽落点仍然写入 prefs（该写入只对非区域锚定层开放）；</li>
      *   <li><b>无宿主窗口</b>（{@code setHostPopup(null)}）：不参与点击置顶与在显守卫，因为
      *       它根本没有自己的窗口，置顶就等于置顶整个父窗；</li>
-     *   <li><b>转发目标指向父窗包装层</b>：落在面板外的触摸转给父层继续归属判定，而不是默认
-     *       的 Activity decor（{@code onAttachedToWindow} 会自动兜底成 Activity decor，那样会绕过
-     *       父窗直接点到身后的决斗场/主菜单）。</li>
+     *   <li><b>转发目标指向父窗包装层</b>：登记为 {@code passThroughTarget}，避免
+     *       {@code onAttachedToWindow} 兜底成 Activity decor（那样会绕过父窗直接点到身后的
+     *       决斗场/主菜单）；但该目标与本层构成父子关系，直接派发会被父层重新派发回本层，
+     *       故 {@code DragFrameLayoutImpl#isForwardingCycle} 会把它判为转发环，面板外触摸
+     *       改由本层消化（不再绕回去）。</li>
      * </ul>
      *
      * @param passThroughTarget 面板外触摸的转发目标（传父窗包装层）

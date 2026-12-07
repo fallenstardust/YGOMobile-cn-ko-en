@@ -335,8 +335,9 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             // 不再加 PopupWindow 路径那个 +100dp/-20dp 偏移：那是给“弹窗窗口相对屏幕中心”用的
             // 窗口级偏移，搬到 overlay 里就成了面板 margin，等于把“居中”故意推偏（用户反馈的
             // 选卡组窗不居中）。overlay 直接取父窗真中心，旋转时由 overlay 层重排自动回中。
-            // 外层容器铺满父窗并 clickable：落在面板外的触摸先进本层，再由拖拽层按
-            // passThroughTarget=父窗包装层转给父层继续归属判定（不会绕过父窗打到 Activity）
+            // 外层容器铺满父窗并 clickable：落在面板外的触摸先进本层；拖拽层登记的
+            // passThroughTarget 虽是父窗包装层，但它与本层构成父子转发环（会重新派发回本层），
+            // 故由 DragFrameLayoutImpl#isForwardingCycle 判环后改由本层消化（不会绕过父窗打到 Activity）
             FrameLayout box = new FrameLayout(context);
             box.setClickable(true);
             box.setFocusable(true);
