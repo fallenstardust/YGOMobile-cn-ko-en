@@ -8,7 +8,9 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,6 +19,7 @@ import android.util.Log;
 import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -183,6 +186,14 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
     protected boolean exitOnReturn = true;
     protected int directEnterMode = 0; // 0=normal, 1=replay dialog, 2=single dialog
     protected FullScreenUtils mFullScreenUtils;
+
+    /**
+     * 输入法遮挡补偿是否已挂到内容容器（Activity 实例内只挂一次：setContentView 只换
+     * android.R.id.content 的子节点，容器本体跨旋转重建存活）
+     */
+    private boolean imeBottomCoverHooked;
+    /** 键盘升降动画/窗口重排的中间帧不可信，insets 下发后再延迟复查一次 */
+    private final Runnable imeBottomCoverRecheck = this::applyImeBottomCover;
     /**
      * 息屏→亮屏周期内冻结显示方向：息屏即锁定当前方向，重新亮屏时保持息屏前布局，
      * 不切换横竖屏（用户规格）；冻结经 wakeRotationWatcher 在亮屏后物理姿态跨轴变化时
@@ -329,6 +340,10 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
         // 大厅宿主窗（LanMode 等层）：窗口按新屏幕重解后，窗内每一层的面板尺寸也要按新方向
         // 重算，否则横屏限宽 2/3 的层重显到竖屏（或反向）会沿用旧比例而显示不完
         DialogLayerHost.refreshAllForOrientation(this);
+        // 输入法遮挡补偿监听挂在内容容器（android.R.id.content）上：视图树重建后补一次
+        // insets 下发，让新 layout_game_right 立即按当前键盘覆盖高度让位（键盘未开时为 0，无副作用）
+        View content = findViewById(android.R.id.content);
+        if (content != null) content.requestApplyInsets();
     }
 
     protected void initViews() {
@@ -407,6 +422,75 @@ public abstract class YGOProActivityBase extends AppCompatActivity {
         setWindowBackground(Constants.CORE_SKIN_PATH + "/" + Constants.CORE_SKIN_BG_MENU);
         // 竖屏贴屏底的两行按钮按屏幕底部实际显示范围左右内缩（圆角屏避让）
         applyPortraitBottomEdgeInsets();
+        // 新版系统输入法不再压缩 Activity 窗口：手动补偿决斗区底部让位（见方法注释）
+        installImeBottomCover();
+    }
+
+    /**
+     * 新版系统输入法遮挡补偿（用户规格：与 Android 11 一致——点聊天输入框时输入框与 6 按钮
+     * 一起抬高、GameFieldView 临时缩小，收起键盘后 6 按钮回到紧贴屏幕底边）：
+     * Android 15+ 强制边缘到边 / 部分新 ROM 已不再因输入法压缩 Activity 窗口，键盘直接盖在
+     * layout_game_right 底部的聊天行上，玩家看不见正在输入的文字（用户反馈：Android 11 正常，
+     * 最新 Android 异常）。此处监听内容容器的 window insets，把「窗口未被系统压缩、但键盘
+     * 盖在窗口上」的高度补给 layout_game_right 的底部内边距：整块决斗区按键盘高度上收，
+     * 底部行随之上移、GameFieldView 相应临时缩小；键盘收起后内边距清零，6 按钮回到贴底。
+     * <p>只在「窗口仍占满整屏（未被 WMS 压缩）且 ime inset > 0」或「可视帧被侵占超过屏高
+     * 15%」时才补——Android 11 的 adjustResize 已把窗口压到键盘上方，两个判据都不成立，
+     * 不会双重抬高。监听挂在 android.R.id.content（旋转重建只换其子节点）上跨重建存活，
+     * layout_game_right 每次按 id 现取。
+     */
+    private void installImeBottomCover() {
+        if (imeBottomCoverHooked) return;
+        View content = findViewById(android.R.id.content);
+        if (content == null) return;
+        imeBottomCoverHooked = true;
+        content.setOnApplyWindowInsetsListener((v, insets) -> {
+            applyImeBottomCover(insets);
+            // 键盘升降带动画、窗口重排也有延迟：落定后再补一次（中间帧不可信）
+            v.removeCallbacks(imeBottomCoverRecheck);
+            v.postDelayed(imeBottomCoverRecheck, 120L);
+            return insets;
+        });
+        content.requestApplyInsets();
+    }
+
+    /** 按当前窗口 insets 重算底部补偿（延迟复查入口） */
+    private void applyImeBottomCover() {
+        View content = findViewById(android.R.id.content);
+        if (content == null || !content.isAttachedToWindow()) return;
+        applyImeBottomCover(content.getRootWindowInsets());
+    }
+
+    /** 按 insets/可视帧计算键盘覆盖高度并下发到 layout_game_right 的底部内边距（幂等） */
+    private void applyImeBottomCover(WindowInsets insets) {
+        View right = findViewById(R.id.layout_game_right);
+        View decor = getWindow() == null ? null : getWindow().getDecorView();
+        if (right == null || decor == null) return;
+        int height = decor.getHeight();
+        if (height <= 0) return;
+        int cover = 0;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && insets != null) {
+            int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+            // 窗口仍占满整屏（未被系统压缩）时键盘才是「盖在窗口上」，需自行让位；
+            // adjustResize 生效的旧系统窗口高度已减掉键盘，不会走到这里
+            int tolerance = Math.max(1, Math.round(
+                    2 * getResources().getDisplayMetrics().density));
+            if (ime > 0 && height >= screenHeight - tolerance) {
+                cover = ime;
+            }
+        }
+        if (cover == 0) {
+            // 旧系统/个别 ROM 的 insets 不可靠时，按可视帧被输入法侵占的高度兜底
+            Rect frame = new Rect();
+            decor.getWindowVisibleDisplayFrame(frame);
+            int occluded = height - frame.bottom;
+            if (occluded > height * 0.15f) cover = occluded;
+        }
+        if (cover < 0) cover = 0;
+        if (right.getPaddingBottom() == cover) return;
+        right.setPadding(right.getPaddingLeft(), right.getPaddingTop(),
+                right.getPaddingRight(), cover);
     }
 
     /**
