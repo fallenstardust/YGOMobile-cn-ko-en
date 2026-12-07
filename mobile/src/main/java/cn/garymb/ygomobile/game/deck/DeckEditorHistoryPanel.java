@@ -65,6 +65,13 @@ class DeckEditorHistoryPanel implements DeckHistory.Listener {
      * {@link #isSidingSession()}。
      */
     private boolean sideSwapLoading;
+    /**
+     * 换 side 会话已收口（提交完成/退出编辑器）：编辑器内存里仍是换侧结果，它不是 ydk 那份
+     * 卡组的修改。收口后直到下次真正载入卡组之前，任何布局刷新（DeckGridLayoutApplier 的
+     * 延迟全局布局回调会调 notifyDeckChanged）都不得把这份内容写进共享历史，否则卡组编辑页
+     * 与决斗内常规编辑态会把换侧结果当成未保存修改跟过去，玩家决斗完还得手动把卡组调回来。
+     */
+    private boolean sidingSettled;
 
     DeckEditorHistoryPanel(DeckEditorManager owner) {
         this.owner = owner;
@@ -112,6 +119,24 @@ class DeckEditorHistoryPanel implements DeckHistory.Listener {
     }
 
     /**
+     * 换 side 会话收口：由 {@code DeckEditorManagerMid#exitSideMode} 在复位 {@code isSiding}
+     * 之前调用。封条置上后，换侧内容在下次载入卡组前不会写入共享历史；同时把编辑器内存退回
+     * 共享历史里那份（卡组编辑页与常规编辑态看到的那份）并静默刷新，避免这份换侧结果留在
+     * 编辑器里被后续任何刷新路径采纳。
+     */
+    void settleSidingSession() {
+        sidingSettled = true;
+        if (owner.currentDeck == null) return;
+        String path = owner.currentDeckFilePath == null ? "" : owner.currentDeckFilePath;
+        if (DeckHistory.isOutsideSyncScope(path) || !path.equals(history.getDeckKey())) return;
+        DeckInfo shared = history.current();
+        if (shared == null || history.currentMatches(owner.currentDeck)) return;
+        DeckHistory.apply(owner.currentDeck, shared);
+        owner.isModified = !history.isAtOrigin();
+        owner.notifyDeckChanged();
+    }
+
+    /**
      * 是否处于 match 局间换 side 会话（席位卡组载入 + 副卡组替换期间）。
      * <p>
      * 换 side 的结果只经 STOC_CHANGE_SIDE 提交给本局，不是对 ydk 那份卡组的修改，因此全程
@@ -135,6 +160,9 @@ class DeckEditorHistoryPanel implements DeckHistory.Listener {
      */
     void beginDeckLoad(String path) {
         if (isSidingSession()) return;
+        // 真正载入卡组即解除换侧收口封条：载入的内容就是这份卡组的权威内容，之后的修改
+        // 恢复正常的共享历史记录
+        sidingSettled = false;
         loadingDeck = true;
         pendingShared = null;
         loadOutsideScope = DeckHistory.isOutsideSyncScope(path);
@@ -200,7 +228,7 @@ class DeckEditorHistoryPanel implements DeckHistory.Listener {
      * 这里由本侧重新换户回自己的卡组，让两边回到同一份（页若有未保存修改会先弹确认）。
      */
     void recordSnapshot() {
-        if (applyingRemote || loadingDeck || isSidingSession()) return;
+        if (applyingRemote || loadingDeck || isSidingSession() || sidingSettled) return;
         String path = owner.currentDeckFilePath == null ? "" : owner.currentDeckFilePath;
         if (DeckHistory.isOutsideSyncScope(path)) return;
         if (!path.equals(history.getDeckKey())) {
@@ -214,7 +242,7 @@ class DeckEditorHistoryPanel implements DeckHistory.Listener {
      * 也不允许动——那是另一侧那份卡组的时间线，隔着界回退等于改人家的卡组。
      */
     private boolean canRollback() {
-        if (isSidingSession()) return false;
+        if (isSidingSession() || sidingSettled) return false;
         if (owner.isReadonly || owner.isPackMode) return false;
         String path = owner.currentDeckFilePath == null ? "" : owner.currentDeckFilePath;
         return !DeckHistory.isOutsideSyncScope(path) && path.equals(history.getDeckKey());

@@ -541,6 +541,11 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         // 幂等：除了换侧提交完成，编辑器关闭（DeckEditorViewHost.hide）也会调本方法收口换侧会话，
         // 未处于换侧态时（普通卡组编辑退出）无事可做，不得去改动布局显隐
         if (!isSiding) return;
+        // 换侧结果只提交给本局、不是对 ydk 卡组的修改：复位 isSiding 前先封口——exitSideMode 里的
+        // requestUpdate 与 hide 后的全局布局回调会延迟触发 notifyDeckChanged，而那时 isSiding
+        // 已经复位，换侧内容就会被当成未保存修改写进共享历史，同步到卡组编辑页与决斗内常规
+        // 编辑态（玩家决斗完还得手动把卡组调回去）。封口同时把编辑器内存退回共享历史里那份
+        if (historyPanel != null) historyPanel.settleSidingSession();
         isSiding = false;
         sideSubmitting = false;
         // 换侧会话结束：会话期间被压住的 undo/redo 两键按现态重新点亮（编辑器仍可见时生效）
