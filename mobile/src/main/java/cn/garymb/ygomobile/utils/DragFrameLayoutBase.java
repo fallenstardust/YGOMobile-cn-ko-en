@@ -203,6 +203,23 @@ abstract class DragFrameLayoutBase extends FrameLayout {
         protected boolean overlayLayer;
 
         /**
+         * 本层是否正挂着同窗 overlay 子窗（选卡组窗、/ai 人机列表等）：挂着时本层暂停拖拽——
+         * 否则父窗包装层会先把手势判成拖窗并给子窗补发 ACTION_CANCEL，子窗拖不动、父窗反被拖走。
+         * 只停拖拽，不清已有平移量：父窗在此之前被拖到的位置保持不变。
+         */
+        protected boolean overlayChildShown;
+
+        /** 登记/解除「本层挂着同窗 overlay 子窗」（语义见 {@link #overlayChildShown}） */
+        void setOverlayChildShown(boolean shown) {
+            this.overlayChildShown = shown;
+            if (shown) {
+                // 挂上子窗时复位本层可能残留的未结束拖拽态，避免下一次手势沿用旧起点
+                dragging = false;
+                touchOnPinnedChild = false;
+            }
+        }
+
+        /**
          * 钉在包装层底缘、不参与拖拽平移的子视图（等待弹窗的大厅聊天行）：
          * 它必须始终贴住窗口底缘——键盘抬高窗口压缩时随底边上移、面板拖动时原地不动，
          * 故 {@link #applyDragOffsetToChildren()} 跳过它，起拖判定也跳过其区域

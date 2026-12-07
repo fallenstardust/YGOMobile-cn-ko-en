@@ -441,7 +441,8 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
         }
 
         protected void handleDrag(MotionEvent ev) {
-            if (!dragEnabled) return;
+            // 挂着同窗 overlay 子窗时不拖本层：手势归子窗（否则父窗抢拖并给子窗补 CANCEL）
+            if (!dragEnabled || overlayChildShown) return;
             switch (ev.getAction()) {
                 case MotionEvent.ACTION_DOWN:
                     // 拖拽增量一律用本层局部坐标（基准恒一致）：只取差值，与屏幕基准无关

@@ -42,6 +42,7 @@ import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.LogUtil;
+import cn.garymb.ygomobile.utils.OverlayHost;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
@@ -70,12 +71,13 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
     private Runnable onDismissCallback;
 
     /**
-     * 同窗 overlay 宿主：非空表示本窗以「父窗 Dialog 窗口内的最顶层子视图」呈现（而非
-     * PopupWindow）。父窗改用 {@link DialogWindowHost} 后，PopupWindow 作为 Activity DecorView
-     * 的子视图会被父窗整层盖住（看不见也点不动），而 overlay 加在父窗包装层的最后一个
-     * 子 view，上层关系由 FrameLayout 子序保证（后加者绘制在上、最先命中触摸）。
+     * 同窗 overlay 宿主：非空表示本窗以「父窗窗口内的最顶层子视图」呈现（而非 PopupWindow）。
+     * 父窗是 {@link DialogWindowHost} 的独立 Dialog 窗或玩家等待界面那类铺满整屏的 PopupWindow 时，
+     * 子窗若另开窗口会被父窗整层盖住（看不见也点不动）；改为加在父窗包装层的最后一个子 view，
+     * 上层关系由 FrameLayout 子序保证（后加者绘制在上、最先命中触摸），并由全屏容器拦住
+     * 面板外触摸（显示期间父窗控件不可点）。
      */
-    private DialogWindowHost overlayHost;
+    private OverlayHost overlayHost;
     /** overlay 容器（铺满父窗、吃掉子窗外的触摸），仅 {@link #overlayHost} 非空时有值 */
     private View overlayContainer;
 
@@ -146,20 +148,24 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
     }
 
     /**
-     * 以父窗同窗 overlay 显示（父窗是 {@link DialogWindowHost} 承载的 lobby 窗时用）。
-     * <p>本模式下父窗保持可见且在下一层（用户规格：不要为了子窗而隐掉父窗）。
+     * 以父窗同窗 overlay 显示：父窗为 {@link OverlayHost}（{@link DialogWindowHost} 承载的大厅
+     * Dialog 窗，或玩家等待界面那类铺满整屏的 PopupWindow）。
+     * <p>本模式下父窗保持可见且在下一层（用户规格：不要为了子窗而隐掉父窗）；本窗作为父窗窗口
+     * 内的最顶层子视图恒在最上方，全屏容器吃掉面板外触摸（显示期间父窗控件与聊天行都点不到），
+     * 仍可按住拖动，且每次打开回默认居中（拖拽位置不跨次记忆）。
      * <p>限制：{@link #doNewCategory()} 等分类/卡组操作弹出的 EditTextDialog/YesOrNoDialog 仍是
      * PopupWindow（挂 Activity DecorView），会被父窗整层盖住，故调用方须同时传
-     * {@code setDisableOperationButtons(true)}——现仅 SingleModeDialog 的 P2 选卡组流程走本路径，
-     * 它本就禁用了那排按钮。
+     * {@code setDisableOperationButtons(true)}——SingleModeDialog 的 P2 选卡组与 PlayerWaitingDialog
+     * 的卡组选择都走本路径，均已禁用那排按钮。
+     * <p>父窗未在显/包装层不可用时，本方法内部自动退回 {@link #show(View)} 的 PopupWindow 路径。
      *
-     * @return 是否真的以 overlay 弹出（父窗未在显时 false，调用方应改走 {@link #show(View)}）
+     * @return 恒为 true（展示已由本方法处理，调用方无需再调 {@link #show(View)}）
      */
-    public boolean showAsOverlay(DialogWindowHost host) {
+    public boolean showAsOverlay(OverlayHost host) {
         return showInternal(null, host);
     }
 
-    private boolean showInternal(View anchorView, DialogWindowHost host) {
+    private boolean showInternal(View anchorView, OverlayHost host) {
         float density = context.getResources().getDisplayMetrics().density;
 
         String uncatLocalName = context.getString(R.string.category_Uncategorized);

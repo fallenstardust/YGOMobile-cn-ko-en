@@ -198,7 +198,7 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
                 deckSelectorDialog.dismiss();
             } else {
                 deckPickTarget = 0;
-                deckSelectorDialog.show(btnPwDeckSelect);
+                showDeckSelectorOverlay(deckSelectorDialog);
             }
         });
 
@@ -360,7 +360,11 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
                 if (listener != null) listener.onAiSummonRequested(deckName);
             });
         }
-        aiDeckSelectDialog.show(btnAiSummon, decks, getBanlistName(roomLflist));
+        // 与 P2 选卡组窗同口径：同窗 overlay 恒在等待面板/聊天行之上，显示期间父窗控件不可点，
+        // 可拖动且每次打开回默认居中；模态期间先收键盘，避免按键继续写进背后的聊天框
+        hidePwLobbyKeyboard();
+        aiDeckSelectDialog.showAsOverlay(DraggablePopupHelper.popupOverlayHost(popupWindow),
+                btnAiSummon, decks, getBanlistName(roomLflist));
     }
 
     /** 当前房间禁卡表限制表（与服务器 DeckChecker 同口径两表反查）；N/A、未收录或空表返回 null（无禁限）。 */
@@ -649,9 +653,18 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         } else {
             if (deckSelectorDialog.isShowing()) deckSelectorDialog.dismiss();
             deckPickTarget = seat;
-            View anchor = (seat == 1) ? etPwPlayer2Name : (seat == 2) ? etPwPlayer3Name : etPwPlayer4Name;
-            deckSelectorDialog.show(anchor);
+            showDeckSelectorOverlay(deckSelectorDialog);
         }
+    }
+
+    /**
+     * 卡组选择子窗以本弹窗窗口内的同窗 overlay 显示（与 P2 选卡组窗同一套口径）：恒在等待面板
+     * 与聊天行之上，显示期间面板外点击被全屏容器拦住，仍可拖动，每次打开回默认居中；父窗未在显/
+     * 包装层不可用时内部退回独立 PopupWindow 路径。模态期间先收键盘，避免按键继续写进背后的聊天框。
+     */
+    private void showDeckSelectorOverlay(DeckSelectorDialog dialog) {
+        hidePwLobbyKeyboard();
+        dialog.showAsOverlay(DraggablePopupHelper.popupOverlayHost(popupWindow));
     }
     protected void setupKickButtons() {
         if (btnPwKickPlayer1 != null) btnPwKickPlayer1.setOnClickListener(v -> sendKickPacket(0));

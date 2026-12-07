@@ -6,7 +6,9 @@ import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.ListView;
 import android.widget.PopupWindow;
 import android.widget.TextView;
@@ -20,6 +22,7 @@ import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.utils.AiDeckUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
+import cn.garymb.ygomobile.utils.OverlayHost;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.SafeToast;
 
@@ -32,10 +35,15 @@ class AiDeckSelectDialog {
 
     private static final int DIALOG_WIDTH_DP = 240;
     private static final int DIALOG_HEIGHT_DP = 300;
+    /** 拖拽位置记忆的 dialog id（overlay 路径不写不读，仅 PopupWindow 回退路径用） */
+    private static final String DIALOG_ID = "ai_deck_select_dialog";
 
     private final Context context;
     private PopupWindow popupWindow;
     private DraggablePopupHelper draggableHelper;
+    /** 同窗 overlay 宿主与容器（非空 = 正以父窗最顶层子视图呈现，不占用独立窗口） */
+    private OverlayHost overlayHost;
+    private View overlayContainer;
     private SimpleListAdapter adapter;
     private Button btnOk;
     /** 传入的原始顺序（已按禁卡表过滤），重排始终以此为基准，取消收藏即回原位 */
@@ -55,6 +63,62 @@ class AiDeckSelectDialog {
     }
 
     void show(View anchorView, List<AiDeckUtil.AiDeckOption> deckOptions, String banlistName) {
+        showInternal(anchorView, null, deckOptions, banlistName);
+    }
+
+    /**
+     * 以父窗同窗 overlay 显示（父窗为 {@link OverlayHost}，如玩家等待界面自带的铺满整屏 PopupWindow）：
+     * 与父窗同窗、挂成其包装层最后一个子视图，故恒在父窗面板与聊天行之上；全屏容器吃掉面板外
+     * 触摸（显示期间父窗控件不可点），仍可按住拖动，每次打开回默认居中（拖拽位置不跨次记忆）。
+     * <p>父窗未在显/包装层不可用时内部退回独立 PopupWindow 路径（无需再调 {@link #show}）。
+     */
+    void showAsOverlay(OverlayHost host, View anchorView, List<AiDeckUtil.AiDeckOption> deckOptions,
+                       String banlistName) {
+        showInternal(anchorView, host, deckOptions, banlistName);
+    }
+
+    private void showInternal(View anchorView, OverlayHost host,
+                              List<AiDeckUtil.AiDeckOption> deckOptions, String banlistName) {
+        View contentView = prepareContentView(deckOptions, banlistName);
+
+        float density = context.getResources().getDisplayMetrics().density;
+        int width = (int) (DIALOG_WIDTH_DP * density);
+        int height = (int) (DIALOG_HEIGHT_DP * density);
+
+        if (host != null) {
+            // 同窗 overlay：拖拽层（限宽/居中/可拖，位置不跨次记忆）+ 全屏容器（吃掉面板外触摸）
+            View dragLayer = new DraggablePopupHelper(context, DIALOG_ID)
+                    .createDraggableOverlay(contentView, width, height, host.getWrapper());
+            FrameLayout box = new FrameLayout(context);
+            box.setClickable(true);
+            box.setFocusable(true);
+            box.addView(dragLayer, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (host.addOverlayChild(box, ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.START)) {
+                overlayHost = host;
+                overlayContainer = box;
+                return;
+            }
+            // 父窗包装层不可用：把内容从拖拽层拆下退回 PopupWindow（弹窗内容不能有父视图）
+            if (contentView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) contentView.getParent()).removeView(contentView);
+            }
+        }
+
+        popupWindow = new PopupWindow(contentView, width, height, true);
+        popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popupWindow.setOutsideTouchable(false);
+        popupWindow.setFocusable(false);
+        popupWindow.setAnimationStyle(R.style.PopupCenterAnimation);
+
+        draggableHelper = new DraggablePopupHelper(context, DIALOG_ID);
+        draggableHelper.setupDraggablePopup(popupWindow, contentView, width, height);
+        draggableHelper.showPopup(popupWindow, anchorView, Gravity.CENTER, 0, 0);
+    }
+
+    /** 构建选择窗内容：每次显示都重建全新视图，并按当前收藏记录重排列表 */
+    private View prepareContentView(List<AiDeckUtil.AiDeckOption> deckOptions, String banlistName) {
         dismiss();
         baseOptions.clear();
         if (deckOptions != null) baseOptions.addAll(deckOptions);
@@ -89,22 +153,15 @@ class AiDeckSelectDialog {
         });
         contentView.findViewById(R.id.btn_ai_deck_cancel).setOnClickListener(v -> dismiss());
         refreshList();
-
-        float density = context.getResources().getDisplayMetrics().density;
-        int width = (int) (DIALOG_WIDTH_DP * density);
-        int height = (int) (DIALOG_HEIGHT_DP * density);
-        popupWindow = new PopupWindow(contentView, width, height, true);
-        popupWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        popupWindow.setOutsideTouchable(false);
-        popupWindow.setFocusable(false);
-        popupWindow.setAnimationStyle(R.style.PopupCenterAnimation);
-
-        draggableHelper = new DraggablePopupHelper(context, "ai_deck_select_dialog");
-        draggableHelper.setupDraggablePopup(popupWindow, contentView, width, height);
-        draggableHelper.showPopup(popupWindow, anchorView, Gravity.CENTER, 0, 0);
+        return contentView;
     }
 
     void dismiss() {
+        if (overlayHost != null && overlayContainer != null) {
+            overlayHost.removeOverlayChild(overlayContainer);
+        }
+        overlayHost = null;
+        overlayContainer = null;
         if (popupWindow != null && popupWindow.isShowing()) {
             popupWindow.dismiss();
         }

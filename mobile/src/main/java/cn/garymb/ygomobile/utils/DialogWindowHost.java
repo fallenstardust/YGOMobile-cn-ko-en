@@ -39,7 +39,7 @@ import cn.garymb.ygomobile.lite.R;
  * 主题 {@code colorPrimaryDark} 画一条深蓝底（横屏顶部不正常的深蓝色横条，且带里显示系统
  * 时间与通知图标），同时包装层按全屏解算的居中几何也随之错位。见 {@link #syncSystemBars}。
  */
-public class DialogWindowHost {
+public class DialogWindowHost implements OverlayHost {
     /**
      * 在显宿主窗登记（仅主线程读写）：旋转重建时由 {@link #refreshAllForOrientation(Context)}
      * 逐个重下窗口尺寸。show 时登记、dismiss 时摘除；即使调用方漏调 dismiss，refreshForOrientation
@@ -181,9 +181,11 @@ public class DialogWindowHost {
         // 此处**有意不**把 overlay 登记为手势独占层：isTouchOnGestureExclusiveView 是一全局
         // 登记表且无自排除，而本 overlay 内部自己的拖拽层（DraggablePopupHelper
         // #createDraggableOverlay）同样会查这张表，一登记它就把自己的按下当成「落在独占子视图
-        // 上」而跳过 handleDrag，子窗反而拖不动了（用户反馈的同一个现象）。父窗（lobby 定位
-        // 弹窗）本就 setDragEnabled(false)，不存在抢走 overlay 手势的可能，无需这层保护。
+        // 上」而跳过 handleDrag，子窗反而拖不动了（用户反馈的同一个现象）。父窗拖拽改由下方
+        // setWrapperOverlayChildShown 直接暂停，不靠手势独占登记。
         parent.addView(view, lp);
+        // 挂上子窗期间父窗包装层暂停自身拖拽：手势归子窗，父窗不会被拖着走、子窗也不会被补 CANCEL
+        setWrapperOverlayChildShown(true);
         return true;
     }
 
@@ -192,6 +194,14 @@ public class DialogWindowHost {
         if (view == null) return;
         if (view.getParent() == wrapper) {
             ((ViewGroup) wrapper).removeView(view);
+        }
+        setWrapperOverlayChildShown(false);
+    }
+
+    /** 同步「包装层正挂着 overlay 子窗」标记（包装层非 DragFrameLayout 时为无操作） */
+    private void setWrapperOverlayChildShown(boolean shown) {
+        if (wrapper instanceof DraggablePopupHelperBase.DragFrameLayout) {
+            ((DraggablePopupHelperBase.DragFrameLayout) wrapper).setOverlayChildShown(shown);
         }
     }
 

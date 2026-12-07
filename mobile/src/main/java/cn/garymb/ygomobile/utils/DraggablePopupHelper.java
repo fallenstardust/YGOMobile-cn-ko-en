@@ -106,6 +106,46 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
         };
     }
 
+    /**
+     * 为 PopupWindow 宿主造一个「父窗同窗 overlay」宿主（{@link OverlayHost}）：父窗包装层就是该
+     * popup 的内容视图（{@link #setupDraggablePopup} 包出的 DragFrameLayout，铺满整屏），子窗
+     * {@code addView} 成最后一个子视图即恒在父窗面板与聊天行之上，并被其全屏容器拦住父窗内的点击。
+     * <p>与 {@link DialogWindowHost#addOverlayChild} 同语义：未在显/包装层不可用时 add 返回 false，
+     * 调用方退回独立 PopupWindow 路径。
+     */
+    public static OverlayHost popupOverlayHost(final PopupWindow popup) {
+        return new OverlayHost() {
+            @Override public boolean isShowing() {
+                return popup != null && popup.isShowing();
+            }
+            @Override public View getWrapper() {
+                return popup == null ? null : popup.getContentView();
+            }
+            @Override public boolean addOverlayChild(View view, int w, int h, int gravity) {
+                View wrapper = getWrapper();
+                if (view == null || !isShowing() || !(wrapper instanceof ViewGroup)) return false;
+                if (view.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) view.getParent()).removeView(view);
+                }
+                ViewGroup group = (ViewGroup) wrapper;
+                group.addView(view, new FrameLayout.LayoutParams(w, h, gravity));
+                // 挂上子窗期间父窗包装层暂停自身拖拽：手势归子窗（否则父窗抢拖并给子窗补 CANCEL）
+                if (group instanceof DragFrameLayout) {
+                    ((DragFrameLayout) group).setOverlayChildShown(true);
+                }
+                return true;
+            }
+            @Override public void removeOverlayChild(View view) {
+                if (view == null || !(view.getParent() instanceof ViewGroup)) return;
+                ViewGroup group = (ViewGroup) view.getParent();
+                group.removeView(view);
+                if (group instanceof DragFrameLayout) {
+                    ((DragFrameLayout) group).setOverlayChildShown(false);
+                }
+            }
+        };
+    }
+
     /** 登记一个手势独占视图（按住该视图滑动时不拖窗，见 {@link #isTouchOnGestureExclusiveView}） */
     public static void registerGestureExclusiveView(View view) {
         if (view != null) GESTURE_EXCLUSIVE_VIEWS.add(view);
