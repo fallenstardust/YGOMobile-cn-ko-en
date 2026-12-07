@@ -326,7 +326,9 @@ public class ServiceManagement {
                     if (isListener) {
                         muc.leave();
                     }
-                } catch (SmackException.NotConnectedException | InterruptedException e) {
+                } catch (XMPPException.XMPPErrorException | SmackException.NoResponseException
+                        | SmackException.NotConnectedException | MultiUserChatException.MucNotJoinedException
+                        | InterruptedException e) {
                     Log.e("ServiceManagement", "Error leaving MUC", e);
                 }
                 muc = null;

@@ -112,6 +112,22 @@ repositories {
         url = 'https://jitpack.io'
     }
 }
+configurations.all {
+    // xpp3 与 xpp3_min 包含相同的 org.xmlpull.v1 类，保留完整版避免重复类
+    exclude group: 'xpp3', module: 'xpp3_min'
+    // smack 4.4.x 传递依赖使用版本区间，无法访问 maven central 时会解析失败，固定为其实际使用的版本
+    resolutionStrategy.force(
+            'org.jxmpp:jxmpp-core:1.0.3',
+            'org.jxmpp:jxmpp-jid:1.0.3',
+            'org.jxmpp:jxmpp-util-cache:1.0.3',
+            'org.minidns:minidns-core:1.0.5',
+            'org.minidns:minidns-client:1.0.5',
+            'org.minidns:minidns-hla:1.0.5',
+            'org.minidns:minidns-dnssec:1.0.5',
+            'org.minidns:minidns-iterative-resolver:1.0.5',
+            'org.minidns:minidns-android21:1.0.5'
+    )
+}
 dependencies {
     implementation 'junit:junit:4.12'
     implementation project(':libcore')
@@ -131,8 +147,8 @@ dependencies {
         implementation 'com.github.chrisbanes.photoview:library:1.2.4'
         exclude group: 'com.android.support', module: 'support-v4'             //
     }
-    implementation "org.igniterealtime.smack:smack-android-extensions:4.3.0"
-    implementation "org.igniterealtime.smack:smack-tcp:4.3.0"
+    implementation "org.igniterealtime.smack:smack-android-extensions:4.4.8"
+    implementation "org.igniterealtime.smack:smack-tcp:4.4.8"
     //
     implementation 'org.greenrobot:eventbus:3.0.0'
     implementation 'com.tubb.smrv:swipemenu-recyclerview:5.4.0'
