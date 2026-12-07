@@ -82,7 +82,14 @@ public class PlayerWaitingDialog extends PlayerWaitingDialogMid {
 
         if (state < 8) {
             String oldName = getPlayerName(pos);
-            movePlayer(pos, state);
+            if (!oldName.isEmpty()) {
+                movePlayer(pos, state);
+            } else if (pos != state && state < 4) {
+                // 本端已在该切席请求上做过本地乐观搬席（点“→决斗者”时把名字先挪给了新席位，
+                // 旧席位已清空，见 PlayerWaitingDialogMid）：服务端回显里旧席位名因此为空，
+                // 不能再把空名搬到新席位把刚显示出来的昵称盖掉——只把旧席位的准备勾选复位
+                setPlayerReady(pos, false);
+            }
             if (!oldName.isEmpty() && state >= 4) {
                 addObserver(oldName);
             }

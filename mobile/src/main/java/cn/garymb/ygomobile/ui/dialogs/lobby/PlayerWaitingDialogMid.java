@@ -221,6 +221,9 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
 
         btnPwDuelistMode.setOnClickListener(v -> {
             boolean isSpectator = (selfPos >= 4);
+            // TAG：已勾选准备时不可切席（服务端 TagDuel::ToDuelist 对已准备席位直接拒绝，
+            // 按钮同态已置灰，此处兜底防误触）；非 TAG：决斗者不可切席，只有观战者可入座
+            if (!isSpectator && (isSelfReady || !isTagMode)) return;
             int targetPos;
             if (isSpectator) {
                 targetPos = findFirstEmptyPos();
@@ -235,6 +238,8 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
                     selfName = getPlayerName(targetPos);
                 } else {
                     selfName = getPlayerName(selfPos);
+                    // 在显的表情气泡随本玩家跟到新席位继续显示（用户规格：总显示时长不变）
+                    if (isTagMode) moveSeatEmote(fromPos, targetPos);
                     setPlayerName(targetPos, selfName);
                     setPlayerReady(targetPos, wasReady);
                 }
@@ -277,8 +282,8 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
             }
             if (listener != null) listener.onPlayerWaitingToObserver();
             btnPwSpectatorMode.setEnabled(false);
-            btnPwDuelistMode.setEnabled(true);
             if (btnPwReady != null) btnPwReady.setVisibility(View.INVISIBLE);
+            // →决斗者键的可用态（观战席位恒可入座）由 refreshPlayerDisplay 统一重估
             refreshPlayerDisplay();
         });
 
@@ -331,6 +336,8 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         // 1215 开始、1210 退出、1254 卡组选择），XML 中的中文仅作兜底
         if (btnPwDuelistMode != null)
             btnPwDuelistMode.setText(mStringManager.getSystemString(1251, "→决斗者"));
+        // 初态先按当前席位/准备态推算（房间信息与 TYPE_CHANGE 到达后会再刷）
+        updateDuelistModeButtonState();
         if (btnAiSummon != null) {
             btnAiSummon.setText(R.string.btn_ai_summon);
             // 用户规格：/ai 呼叫 Bot 仅房主可见；TYPE_CHANGE 可能早于本窗创建，先按当前房主态初始化
@@ -426,6 +433,8 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         if (layoutTagPlayers != null) {
             layoutTagPlayers.setVisibility(mode == 2 ? View.VISIBLE : View.INVISIBLE);
         }
+        // 决斗模式变化决定→决斗者键是否允许切席（TAG 未准备可切，非 TAG 仅观战者可入座）
+        updateDuelistModeButtonState();
         updateStartButtonState();
     }
     public void updateTypeChange(int selfType, boolean isTag, boolean isHost) {
@@ -446,26 +455,16 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
                 btnPwSpectatorMode.setEnabled(false);
                 btnPwSpectatorMode.setTextColor(Color.GRAY);
             }
-            if (btnPwDuelistMode != null) {
-                btnPwDuelistMode.setEnabled(true);
-                btnPwDuelistMode.setTextColor(Color.WHITE);
-            }
         } else {
             if (btnPwReady != null) btnPwReady.setVisibility(View.VISIBLE);
             if (btnPwSpectatorMode != null) {
                 btnPwSpectatorMode.setEnabled(true);
                 btnPwSpectatorMode.setTextColor(Color.WHITE);
             }
-            if (btnPwDuelistMode != null) {
-                if (!isTag || isSelfReady) {
-                    btnPwDuelistMode.setEnabled(false);
-                    btnPwDuelistMode.setTextColor(Color.GRAY);
-                } else {
-                    btnPwDuelistMode.setEnabled(true);
-                    btnPwDuelistMode.setTextColor(Color.WHITE);
-                }
-            }
         }
+        // “→决斗者”可用性统一由席位/准备态推算（用户规格：TAG 已准备不可切席，取消准备恢复；
+        // 非 TAG 决斗者不可切席，观战者可入座）
+        updateDuelistModeButtonState();
 
         if (selfType >= 4 && tvWatchCount != null) {
             tvWatchCount.setVisibility(View.VISIBLE);
@@ -571,6 +570,8 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
                 // 自身 checkbox，否则 updateStartButtonState 判定主机位永远未勾选，
                 // 开始按钮永远无法恢复可用（远端玩家经 handlePlayerChange 回显无此问题）
                 syncSelfCheckboxAndStartState(checkboxes);
+                // 准备态变化后重估→决斗者键：TAG 已准备不可切席，取消准备后恢复
+                updateDuelistModeButtonState();
             });
         }
     }

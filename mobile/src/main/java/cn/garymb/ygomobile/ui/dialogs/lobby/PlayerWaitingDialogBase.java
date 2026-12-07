@@ -5,8 +5,10 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
@@ -102,6 +104,11 @@ abstract class PlayerWaitingDialogBase {
     protected final ImageView[] pwSeatEmoteBubbles = new ImageView[4];
     /** 气泡定时隐藏任务（按席位下标，重复发送时先撤销上一条再重新计时） */
     protected final Runnable[] pwSeatEmoteHiders = new Runnable[4];
+    /**
+     * 各席位气泡的到期时刻（uptimeMillis）：本玩家切席（→决斗者）时按剩余时长把气泡
+     * 搬到新席位继续计时，保证表情总显示时长不变（用户规格）。0 = 该席位无在显气泡。
+     */
+    protected final long[] pwSeatEmoteExpireAt = new long[4];
     protected final Handler pwEmoteHandler = new Handler(Looper.getMainLooper());
     /** 表情气泡显示时长（毫秒），与决斗态头像气泡一致 */
     protected static final long PW_EMOTE_DURATION_MS = 3000L;
@@ -191,10 +198,12 @@ abstract class PlayerWaitingDialogBase {
         for (int i = 0; i < 4; i++) {
             final int pos = i;
             pwSeatEmoteBubbles[i] = root.findViewById(ids[i]);
+            pwSeatEmoteExpireAt[i] = 0L;
             if (pwSeatEmoteHiders[i] != null) pwEmoteHandler.removeCallbacks(pwSeatEmoteHiders[i]);
             pwSeatEmoteHiders[i] = () -> {
                 ImageView iv = pwSeatEmoteBubbles[pos];
                 if (iv != null) iv.setVisibility(View.GONE);
+                pwSeatEmoteExpireAt[pos] = 0L;
             };
         }
     }
@@ -211,9 +220,42 @@ abstract class PlayerWaitingDialogBase {
         if (bmp == null || bmp.isRecycled()) return;
         iv.setImageBitmap(bmp);
         iv.setVisibility(View.VISIBLE);
+        pwSeatEmoteExpireAt[pos] = SystemClock.uptimeMillis() + PW_EMOTE_DURATION_MS;
         if (pwSeatEmoteHiders[pos] != null) {
             pwEmoteHandler.removeCallbacks(pwSeatEmoteHiders[pos]);
             pwEmoteHandler.postDelayed(pwSeatEmoteHiders[pos], PW_EMOTE_DURATION_MS);
+        }
+    }
+
+    /**
+     * 把某席位正在显示的表情气泡搬到新席位继续显示（用户规格：TAG 切席时表情立刻跟随到
+     * 新席位，总显示时长保持 {@link #PW_EMOTE_DURATION_MS} 不变）：按到期时刻计算剩余时长
+     * 后在新席位上重新计时；已到期的气泡只做收起，不再跟随。目标席位若正显示自己的气泡，
+     * 由本次搬移接管其计时（以被搬走那条的剩余时长为准）。
+     */
+    protected void moveSeatEmote(int fromPos, int toPos) {
+        if (fromPos < 0 || fromPos >= 4 || toPos < 0 || toPos >= 4 || fromPos == toPos) return;
+        ImageView src = pwSeatEmoteBubbles[fromPos];
+        ImageView dst = pwSeatEmoteBubbles[toPos];
+        if (src == null || dst == null || src.getVisibility() != View.VISIBLE) return;
+        long now = SystemClock.uptimeMillis();
+        long remain = pwSeatEmoteExpireAt[fromPos] - now;
+        if (pwSeatEmoteHiders[fromPos] != null) {
+            pwEmoteHandler.removeCallbacks(pwSeatEmoteHiders[fromPos]);
+        }
+        pwSeatEmoteExpireAt[fromPos] = 0L;
+        Drawable frame = src.getDrawable();
+        src.setImageDrawable(null);
+        src.setVisibility(View.GONE);
+        if (frame == null || remain <= 0L) return;
+        if (pwSeatEmoteHiders[toPos] != null) {
+            pwEmoteHandler.removeCallbacks(pwSeatEmoteHiders[toPos]);
+        }
+        dst.setImageDrawable(frame);
+        dst.setVisibility(View.VISIBLE);
+        pwSeatEmoteExpireAt[toPos] = now + remain;
+        if (pwSeatEmoteHiders[toPos] != null) {
+            pwEmoteHandler.postDelayed(pwSeatEmoteHiders[toPos], remain);
         }
     }
 
@@ -222,6 +264,7 @@ abstract class PlayerWaitingDialogBase {
         for (int i = 0; i < 4; i++) {
             if (pwSeatEmoteHiders[i] != null) pwEmoteHandler.removeCallbacks(pwSeatEmoteHiders[i]);
             if (pwSeatEmoteBubbles[i] != null) pwSeatEmoteBubbles[i].setVisibility(View.GONE);
+            pwSeatEmoteExpireAt[i] = 0L;
         }
     }
 
@@ -324,6 +367,7 @@ abstract class PlayerWaitingDialogBase {
             tvWatchCount.setText(mStringManager.getSystemString(1253, "当前观战人数: ") + 0);
 
         updateSelfCheckboxInteractivity();
+        updateDuelistModeButtonState();
     }
 
     /** 按席位下标取席位名框视图，未创建/越界返回 null */
@@ -400,6 +444,8 @@ abstract class PlayerWaitingDialogBase {
                     btnPwReady.setBackground(ready ? context.getDrawable(R.drawable.sbutton_p) : context.getDrawable(R.drawable.sbutton));
                 }
                 updateDeckSelectButtonState();
+                // 自身准备态变化：TAG 切席键可用性随之重估（已准备不可切席）
+                updateDuelistModeButtonState();
             }
             checkboxes[pos].setChecked(ready);
         }
@@ -455,6 +501,7 @@ abstract class PlayerWaitingDialogBase {
 
         updateSelfCheckboxInteractivity();
         updateStartButtonState();
+        updateDuelistModeButtonState();
     }
 
     protected int findNextEmptyPos(int currentPos) {
@@ -557,6 +604,19 @@ abstract class PlayerWaitingDialogBase {
             btnPwDeckSelect.setTextColor(isSelfReady ? Color.GRAY : Color.WHITE);
         }
     }
+
+    /**
+     * “→决斗者”按钮可用性（用户规格）：TAG 模式下未勾选准备才能切席（已准备时服务端
+     * TagDuel::ToDuelist 直接拒绝切席），取消准备后恢复可用；非 TAG 模式只有观战者可
+     * →决斗者入座（决斗者不允许再切席）。观战席位恒可入座。
+     */
+    protected void updateDuelistModeButtonState() {
+        if (btnPwDuelistMode == null) return;
+        boolean spectator = selfPos >= 4;
+        boolean enabled = spectator || (isTagMode && !isSelfReady);
+        btnPwDuelistMode.setEnabled(enabled);
+        btnPwDuelistMode.setTextColor(enabled ? Color.WHITE : Color.GRAY);
+    }
     /** 静默同步自身 ready checkbox 并重新评估开始按钮可用状态（不触发重发卡组的监听回调） */
     protected void syncSelfCheckboxAndStartState(CheckBox[] checkboxes) {
         if (selfPos < 0 || selfPos >= checkboxes.length) return;
@@ -618,6 +678,8 @@ abstract class PlayerWaitingDialogBase {
                     // 主机无 STOC_PLAYER_CHANGE 回环，必须在此重估开始按钮可用状态，
                     // 否则最后一名玩家（主机）经勾选框准备后开始按钮永远停留灰色
                     updateStartButtonState();
+                    // TAG 切席键随准备勾选即时点亮/置灰（已准备不可切席）
+                    updateDuelistModeButtonState();
                 });
             } else {
                 checkboxes[i].setEnabled(false);
