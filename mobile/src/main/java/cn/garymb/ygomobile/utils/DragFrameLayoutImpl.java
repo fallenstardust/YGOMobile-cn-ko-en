@@ -59,6 +59,9 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             super(context, prefs, dialogId);
         }
 
+        /** 本次手势的按下点落在同窗 overlay 面板外（暗区）：整个手势只作拦截、不起拖 */
+        private boolean dragBlockedForGesture;
+
         /**
          * 触点是否落在任一可见已布局子视图（对话框内容 / 收缩横条 / 收缩把手）内，
          * 隐藏中的不计；子视图尚未布局（宽高为 0）时视为不在内，避免误吞事件
@@ -445,6 +448,11 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
             if (!dragEnabled || overlayChildShown) return;
             switch (ev.getAction()) {
                 case MotionEvent.ACTION_DOWN:
+                    // 同窗 overlay 的面板外区域是全屏拦截层（暗区）：按在这里的手势只作拦截，
+                    // 不起拖——与 PopupWindow 路径「面板外触摸转发出去、不进拖拽」的操作体验一致
+                    //（P2 选卡组、玩家等待的选卡组与 /ai 人机列表同此口径）
+                    dragBlockedForGesture = overlayLayer
+                            && !isTouchInsideContent(ev.getX(), ev.getY());
                     // 拖拽增量一律用本层局部坐标（基准恒一致）：只取差值，与屏幕基准无关
                     downX = ev.getX();
                     downY = ev.getY();
@@ -455,6 +463,7 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
                     break;
 
                 case MotionEvent.ACTION_MOVE:
+                    if (dragBlockedForGesture) break;
                     if (!dragging) {
                         // 阈值可覆写：默认 8px 在高密度屏上小于手指按下的天然抖动，会把普通点击
                         // 误判为拖动并给子视图补发 CANCEL（同窗 overlay 里表现为拖一次后
@@ -479,6 +488,12 @@ class DragFrameLayoutImpl extends DragFrameLayoutBase {
 
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    if (dragBlockedForGesture) {
+                        // 本次手势起始于面板外：一直未起拖，抬手只复位状态
+                        dragBlockedForGesture = false;
+                        dragging = false;
+                        break;
+                    }
                     if (dragging) {
                         // 区域锚定弹窗不持久化拖拽偏移：下次显示/旋转都按区域重算定位，
                         // 旧方向的绝对屏幕坐标重放到新方向会把内容推到屏外；另经

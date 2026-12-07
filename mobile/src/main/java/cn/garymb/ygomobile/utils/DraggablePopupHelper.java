@@ -316,6 +316,8 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
      * 全部逻辑围绕一个 PopupWindow），也就没有 DragFrameLayout，于是一次拖动都不响应（用户
      * 反馈：P2 选卡组窗拖不动）。本方法只补拖动需要的最小集：尺寸限宽、内容居中与可拖
      * （拖拽位置不跨次记忆）。
+     * <p>拖拽只在按在面板内时起效：面板外（暗区）的按下/滑动只作拦截，不会把子窗拖走——
+     * 与 PopupWindow 路径「面板外触摸转发出去、不进拖拽」的操作体验一致。
      * <p>与 PopupWindow 路径的四点差异：
      * <ul>
      *   <li><b>不做区域锚定</b>（{@code centerRegionId} 保持 NO_ID）：overlay 不需要贴
