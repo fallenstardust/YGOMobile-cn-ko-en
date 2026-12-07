@@ -696,9 +696,19 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             //包内 scripts.zip 落到资源根目录（CRC 未变不碰盘）：native 直接读这个档案，
             //不再需要解压成 script/ 下的上万个 lua
             if (IOUtils.hasAssets(mContext, getDatapath(Constants.CORE_SCRIPTS_ZIP))) {
-                NativeScriptBootstrap.copyScriptsZipFromAssets(mContext,
-                        getDatapath(Constants.CORE_SCRIPTS_ZIP), new File(resPath), needsUpdate,
-                        progressRange(unit, 0, SCRIPT_COPY_RATIO));
+                IOUtils.CopyProgress copyProgress = progressRange(unit, 0, SCRIPT_COPY_RATIO);
+                if (needsUpdate) {
+                    // 覆盖安装：以目标文件回读内容为准强制核对一次。华为/荣耀上曾出现校验和
+                    // 记录与磁盘上的目标对不上、增量判定误认为“未变”而跳过重拷，旧 scripts.zip
+                    // 就留在 files/ygocore 里，局域网对局读不到新版本新增的 lua；不一致即重拷，
+                    // 拷完再回读校验，仍不一致会抛异常使版本号不提交、下次启动重试
+                    IOUtils.verifyOrReplaceFileFromAssets(mContext,
+                            getDatapath(Constants.CORE_SCRIPTS_ZIP), new File(resPath), copyProgress);
+                } else {
+                    NativeScriptBootstrap.copyScriptsZipFromAssets(mContext,
+                            getDatapath(Constants.CORE_SCRIPTS_ZIP), new File(resPath), false,
+                            copyProgress);
+                }
             }
             advanceUnit(unit, SCRIPT_COPY_RATIO);
             //老安装里解压落地的 script/ 目录：让位给档案直读，顺便回占的 31.5MB

@@ -300,6 +300,62 @@ public class IOUtils {
         return true;
     }
 
+    /**
+     * 覆盖安装（{@code needsUpdate}）时用：以<b>目标文件回读内容</b>为准核对一次包内档案，
+     * 不一致就强制重拷，拷完再回读校验。
+     *
+     * <p>与 {@link #copyFileFromAssetsIfChanged} 的差别：那条靠同目录的 {@code .<名>.sig}
+     * 记录判定“内容未变”，一旦记录与磁盘上的目标对不上（华为/荣耀覆盖安装后实测出现过）
+     * 就会跳过重拷，{@code files/ygocore/scripts.zip} 停在旧版本，本地/局域网对局读不到
+     * 新版本新增的 lua。本方法不信任任何记录：算出“长度:CRC32”与包内档案比对，不一致就
+     * 重拷；重拷后仍不一致直接抛异常，让调用方的版本号不提交、下次启动重试。
+     *
+     * @return true 表示本次确实重拷了目标文件
+     */
+    public static boolean verifyOrReplaceFileFromAssets(Context context, String assets,
+            File targetDir, CopyProgress progress) throws IOException {
+        AssetManager am = context.getAssets();
+        File target = new File(targetDir, getName(assets));
+        File sigFile = signatureFile(targetDir, target.getName());
+        long probeLen = -1;
+        try (InputStream probe = am.open(assets)) {
+            probeLen = probe.available();
+        } catch (Exception e) {
+            Log.w(TAG, "available() 探测失败，退回校验和比对: " + assets, e);
+        }
+        final long grand = probeLen > 0 ? probeLen * 3 : -1;
+        final String assetSig;
+        try (InputStream is = am.open(assets)) {
+            assetSig = streamSignature(is, scaled(progress, 0, grand));
+        }
+        // 长度已知且不等时不必读完旧档案（升级包的 scripts.zip 几乎必然改了长度）
+        String targetSig = null;
+        if (probeLen < 0 || (target.isFile() && target.length() == probeLen)) {
+            targetSig = fileSignature(target);
+        }
+        if (assetSig.equals(targetSig)) {
+            // 目标已与包内一致：顺手刷新记录，后续启动的增量路径才能继续走“未变”跳过分支
+            writeFileSignature(sigFile, assetSig);
+            Log.i(TAG, "档案与包内一致，跳过重拷: " + target.getAbsolutePath());
+            return false;
+        }
+        Log.w(TAG, "档案与包内不一致，强制重拷: " + target.getAbsolutePath()
+                + " " + targetSig + " -> " + assetSig);
+        // 旧记录先清掉：万一本次重拷失败，下一轮也不能再以它判定“未变”
+        if (sigFile.isFile() && !sigFile.delete()) {
+            Log.w(TAG, "旧校验和记录删除失败: " + sigFile);
+        }
+        copyToFile(am.open(assets), target.getAbsolutePath(),
+                scaled(progress, probeLen > 0 ? probeLen : 0, grand));
+        String copied = fileSignature(target);
+        if (!assetSig.equals(copied)) {
+            throw new IOException("档案落盘校验失败（目标与包内仍不一致）: "
+                    + target.getAbsolutePath() + " 期望 " + assetSig + " 实际 " + copied);
+        }
+        writeFileSignature(sigFile, copied);
+        return true;
+    }
+
     /** 把本段字节进度接到大刻度 {@code grand} 上（{@code base} 为本段起点）；不可预估时原样返回。 */
     private static CopyProgress scaled(final CopyProgress progress, final long base, final long grand) {
         if (progress == null || grand <= 0) {
