@@ -63,9 +63,10 @@ public interface Constants {
 
     String PREF_NATIVE_GAME_MODE = "pref_key_native_game_mode";
     boolean PREF_DEF_NATIVE_GAME_MODE = false;
-    /** 应用内更新：默认关，关着时发现新版本仍跳转浏览器下载 */
+    /** 应用内更新：默认开；关掉时发现新版本仍跳转浏览器下载（未授予"安装未知应用"时，
+     *  发现新版本仍弹"应用内更新 / 官网下载"选择窗，点"应用内更新"再引导授权） */
     String PREF_SELF_UPDATE = "pref_key_self_update";
-    boolean PREF_DEF_SELF_UPDATE = false;
+    boolean PREF_DEF_SELF_UPDATE = true;
     /** 应用内更新：去系统设置授权"安装未知应用"了，回到首页时按授权结果打开开关（进程被结束过也认得） */
     String PREF_SELF_UPDATE_PENDING_OPT_IN = "pref_key_self_update_pending_opt_in";
 

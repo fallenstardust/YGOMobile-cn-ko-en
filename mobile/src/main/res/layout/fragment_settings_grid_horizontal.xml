@@ -618,7 +618,7 @@
                         android:layout_height="wrap_content" />
                 </LinearLayout>
 
-                <!-- 应用内更新（默认关；打开时才请求"安装未知应用"授权） -->
+                <!-- 应用内更新（默认开；关闭后仍跳转浏览器；未授予"安装未知应用"时使用前才请求授权） -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
