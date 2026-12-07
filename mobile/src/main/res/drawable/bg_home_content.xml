@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主界面内容区背景（壁纸 + 压暗层）：挂在 activity_home 内边距里的子视图上，
+     系统栏区域（含底部手势托盘）不再绘制壁纸，只透出窗口底色 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/bg3" />
+
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#80000000" />
+        </shape>
+    </item>
+</layer-list>

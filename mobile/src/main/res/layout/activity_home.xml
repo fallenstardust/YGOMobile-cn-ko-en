@@ -3,14 +3,15 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg3"
     android:fitsSystemWindows="true"
     app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
+    <!-- 背景图与压暗层只铺内容区：本根挂了 fitsSystemWindows，系统栏 inset 落在它的内边距上，
+         背景若挂在根上会连底部手势托盘一起铺满，手势区就透出壁纸 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#80000000" />
+        android:background="@drawable/bg_home_content" />
 
     <FrameLayout
         android:id="@+id/fragment_content"
