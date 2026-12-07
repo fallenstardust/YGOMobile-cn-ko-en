@@ -546,8 +546,11 @@
             android:visibility="gone" />
 
         <!-- 底部功能行（贴本区域底缘，与竖屏同一做法）：六按钮组锚最左，聊天输入框紧随其右、
-             底部对齐，两者同为 25dp 高；本行覆盖在决斗场底带上（GL 在此处像素全透明，按钮照旧可见） -->
+             底部对齐，两者同为 25dp 高；本行覆盖在决斗场底带上（GL 在此处像素全透明，按钮照旧可见）。
+             id 与竖屏layout_bottom_action_row 同名：等待界面显示期间整行隐藏（改由等待弹窗自带的
+             4 按钮+输入框行接管聊天），决斗场景按 id 统一显隐/贴边内缩 -->
         <LinearLayout
+            android:id="@+id/layout_bottom_action_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"

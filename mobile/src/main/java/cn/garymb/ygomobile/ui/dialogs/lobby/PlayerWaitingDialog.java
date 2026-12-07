@@ -133,6 +133,16 @@ public class PlayerWaitingDialog extends PlayerWaitingDialogMid {
         updateTypeChange(selfType, isTag, isHost);
     }
 
+    /** 设置变更（声音/聊天开关）后重刷等待弹窗自带聊天行的状态图标（由 GameSettingsApplier 调用） */
+    public void refreshLobbyChatIcons() {
+        refreshPwLobbyIcons();
+    }
+
+    /** 旋转重建后按新方向重算聊天行左右让位外边距（行在弹窗窗口内，Activity 树重建不影响它） */
+    public void refreshLobbyChatInsets() {
+        refreshPwChatRowInsets();
+    }
+
     public void handleDeckError(int errorType, int cardCode) {
         // 卡名直接拼入错误文本的「%ls」占位（解析不到卡名时回退显示 code），不再另起一行提示卡名
         String cardName = "";

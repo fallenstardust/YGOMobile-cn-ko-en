@@ -122,15 +122,14 @@ abstract class ImePopupAdjusterBase {
         final boolean liftMode;
         /** true = 包装层弹窗不做自动最小化，维持旧的「收缩窗口 + 内容贴底」整 dialog 抬高
          *  （{@code ImePopupAdjuster.attach(popup, false)} 传 autoMinimize=false，或因含 EditText 被
-         *  强制置位，用户规格：决斗记录 / 含输入框弹窗不加最小化；玩家等待弹窗已完全不登记） */
+         *  强制置位，用户规格：决斗记录 / 含输入框弹窗不加最小化；玩家等待弹窗不登记） */
         final boolean noAutoMinimize;
         /** true = 弹窗内容子树含 EditText（宣言卡搜索框、录像保存名称等）：一律不缩小/
          *  不最小化；聊天输入框未持焦时（弹窗自身输入框唤起键盘）完全不介入，保留其
          *  原生 ADJUST_RESIZE 输入路径（用户规格） */
         final boolean hasEditText;
-        /** true = 决斗记录弹窗方式（不最小化且自身无输入框；玩家等待弹窗早前同此方式，
-         *  现按用户新规格不再登记，改 ADJUST_NOTHING + 自由拖动）：抬升改由「聊天输入框实测
-         *  上沿相对静置基准是否真被抬高」的几何判定驱动，不论输入法是否显示都不再受
+        /** true = 决斗记录弹窗方式（不最小化且自身无输入框）：抬升改由「聊天输入框
+         *  实测上沿相对静置基准是否真被抬高」的几何判定驱动，不论输入法是否显示都不再受
          *  显隐事件翻转影响；键盘显示期冻结本弹窗 softInputMode，消除 WMS 二次 resize
          *  与本类还原下发的互相拉扯（输入框未抬高时快速上下闪动的根源，用户反馈） */
         final boolean followChatLift;

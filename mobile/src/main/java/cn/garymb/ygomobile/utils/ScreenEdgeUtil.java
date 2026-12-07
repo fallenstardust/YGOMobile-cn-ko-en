@@ -8,6 +8,7 @@ import android.os.Build;
 import android.view.DisplayCutout;
 import android.view.RoundedCorner;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 
 import java.lang.reflect.Method;
@@ -63,6 +64,43 @@ public class ScreenEdgeUtil {
                 int right = edgeInset(context, insets, screenWidth, false);
                 if (row.getPaddingLeft() == left && row.getPaddingRight() == right) return;
                 row.setPadding(left, row.getPaddingTop(), right, row.getPaddingBottom());
+            }
+        });
+    }
+
+    /**
+     * 与 {@link #applyBottomRowInset} 同一套让位量，但以内缩**外边距**施加（而非内边距）：
+     * 供弹窗窗口内贴底的自定义行（等待弹窗的大厅聊天行）使用——整行（含按钮与输入框）
+     * 连同行布局区一起向内收，行内元素不会贴在圆角/挖孔下方。横屏清空外边距（侧栏布局
+     * 不属本适配范围）；rootWindowInsets 要等视图随窗口完成首次遍历后才拿得到，推迟到
+     * 布局完成再算；幂等，旋转重建后由调用方再调一次即可按新方向重算。
+     */
+    public static void applyBottomRowMarginInset(final View row) {
+        if (row == null) return;
+        row.post(new Runnable() {
+            @Override
+            public void run() {
+                if (!(row.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) row.getLayoutParams();
+                int left = 0;
+                int right = 0;
+                if (row.getResources().getConfiguration().orientation
+                        == Configuration.ORIENTATION_PORTRAIT) {
+                    WindowInsets insets = row.getRootWindowInsets();
+                    if (insets != null) {
+                        Context context = row.getContext();
+                        int screenWidth = row.getRootView().getWidth();
+                        if (screenWidth <= 0) {
+                            screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+                        }
+                        left = edgeInset(context, insets, screenWidth, true);
+                        right = edgeInset(context, insets, screenWidth, false);
+                    }
+                }
+                if (mlp.leftMargin == left && mlp.rightMargin == right) return;
+                mlp.leftMargin = left;
+                mlp.rightMargin = right;
+                row.setLayoutParams(mlp);
             }
         });
     }

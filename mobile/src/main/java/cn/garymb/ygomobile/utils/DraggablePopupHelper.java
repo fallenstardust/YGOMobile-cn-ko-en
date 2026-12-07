@@ -520,6 +520,19 @@ public class DraggablePopupHelper extends DraggablePopupHelperBase {
     public static boolean isWrappedFullscreenPopup(PopupWindow popupWindow) {
         return popupWindow != null && popupWindow.getContentView() instanceof DragFrameLayout;
     }
+
+    /**
+     * 把包装层的某个子视图登记为「钉在窗口底缘、不参与拖拽」（等待弹窗的大厅聊天行）：
+     * 拖拽平移只作用于弹窗面板，聊天行原地不动、始终贴住窗口底缘——键盘抬起窗口
+     * ADJUST_RESIZE 压缩时行随底边上移，与面板同窗同帧抬高，面板不可能盖住它。
+     */
+    public static void setPinnedChild(PopupWindow popupWindow, View child) {
+        if (popupWindow == null || child == null) return;
+        View content = popupWindow.getContentView();
+        if (content instanceof DragFrameLayout) {
+            ((DragFrameLayout) content).setPinnedChild(child);
+        }
+    }
     /**
      * 该弹窗当前是否收缩成底部横条（包装层的收缩态）：未包装、无包装层或处于展开态返回 false。
      * 供 {@link ImePopupAdjuster} 跳过收缩态弹窗——横条几何（贴区域底部、与聊天输入框同高同位）

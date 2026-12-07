@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -117,6 +118,14 @@ abstract class PlayerWaitingDialogBase {
     /** “/ai”召唤人机入口，位于→决斗者按钮右侧 */
     protected Button btnAiSummon;
     protected Button btnPwStartGame;
+    /**
+     * 等待界面自带的聊天功能行（用户规格：等待界面显示期间接管聊天）：设置 / 音乐开关 /
+     * 表情 / 聊天开关 4 键 + 聊天输入框，功能与 layout_game_right 底部决斗行同源；
+     * 该行在 popup_window_player_waiting.xml 根布局底部居中。
+     */
+    protected ImageButton btnPwLobbySettings, btnPwLobbySound, btnPwLobbyEmote, btnPwLobbyChat;
+    /** 等待弹窗自带的聊天输入框（发送走大厅聊天，与决斗行输入框同语义） */
+    protected EditText etPwLobbyChatInput;
     protected ImageButton btnPwKickPlayer1, btnPwKickPlayer2, btnPwKickPlayer3, btnPwKickPlayer4;
     protected TextView tvRoomInfo;
     protected TextView tvWatchCount;
@@ -329,6 +338,7 @@ abstract class PlayerWaitingDialogBase {
     public void resetPlayerWaitingState() {
         hideAllSeatEmotes();
         stopScriptLoadMonitor();
+        if (etPwLobbyChatInput != null) etPwLobbyChatInput.setText("");
         for (int i = 0; i < seatRawNames.length; i++) seatRawNames[i] = "";
         refreshSeatNames();
         if (chkPwPlayer1Ready != null) {

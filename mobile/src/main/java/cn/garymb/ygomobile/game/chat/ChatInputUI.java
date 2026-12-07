@@ -254,8 +254,17 @@ public class ChatInputUI {
      */
     public static void clearFocusIfTouchedOutside(Activity act, float screenX, float screenY) {
         if (act == null) return;
-        View chat = act.findViewById(R.id.et_chat_input);
+        // 按下点不在决斗行输入框上时取消焦点并收起输入法
+        clearFocusIfOutside(act, act.findViewById(R.id.et_chat_input), screenX, screenY);
+    }
+
+    private static void clearFocusIfOutside(Activity act, View chat, float screenX, float screenY) {
         if (chat == null || !chat.hasFocus()) return;
+        if (!chat.isShown()) {
+            // 行已隐藏（退出大厅/进决斗）：焦点与键盘一并收尾
+            chat.clearFocus();
+            return;
+        }
         int[] loc = new int[2];
         chat.getLocationOnScreen(loc);
         if (screenX >= loc[0] && screenX < loc[0] + chat.getWidth()
@@ -279,7 +288,12 @@ public class ChatInputUI {
      */
     public static void clearChatInputFocus(Activity act) {
         if (act == null) return;
-        View chat = act.findViewById(R.id.et_chat_input);
+        // 弹窗元素：决斗行输入框失焦收键盘（大厅聊天行在等待弹窗自己的窗口里，
+        // 点面板空白处由弹窗自身收键盘，见 PlayerWaitingDialogMid#attachPwChatRow）
+        clearFocusAndHideIme(act, act.findViewById(R.id.et_chat_input));
+    }
+
+    private static void clearFocusAndHideIme(Activity act, View chat) {
         if (chat == null || !chat.hasFocus()) return;
         chat.clearFocus();
         InputMethodManager imm = (InputMethodManager)

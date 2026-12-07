@@ -258,6 +258,12 @@ public class YGOProActivity extends YGOProActivityEngine {
             cardDetailPanel.setSideButtonsVisible(true);
             cardDetailPanel.setLobbyButtonsVisible(false);
         }
+        // 用户规格：大厅聊天改由等待弹窗自带的 4 按钮 + 输入框行承载（与弹窗同窗），
+        // 决斗底部「6 按钮 + 输入框」整行不再单独显示（退出大厅时恢复）
+        setDuelChatRowVisible(false);
+        // 等待弹窗聊天行在它自己的窗口里（不随本次 Activity 树重建）：旋转后按新方向/新圆角
+        // 重新应用一次左右让位外边距
+        if (playerWaitingDialog != null) playerWaitingDialog.refreshLobbyChatInsets();
         // 大厅聊天期间隐藏决斗场 GL 渲染（GLSurfaceView 置 GONE，决斗开始时恢复）
         View gameFieldView = findViewById(R.id.game_field_view);
         if (gameFieldView != null) gameFieldView.setVisibility(View.GONE);
@@ -285,6 +291,8 @@ public class YGOProActivity extends YGOProActivityEngine {
         View gameFieldView = findViewById(R.id.game_field_view);
         if (gameFieldView != null) gameFieldView.setVisibility(View.VISIBLE);
         if (fieldCtl != null) fieldCtl.exitLobbyChatMode();
+        // 切回决斗显示：恢复决斗底部聊天行（大厅聊天行在等待弹窗自己的窗口里，随弹窗关闭）
+        setDuelChatRowVisible(true);
         // 切回决斗显示：FPS 角标点亮（祖先 layout_game_content 尚未点亮时由 showGameUI 再算）
         updateFpsVisibility();
 
@@ -292,6 +300,16 @@ public class YGOProActivity extends YGOProActivityEngine {
         if (chatInputUI != null) {
             chatInputUI.exitLobbyChatUI();
         }
+    }
+
+    /**
+     * 决斗界面底部聊天行（6 按钮 + 输入框）整行显隐：等待界面显示期间隐去，
+     * 进入决斗/回放时恢复（大厅聊天行由等待弹窗自带、同窗）。横竖屏两套布局同一 id
+     *（layout_bottom_action_row），统一按 id 取。
+     */
+    private void setDuelChatRowVisible(boolean visible) {
+        View row = findViewById(R.id.layout_bottom_action_row);
+        if (row != null) row.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     /**

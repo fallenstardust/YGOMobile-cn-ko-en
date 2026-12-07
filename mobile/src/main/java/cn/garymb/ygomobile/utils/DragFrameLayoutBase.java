@@ -139,6 +139,9 @@ abstract class DragFrameLayoutBase extends FrameLayout {
         /** 本次手势 DOWN 是否落在手势独占视图（卡片图等）上：是则整体禁用拖拽，手势归子视图
          *  （按住卡片滑动可跳卡切换详情，不能被拖窗抢占，见 DraggablePopupHelper#registerGestureExclusiveView） */
         protected boolean touchOnExclusiveChild;
+        /** 本次手势 DOWN 是否落在钉底子视图（等待弹窗的大厅聊天行）上：是则整体禁用拖拽，
+         *  输入框滑动选字/按钮点击不受拖窗影响，行始终贴住窗口底缘 */
+        protected boolean touchOnPinnedChild;
         /** 收缩横条的布局补偿监听目标（旋转重建后聊天输入框/区域尚未布局时挂一次性重锚，按实例去重） */
         protected final List<View> collapseAnchorWatches = new ArrayList<>();
 
@@ -199,10 +202,25 @@ abstract class DragFrameLayoutBase extends FrameLayout {
         /** 见 {@link #setOverlayLayer(boolean)} */
         protected boolean overlayLayer;
 
+        /**
+         * 钉在包装层底缘、不参与拖拽平移的子视图（等待弹窗的大厅聊天行）：
+         * 它必须始终贴住窗口底缘——键盘抬高窗口压缩时随底边上移、面板拖动时原地不动，
+         * 故 {@link #applyDragOffsetToChildren()} 跳过它，起拖判定也跳过其区域
+         * （见 DragFrameLayoutImpl#isTouchOnPinnedChild）。
+         */
+        protected View pinnedChild;
+
+        /** 登记钉底子视图（null 解除），语义见 {@link #pinnedChild} */
+        void setPinnedChild(View child) {
+            this.pinnedChild = child;
+        }
+
         /** 把拖拽平移量施加/清零到全部子视图（层自身保持铺满窗口，命中与转发不受拖拽影响） */
         protected void applyDragOffsetToChildren() {
             for (int i = 0; i < getChildCount(); i++) {
                 View child = getChildAt(i);
+                // 钉底子视图（大厅聊天行）不随面板拖动：平移只作用于面板与收缩横条
+                if (child == pinnedChild) continue;
                 child.setTranslationX(dragTX);
                 child.setTranslationY(dragTY);
             }

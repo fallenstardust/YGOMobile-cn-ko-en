@@ -107,9 +107,9 @@ public final class ImePopupAdjuster extends ImePopupAdjusterMid {
      *                     传 false 维持旧的「收缩窗口 + 内容贴底」整 dialog 抬高方式（用户规格：
      *                     决斗记录弹窗不加最小化功能）；自定位弹窗的整窗上移不受此参数影响。
      *                     弹窗内容含 EditText 时无论传值一律强制按不最小化处理（用户规格：
-     *                     不得缩小包含 edittext 布局的 dialog）。不参与联动的弹窗（现：玩家
-     *                     等待）直接不调本方法，同时应自行置 ADJUST_NOTHING 以免 WMS 压缩窗口
-     *                     把居中内容顶上去（用户反馈的反复闪动）。
+     *                     不得缩小包含 edittext 布局的 dialog）。不参与联动的弹窗直接不调本方法
+     *                     （现：玩家等待弹窗——聊天行与面板同窗，键盘升降由窗口 ADJUST_RESIZE
+     *                     原生完成，无需本类抬升）。
      */
     public static void attach(PopupWindow popup, boolean autoMinimize) {
         if (popup == null) return;

@@ -65,6 +65,8 @@ class GameSettingsApplier {
         // 等待界面席位名、决斗顶部双方昵称，以及全部聊天文本（大厅列表/决斗内双方聊天行/
         // 消息记录·聊天tab）均按新状态重渲染，不必等下一次玩家进出/消息到达才改写
         if (activity.playerWaitingDialog != null) activity.playerWaitingDialog.refreshSeatNames();
+        // 等待弹窗自带聊天行的声音/聊天开关图标同样随设置变更重刷（用户规格：与决斗行同源）
+        if (activity.playerWaitingDialog != null) activity.playerWaitingDialog.refreshLobbyChatIcons();
         if (activity.fieldCtl != null) activity.fieldCtl.refreshChatNicknames();
         if (activity.topInfoManager != null) activity.topInfoManager.refreshPlayerNames();
         // 动画速度随 chkQuickAnimation 即时生效（启动初始化与设置对话框变更均经此）
@@ -91,6 +93,7 @@ class GameSettingsApplier {
         soundManager.enableSounds(!muted);
         soundManager.enableMusic(!muted);
         if (activity.cardDetailPanel != null) activity.cardDetailPanel.updateSoundIcon(!muted);
+        if (activity.playerWaitingDialog != null) activity.playerWaitingDialog.refreshLobbyChatIcons();
         // 恢复音乐后必须重算场景重新起播：enableMusic 仅恢复开关标志，不会自行选曲，
         // 缺此调用则点击静音再点开声音后 BGM 不再播放（对齐 apply() 里同名的 updateBGM 收尾）。
         // updateBGM 依 BgmSceneController 按当前场景（决斗/优势/劣势/胜利/失败/卡组/菜单）选曲；
