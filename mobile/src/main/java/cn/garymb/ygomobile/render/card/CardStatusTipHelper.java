@@ -96,16 +96,10 @@ public class CardStatusTipHelper {
      */
     private static final int TIP_EDGE_MARGIN_DP = 4;
     private static final int TIP_ANCHOR_GAP_DP = 2;
+    /** 气泡右缘与卡片中轴线的间距 */
+    private static final float TIP_AXIS_GAP_DP = 4f;
     /**
-     * 命令菜单宽度（与 {@code CmdMenuDialogBase.MENU_WIDTH_DP} 同值）：场上/手卡点击气泡改按
-     * 「菜单出现位置的左侧」落位，必须先解出菜单左缘，而菜单宽度是它的私有常量（跨包），
-     * 在此按同值声明并注释联动，两处任一处改宽都要同步
-     */
-    private static final float CMD_MENU_WIDTH_DP = 120f;
-    /** 气泡右缘与菜单左缘的间距 */
-    private static final float TIP_MENU_GAP_DP = 4f;
-    /**
-     * 菜单左侧空间不足时的收窄下限：再窄就把状态文字排成细长条，不如维持原宽贴屏边
+     * 中轴线左侧空间不足时的收窄下限：再窄就把状态文字排成细长条，不如维持原宽贴屏边
      */
     private static final float TIP_MIN_BUBBLE_WIDTH_DP = 96f;
     private static final int MAX_SLOTS = 16;
@@ -880,9 +874,8 @@ public class CardStatusTipHelper {
      * 锚定：我方卡片把气泡放在卡片「上边缘」之上；对方卡片对其视角是倒置 180° 的，其卡名/信息
      * 落在视觉下缘，故把气泡放在「下边缘上方」。卡片上下边缘由 GameFieldView.getCardScreenBounds
      * 投影得到的实际绘制四边形给出（bounds 为空时回退到触点）。字体比列表内 cardtip 小一号。
-     * 横向（用户规格）：不再以卡片视觉中心居中，而是落在「命令菜单出现位置的左侧」——菜单在横屏
-     * 以卡片中心居中、竖屏场上/手卡以按钮左缘贴卡片中心，气泡右缘再往左让开，两者不再叠在一起；
-     * 左侧容不下满宽气泡时按可用宽度收窄（状态文字改换行）。
+     * 横向（用户规格）：气泡右缘紧贴卡片视觉中心（中轴线）左侧一小段间距，横竖屏同一口径；
+     * 中轴线左侧容不下满宽气泡时按可用宽度收窄（状态文字改换行），低于下限则维持原宽贴屏边。
      * 两个对话框内的 cardtip 走 showTip() 挂弹窗包装层的路径，与此无关，位置与字号均保持不变。
      */
     public static final class FieldTip {
@@ -893,7 +886,7 @@ public class CardStatusTipHelper {
         private static View sAnchor;
         /**
          * 当前气泡 TextView 已生效的 maxWidth（px）：与 sTip 同生命周期，新建/收起即重置。
-         * 落位需要时把它收窄到「菜单左侧的可用宽度」（见 positionTip），下一张卡空间变宽时再恢复
+         * 落位需要时把它收窄到「中轴线左侧的可用宽度」（见 positionTip），下一张卡空间变宽时再恢复
          */
         private static int sCapWidthPx;
 
@@ -1008,22 +1001,16 @@ public class CardStatusTipHelper {
             float cx = cxWin - rLoc[0];
             float edgeY = edgeWin - rLoc[1];
 
-            // 水平落位（用户规格：气泡出现在命令菜单的左侧）：先按 CmdMenuDialog#show 同一套
-            // 几何解出菜单左缘——横屏（及竖屏堆叠区）菜单以卡片视觉中心居中，左缘 = cx - 菜单宽/2；
-            // 竖屏场上/手卡按「最后一个按钮的左下角 = 卡片矩形中心」回校，可见内容左缘即 cx；
-            // 两者同样按屏宽 clamp（菜单靠右边缘时被拉回屏内）。气泡右缘再往左让开一段间距。
-            float menuW = CMD_MENU_WIDTH_DP * density;
-            boolean portrait = tv.getResources().getConfiguration().orientation
-                    == android.content.res.Configuration.ORIENTATION_PORTRAIT;
-            float menuLeft = portrait ? cx : cx - menuW / 2f;
-            if (menuLeft + menuW > rootW) menuLeft = rootW - menuW;
-            if (menuLeft < 0) menuLeft = 0;
-            float gapX = TIP_MENU_GAP_DP * density;
-            // 菜单左侧容不下满宽（320dp）气泡时按可用宽度收窄：状态文字换行、气泡变高，
-            // 换回的是「绝不压住菜单」；低于下限宁可原宽贴屏边，也不排成细长条。
+            // 水平落位（用户规格：气泡紧贴卡片中轴线的左侧，横竖屏同一口径）：右缘 = 卡片视觉
+            // 中心 cx 往左让开一小段间距。旧口径在横屏按「命令菜单左缘 = cx - 菜单宽/2」再往左
+            // 让开，而菜单（120dp）远宽于卡片，气泡被推到卡片左侧之外、与选中卡完全脱开；
+            // 竖屏本就把右缘贴在 cx 上，故取消朝向分流，统一取 cx。
+            float gapX = TIP_AXIS_GAP_DP * density;
+            // 中轴线左侧容不下满宽（320dp）气泡时按可用宽度收窄：状态文字换行、气泡变高；
+            // 低于下限宁可原宽贴屏边，也不排成细长条。
             // 收窄量由 sCapWidthPx 跟踪（与 TextView 同生命周期），重建/换卡都按本拍几何重算
             int fullCap = (int) (TIP_MAX_WIDTH_DP * density);
-            float avail = menuLeft - gapX - margin;
+            float avail = cx - gapX - margin;
             int cap = (avail >= (int) (TIP_MIN_BUBBLE_WIDTH_DP * density) && avail < fullCap)
                     ? (int) avail : fullCap;
             if (cap != sCapWidthPx) {
@@ -1037,7 +1024,7 @@ public class CardStatusTipHelper {
                 h = tv.getMeasuredHeight();
             }
 
-            float left = menuLeft - gapX - w;
+            float left = cx - gapX - w;
             float maxLeft = rootW - w - margin;
             if (maxLeft < margin) maxLeft = margin;
             if (left < margin) left = margin;
