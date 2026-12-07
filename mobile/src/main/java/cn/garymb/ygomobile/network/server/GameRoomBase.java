@@ -337,6 +337,36 @@ abstract class GameRoomBase implements YGOProtocol {
         broadcastChat(chatPayload(CHAT_PLAYER_TYPE_SYSTEM, text));
     }
 
+    /** 观战发言的 chat_player_type 起始编号与可用槽数（gframe/官方服务端约定 11..19）：
+     *  客户端对 11-19 不给昵称前缀、按编号取观战弹幕色，且不受「屏蔽观战」开关管辖——
+     *  这正是观战者发言在聊天里的专属编号。 */
+    static final int CHAT_PLAYER_TYPE_OBSERVER_BASE = 11;
+    static final int CHAT_PLAYER_TYPE_OBSERVER_SLOTS = 9;
+
+    /**
+     * 一条聊天消息应以哪个 chat_player_type 中继：决斗位/系统消息原样（0..3 / 8），
+     * 观战席位按 {@link #observers} 入场序映射到 11..19（超过 9 人循环复用）。
+     * <p>为什么不直接发观战座的 {@code dp.type=7}：客户端对齐 duelclient.cpp 会把 4-7 归一为 10
+     * 显示成「[********]」并受「屏蔽观战」开关屏蔽——观战者自己发的消息看上去就是「发了但看不到」；
+     * 11..19 是 gframe 客户端专为观战发言保留的编号（无前缀、专属配色），官方服务端同口径。
+     */
+    int chatPlayerType(ServerConnection dp) {
+        if (dp == null) {
+            return NETPLAYER_TYPE_OBSERVER;
+        }
+        if (dp.type != NETPLAYER_TYPE_OBSERVER) {
+            return dp.type;
+        }
+        int index = 0;
+        for (ServerConnection o : observers) {
+            if (o == dp) {
+                break;
+            }
+            index++;
+        }
+        return CHAT_PLAYER_TYPE_OBSERVER_BASE + (index % CHAT_PLAYER_TYPE_OBSERVER_SLOTS);
+    }
+
     /**
      * 聊天/系统消息广播口：人机房间（peerNeedsReplayResync）只发给房主（玩家本人）与观战，
      * AI 席位一律不收——AI 收到聊天会按自己的对话脚本回话，TAG 下三个 AI 互相回话会把

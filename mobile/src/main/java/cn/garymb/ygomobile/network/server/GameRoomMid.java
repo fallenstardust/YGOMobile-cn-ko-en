@@ -769,7 +769,10 @@ abstract class GameRoomMid extends GameRoomBase {
         } else if (text.startsWith(AI_CHAT_COMMAND + " ")) {
             handleAiChatCommand(text.substring(AI_CHAT_COMMAND.length() + 1).trim());
         }
-        byte[] payload = chatPayload(dp.type, msg);
+        // 观战发言用 11-19 的观战编号中继（见 chatPlayerType）：直接发观战座的 type=7 会被客户端
+        // 归一成隐藏名、且受「屏蔽观战」开关屏蔽，观战者自己发的消息看上去就是“发了但看不到”
+        int chatType = chatPlayerType(dp);
+        byte[] payload = chatPayload(chatType, msg);
         // 仅人机房间里的 AI 决斗席位（非房主、非观战）才过闸门；观战/房主/局域网对局一律照常
         boolean aiSeat = peerNeedsReplayResync && dp != hostPlayer && duel != null
                 && dp.type >= 0 && dp.type < seatCount();
@@ -814,7 +817,7 @@ abstract class GameRoomMid extends GameRoomBase {
         // 中继统一走 broadcastChat：人机房间只发给房主与观战（AI 不收聊天，避免回话刷屏）；
         // solo 模式下 players[1] == players[0] 为同一连接，按连接身份去重，避免同一条聊天被双发
         broadcastChat(payload);
-        recordChatFrame(dp.type, text);
+        recordChatFrame(chatType, text);
     }
 
     /**
