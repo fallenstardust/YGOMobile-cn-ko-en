@@ -7,19 +7,16 @@ package cn.garymb.ygomobile.ui.mycard.mcchat.util;
 import android.text.TextUtils;
 import android.util.Log;
 
-import org.jivesoftware.smack.ConnectionListener;
-import org.jivesoftware.smack.XMPPConnection;
-import org.jivesoftware.smack.XMPPException;
-
 import java.util.Timer;
 import java.util.TimerTask;
 
 import cn.garymb.ygomobile.ui.mycard.bean.McUser;
 import cn.garymb.ygomobile.ui.mycard.mcchat.management.ServiceManagement;
 import cn.garymb.ygomobile.ui.mycard.mcchat.management.UserManagement;
+import cn.garymb.ygomobile.ui.mycard.mcchat.xmpp.McXmppClient;
 
 
-public class TaxiConnectionListener implements ConnectionListener {
+public class TaxiConnectionListener implements ServiceManagement.ConnectionListener {
 
     private Timer tExit;
     private String username;
@@ -28,38 +25,15 @@ public class TaxiConnectionListener implements ConnectionListener {
     private final ServiceManagement sm = ServiceManagement.getDx();
 
     @Override
-    public void connected(XMPPConnection p1) {
-        Log.e("TaxiConnectionListener", "开始连接");
-        //连接
-        // TODO: Implement this method
-    }
-
-    @Override
-    public void authenticated(XMPPConnection p1, boolean p2) {
-        Log.e("TaxiConnectionListener", "通过身份验证");
-        //通过身份验证
-        // TODO: Implement this method
-    }
-
-    @Override
-    public void connectionClosed() {
-        //正常关闭连接
-        Log.e("TaxiConnectionListener", "连接关闭");
-        // 重连服务器
-        //tExit = new Timer();
-        //tExit.schedule(new timetask(), logintime);
-    }
-
-    @Override
-    public void connectionClosedOnError(Exception e) {
+    public void onConnectionClosed(Exception e) {
         Log.e("TaxiConnectionListener", "连接关闭异常" + e);
         sm.setIsListener(false);
-        
-        if (e instanceof XMPPException.StreamErrorException) {
+
+        if (e instanceof McXmppClient.StreamErrorException) {
             Log.e("TaxiConnectionListener", "Stream error - likely authentication or protocol issue", e);
             return;
         }
-        
+
         tExit = new Timer();
         tExit.schedule(new timetask(), logintime);
     }
@@ -72,15 +46,15 @@ public class TaxiConnectionListener implements ConnectionListener {
                 Log.w("TaxiConnectionListener", "User is null, canceling reconnect");
                 return;
             }
-            
+
             username = mcUser.getUsername();
             password = mcUser.getPassword();
-            
+
             if (TextUtils.isEmpty(username) || TextUtils.isEmpty(password)) {
                 Log.w("TaxiConnectionListener", "Username or password is empty, canceling reconnect");
                 return;
             }
-            
+
             try {
                 sm.setReLogin(false);
                 Log.e("TaxiConnectionListener", "尝试登录");

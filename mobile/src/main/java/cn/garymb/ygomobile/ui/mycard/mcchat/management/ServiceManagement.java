@@ -7,21 +7,7 @@ import android.os.Message;
 import android.text.TextUtils;
 import android.util.Log;
 
-import org.jivesoftware.smack.AbstractXMPPConnection;
-import org.jivesoftware.smack.ConnectionConfiguration;
-import org.jivesoftware.smack.SmackException;
-import org.jivesoftware.smack.XMPPException;
-import org.jivesoftware.smack.tcp.XMPPTCPConnection;
-import org.jivesoftware.smack.tcp.XMPPTCPConnectionConfiguration;
-import org.jivesoftware.smackx.muc.MultiUserChat;
-import org.jivesoftware.smackx.muc.MultiUserChatException;
-import org.jivesoftware.smackx.muc.MultiUserChatManager;
-import org.jxmpp.jid.impl.JidCreate;
-import org.jxmpp.jid.parts.Resourcepart;
-import org.jxmpp.stringprep.XmppStringprepException;
-
 import java.io.IOException;
-import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -32,6 +18,7 @@ import cn.garymb.ygomobile.ui.mycard.bean.McUser;
 import cn.garymb.ygomobile.ui.mycard.mcchat.ChatListener;
 import cn.garymb.ygomobile.ui.mycard.mcchat.ChatMessage;
 import cn.garymb.ygomobile.ui.mycard.mcchat.util.TaxiConnectionListener;
+import cn.garymb.ygomobile.ui.mycard.mcchat.xmpp.McXmppClient;
 import cn.garymb.ygomobile.utils.HandlerUtil;
 
 public class ServiceManagement {
@@ -48,6 +35,10 @@ public class ServiceManagement {
     public static final int CHAT_LOGIN_LOADING = 6;
     public static final int CHAT_JOIN_ROOM_LOADING = 7;
     public static final int CHAT_USER_NULL = 8;
+
+    public interface ConnectionListener {
+        void onConnectionClosed(Exception e);
+    }
 
     private static final ServiceManagement su = new ServiceManagement();
     private final List<ChatMessage> chatMessageList;
@@ -141,10 +132,32 @@ public class ServiceManagement {
         }
     };
 
-    private XMPPTCPConnection con;
-    private MultiUserChat muc;
-    private boolean isConnected = false;
-    private boolean isListener = false;
+    private final McXmppClient.Listener clientListener = new McXmppClient.Listener() {
+        @Override
+        public void onGroupMessage(String from, String body) {
+            ChatMessage message = ChatMessage.toChatMessage(from, body);
+            if (message != null) {
+                chatMessageList.add(message);
+                HandlerUtil.sendMessage(han, TYPE_ADD_MESSAGE, message);
+            }
+        }
+
+        @Override
+        public void onConnectionClosed(Exception e) {
+            Log.e("ServiceManagement", "聊天室连接断开", e);
+            setIsConnected(false);
+            setIsListener(false);
+            ConnectionListener listener = connectionListener;
+            if (listener != null) {
+                listener.onConnectionClosed(e);
+            }
+        }
+    };
+
+    private volatile McXmppClient con;
+    private volatile ConnectionListener connectionListener;
+    private volatile boolean isConnected = false;
+    private volatile boolean isListener = false;
     private boolean isStartLoading = false;
     private final Object connectionLock = new Object();
 
@@ -188,119 +201,64 @@ public class ServiceManagement {
         return isConnected;
     }
 
-    public XMPPTCPConnection getCon() {
-        return con;
-    }
-
-    private XMPPTCPConnection getConnextion(String name, String password) throws IOException {
-        try {
-            XMPPTCPConnectionConfiguration config = XMPPTCPConnectionConfiguration.builder()
-                    .setUsernameAndPassword(name, password)
-                    .setXmppDomain("mycard.moe")
-                    .setKeystoreType(null)
-                    .setSecurityMode(ConnectionConfiguration.SecurityMode.ifpossible)
-                    .setHostAddress(InetAddress.getByName("mchat.moecube.com"))
-                    .setPort(5222)
-                    .setConnectTimeout(10000)
-                    .setCompressionEnabled(false)
-                    .build();
-            
-            synchronized (connectionLock) {
-                if (con != null && con.isConnected()) {
-                    try {
-                        con.disconnect();
-                    } catch (Exception e) {
-                        Log.w("ServiceManagement", "Error disconnecting old connection", e);
-                    }
-                }
-                con = new XMPPTCPConnection(config);
-            }
-            return con;
-        } catch (Exception e) {
-            Log.e("ServiceManagement", "Failed to create XMPP connection configuration", e);
-            throw new IOException("Failed to create connection configuration: " + e.getMessage(), e);
-        }
-    }
-
-    public boolean login(String name, String password) throws IOException, SmackException, XMPPException, InterruptedException {
+    public boolean login(String name, String password) throws IOException, InterruptedException {
         synchronized (connectionLock) {
-            try {
-                XMPPTCPConnection connection = getConnextion(name, password);
-                
-                connection.connect();
-                
-                if (!connection.isConnected()) {
-                    Log.e("ServiceManagement", "Connection failed - not connected after connect()");
-                    setIsConnected(false);
-                    return false;
-                }
-                
-                connection.login();
-                
-                if (connection.isAuthenticated()) {
-                    connection.addConnectionListener(new TaxiConnectionListener());
-                    setIsConnected(true);
-                    Log.d("ServiceManagement", "XMPP login successful for user: " + name);
-                    return true;
-                } else {
-                    Log.e("ServiceManagement", "Authentication failed");
-                    setIsConnected(false);
-                    try {
-                        connection.disconnect();
-                    } catch (Exception e) {
-                        Log.w("ServiceManagement", "Error disconnecting after auth failure", e);
-                    }
-                    return false;
-                }
-            } catch (XMPPException.StreamErrorException | XMPPException.XMPPErrorException e) {
-                Log.e("ServiceManagement", "XMPP authentication error", e);
-                setIsConnected(false);
-                throw e;
-            } catch (SmackException.NotConnectedException | SmackException.NoResponseException e) {
-                Log.e("ServiceManagement", "Connection error during login", e);
-                setIsConnected(false);
-                throw e;
-            } catch (Exception e) {
-                Log.e("ServiceManagement", "Unexpected error during login", e);
-                setIsConnected(false);
-                throw e;
+            McXmppClient old = con;
+            con = null;
+            if (old != null) {
+                old.close();
             }
+
+            McXmppClient client = new McXmppClient(clientListener);
+            try {
+                client.connectAndLogin(name, password);
+            } catch (IOException e) {
+                client.close();
+                setIsConnected(false);
+                Log.e("ServiceManagement", "XMPP 登录失败: " + e.getMessage(), e);
+                throw e;
+            } catch (RuntimeException e) {
+                client.close();
+                setIsConnected(false);
+                Log.e("ServiceManagement", "XMPP 登录异常", e);
+                throw new IOException(e.getMessage(), e);
+            }
+
+            con = client;
+            connectionListener = new TaxiConnectionListener();
+            setIsConnected(true);
+            Log.d("ServiceManagement", "XMPP login successful for user: " + name);
+            return true;
         }
     }
 
-    public void sendMessage(String message) throws SmackException.NotConnectedException, InterruptedException {
-        if (muc != null && isListener) {
-            muc.sendMessage(message);
+    public void sendMessage(String message) throws IOException {
+        McXmppClient client = con;
+        if (client != null && isListener) {
+            client.sendGroupMessage(message);
         }
     }
 
     public int getMemberNum() {
-        if (!isListener || muc == null)
+        McXmppClient client = con;
+        if (!isListener || client == null)
             return 0;
-        return muc.getOccupantsCount();
+        return client.getOccupantCount();
     }
 
-    public void joinChat() throws SmackException.NoResponseException, XMPPException.XMPPErrorException,
-            MultiUserChatException.NotAMucServiceException, SmackException.NotConnectedException,
-            XmppStringprepException, MultiUserChatException.MucAlreadyJoinedException, InterruptedException {
+    public void joinChat() throws IOException, InterruptedException {
         if (!isListener) {
             McUser mcUser = UserManagement.getDx().getMcUser();
             if (mcUser == null || TextUtils.isEmpty(mcUser.getUsername())) {
                 throw new IllegalStateException("User not logged in");
             }
 
-            MultiUserChatManager multiUserChatManager = MultiUserChatManager.getInstanceFor(getCon());
-            muc = multiUserChatManager.getMultiUserChat(JidCreate.entityBareFrom(GROUP_ADDRESS));
-            muc.createOrJoin(Resourcepart.from(mcUser.getUsername()));
+            McXmppClient client = con;
+            if (client == null || !client.isConnected()) {
+                throw new IOException("未连接到聊天室");
+            }
+            client.joinRoom(GROUP_ADDRESS, mcUser.getUsername());
             chatMessageList.clear();
-            muc.addMessageListener(message -> {
-                Log.e("接收消息", "接收" + message);
-                ChatMessage cm = ChatMessage.toChatMessage(message);
-                if (cm != null) {
-                    chatMessageList.add(cm);
-                    HandlerUtil.sendMessage(han, TYPE_ADD_MESSAGE, cm);
-                }
-            });
             setIsListener(true);
         }
     }
@@ -321,30 +279,12 @@ public class ServiceManagement {
 
     public void disSerVice() {
         synchronized (connectionLock) {
-            if (muc != null) {
-                try {
-                    if (isListener) {
-                        muc.leave();
-                    }
-                } catch (XMPPException.XMPPErrorException | SmackException.NoResponseException
-                        | SmackException.NotConnectedException | MultiUserChatException.MucNotJoinedException
-                        | InterruptedException e) {
-                    Log.e("ServiceManagement", "Error leaving MUC", e);
-                }
-                muc = null;
+            McXmppClient client = con;
+            con = null;
+            connectionListener = null;
+            if (client != null) {
+                client.close();
             }
-
-            if (con != null) {
-                try {
-                    if (con.isConnected()) {
-                        con.disconnect();
-                    }
-                } catch (Exception e) {
-                    Log.e("ServiceManagement", "Error disconnecting XMPP connection", e);
-                }
-                con = null;
-            }
-
             setIsConnected(false);
             setIsListener(false);
         }
@@ -382,7 +322,7 @@ public class ServiceManagement {
 
         name = mcUser.getUsername();
         password = mcUser.getPassword();
-        
+
         if (TextUtils.isEmpty(password)) {
             Log.e("ServiceManagement", "Password is empty for user: " + name);
             isStartLoading = false;
@@ -409,25 +349,15 @@ public class ServiceManagement {
                     isStartLoading = false;
                     me.obj = "登录被中断";
                     han.sendMessage(me);
-                } catch (IOException e) {
-                    Log.e("ServiceManagement", "IO error during login", e);
-                    isStartLoading = false;
-                    me.obj = "网络错误：" + e.getMessage();
-                    han.sendMessage(me);
-                } catch (XMPPException.StreamErrorException | XMPPException.XMPPErrorException e) {
+                } catch (McXmppClient.AuthException | McXmppClient.StreamErrorException e) {
                     Log.e("ServiceManagement", "XMPP authentication error", e);
                     isStartLoading = false;
                     me.obj = "认证失败，请检查账号状态";
                     han.sendMessage(me);
-                } catch (SmackException.NotConnectedException | SmackException.NoResponseException e) {
-                    Log.e("ServiceManagement", "Connection error during login", e);
+                } catch (IOException e) {
+                    Log.e("ServiceManagement", "IO error during login", e);
                     isStartLoading = false;
-                    me.obj = "连接超时，请检查网络";
-                    han.sendMessage(me);
-                } catch (SmackException e) {
-                    Log.e("ServiceManagement", "Smack error during login", e);
-                    isStartLoading = false;
-                    me.obj = "通信错误：" + e.getMessage();
+                    me.obj = "网络错误：" + e.getMessage();
                     han.sendMessage(me);
                 } catch (Exception e) {
                     Log.e("ServiceManagement", "Other error during login", e);

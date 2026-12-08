@@ -1,7 +1,5 @@
 package cn.garymb.ygomobile.ui.mycard.mcchat;
 
-import org.jivesoftware.smack.packet.Message;
-
 import cn.garymb.ygomobile.ui.mycard.mcchat.management.ServiceManagement;
 
 
@@ -22,29 +20,18 @@ public class ChatMessage {
             return time;
         }
         */
-    public static ChatMessage toChatMessage(Message message) {
-        if (message == null)
+    public static ChatMessage toChatMessage(String from, String body) {
+        if (from == null || body == null)
             return null;
-        if (message.getBody() != null) {
-            String xs = message.toString();
-
-            int cc = xs.indexOf("stamp='");
-            if (cc != -1) {
-                String ss = xs.substring(cc + 7, xs.indexOf("_", cc + 7));
-            } else {
-
-            }
-            String names = message.getFrom().toString();
-            String name = names.substring(names.indexOf(ServiceManagement.GROUP_ADDRESS) + ServiceManagement.GROUP_ADDRESS.length() + 1);
-            ChatMessage cm = new ChatMessage();
-            cm.setName(name);
-            cm.setAvatar(cm.getAvatarUrl(name));
-            //cm.setTime(ss);
-            cm.setMessage(message.getBody());
-            return cm;
-
-        }
-        return null;
+        String prefix = ServiceManagement.GROUP_ADDRESS + "/";
+        if (!from.startsWith(prefix))
+            return null;
+        String name = from.substring(prefix.length());
+        ChatMessage cm = new ChatMessage();
+        cm.setName(name);
+        cm.setAvatar(cm.getAvatarUrl(name));
+        cm.setMessage(body);
+        return cm;
     }
 
     public String getAvatar() {
