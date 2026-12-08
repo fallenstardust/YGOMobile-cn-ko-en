@@ -412,6 +412,8 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
 
                 mMcUser = mcUser;
                 UserManagement.getDx().setMcUser(mcUser);
+                serviceManagement.disSerVice();
+                serviceManagement.start();
 
                 GlideCompat.with(getActivity()).load(mcUser.getAvatar_url()).into(mHeadView);
 

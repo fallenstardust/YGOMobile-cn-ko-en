@@ -23,6 +23,7 @@ import cn.garymb.ygomobile.ui.cards.deck_square.api_response.LoginResponse;
 import cn.garymb.ygomobile.ui.mycard.MyCard;
 import cn.garymb.ygomobile.ui.mycard.bean.McUser;
 import cn.garymb.ygomobile.ui.mycard.mcchat.ChatMessage;
+import cn.garymb.ygomobile.ui.mycard.mcchat.management.ServiceManagement;
 import cn.garymb.ygomobile.ui.mycard.mcchat.management.UserManagement;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
@@ -234,6 +235,9 @@ public class DeckSquareMyDeckFragment extends Fragment {
                     GlideCompat.with(getActivity()).load(mcUser.getAvatar_url()).into(binding.myDeckAvatar);//刷新头像图片
                 }
                 UserManagement.getDx().setMcUser(mcUser);
+                ServiceManagement serviceManagement = ServiceManagement.getDx();
+                serviceManagement.disSerVice();
+                serviceManagement.start();
                 // 先用服务器现有数据展示在线列表：同步需要网络往返，不能让列表在同步完成前空白
                 deckListAdapter.loadData();
                 YGOUtil.showTextToast(R.string.login_succeed);
