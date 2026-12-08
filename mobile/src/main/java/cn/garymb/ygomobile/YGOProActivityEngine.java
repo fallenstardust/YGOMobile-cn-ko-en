@@ -126,11 +126,11 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
     }
 
     /**
-     * 初始化即后台启动 windbot：提前完成 WindBot.initAndroid 与 RUN_WINDBOT 监听注册，
+     * 初始化即后台启动 windbot：提前完成 WindBotNative.initAndroid 与 RUN_WINDBOT 监听注册，
      * 使人机对战不必等到进入 PlayerWaitingDialog 才初始化（原 ResCheckTask 路径在
      * isOnlyGame 直达决斗界面时会被跳过），节约启动等待时间。
      * initAndroid 在 WindBotService 内做了进程级去重：MainActivity 已初始化过时
-     * 此处仅确保监听已注册，不会重复进入 Mono 运行时（重复 init 会导致 libmonosgen 崩溃）
+     * 此处仅确保监听已注册，不会重复重载牌组/数据库注册表。
      */
     protected void startWindbotListener() {
         Thread t = new Thread(() -> {

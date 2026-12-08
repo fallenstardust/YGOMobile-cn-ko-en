@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NativeAOT 裁剪保留规则：
+  Android 覆盖层的 DecksManager 通过反射枚举 [Deck] 执行器并 Activator.CreateInstance，
+  Dialogs 通过 DataContractJsonSerializer 反序列化，二者都必须完整保留元数据。
+  新增牌组时无需改动本文件（按命名空间通配保留）。
+-->
+<linker>
+  <assembly fullname="libwindbot">
+    <type fullname="WindBot.Game.AI.Decks.*" preserve="all" />
+    <type fullname="WindBot.Game.AI.DialogsData" preserve="all" />
+    <type fullname="WindBot.Game.AI.DeckAttribute" preserve="all" />
+  </assembly>
+</linker>

@@ -103,10 +103,6 @@ android {
 }
 
 repositories {
-    flatDir {
-        name = 'libsFlatDir'
-        dirs 'libs'
-    }
     maven {
         name = 'jitpack'
         url = 'https://jitpack.io'
@@ -134,8 +130,6 @@ dependencies {
     //
     implementation 'org.greenrobot:eventbus:3.0.0'
     implementation 'com.tubb.smrv:swipemenu-recyclerview:5.4.0'
-    //
-    implementation(name: 'libWindbot', ext: 'aar')
 
     implementation 'com.nightonke:boommenu:2.1.0'
     implementation fileTree(dir: 'libs', include: ['*.jar'])

@@ -26,6 +26,11 @@ jobs:
       with:
         accept-android-sdk-licenses: true
 
+    - name: Setup .NET SDK 10
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
     - name: Install Android packages
       run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865"
 
@@ -114,10 +119,16 @@ jobs:
         mv ygopro-card-list/pack mobile/assets/data/
         cp ygopro-card-list/pack.db.sql mobile/assets/data/
 
-    - name: Prepare libWindbot.aar
+    - name: Prepare WindBot source
       run: |
-        cd mobile/libs
-        wget https://github.com/mercury233/libWindbot/releases/download/latest/libWindbot.aar
+        git clone "${WINDBOT_REPO:-https://github.com/IceYGO/windbot.git}" --depth 1 windbot
+      env:
+        WINDBOT_REPO: ${{ vars.WINDBOT_REPO }}
+
+    - name: Build WindBot native
+      run: |
+        "$ANDROID_NDK_HOME/prebuilt/linux-x86_64/bin/make" -f libcore/windbot/Makefile all \
+          NDK="$ANDROID_NDK_HOME" WINDBOT_DIR="$PWD/windbot"
 
     - name: Build NDK
       run: |

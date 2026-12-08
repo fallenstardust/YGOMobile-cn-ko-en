@@ -210,7 +210,7 @@ abstract class GameRoomBase implements YGOProtocol {
     }
 
     /**
-     * 本房间的对席由本机拉起（WindBot 人机），不接受撤回的全量重同步：libWindbot 的引擎消息注册表
+     * 本房间的对席由本机拉起（WindBot 人机），不接受撤回的全量重同步：WindBot 的引擎消息注册表
      * 里没有 {@code MSG_RELOAD_FIELD}(162)，其 {@code OnPacket} 对未注册消息整条静默丢弃，于是 reload 之后
      * 它的场面模型仍停在「被撤掉的那个动作之后」，随后按回退后的区/序号取卡会直接抛异常并弄死它的收包
      * 线程（socket 却不关，症状是人机不再行动而投降仍可用）。置真后服务端改用「整局重放」把它带回回退点，

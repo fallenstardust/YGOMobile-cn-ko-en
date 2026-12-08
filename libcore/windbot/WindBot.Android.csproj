@@ -1,0 +1,82 @@
+<Project>
+
+  <!-- 先于 Sdk.props 关闭默认通配项，避免 MSBuild 扫描 libs/obj 下产物 -->
+  <PropertyGroup>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <!--
+    WindBot Android 共享库（.NET NativeAOT）
+
+    产物：libwindbot.so（JNI 导出，供 cn.garymb.ygomobile.windbot.WindBotNative 调用）
+
+    约束：windbot 标准库（默认 ../../../windbot）保持零改动，便于随时同步上游；
+    需要 Android 适配的 4 个文件通过 Exclude 排除，由本目录 glue/ 提供等价实现：
+      Program.cs -> glue/AndroidProgram.cs     （Android 资源路径 + 线程入口）
+      Logger.cs  -> glue/AndroidLogger.cs      （logcat 输出，避免桌面 Console 颜色）
+      Config.cs  -> glue/AndroidConfig.cs      （不依赖 System.Configuration）
+      Game/AI/DecksManager.cs -> glue/AndroidDecksManager.cs
+                     （NativeAOT 下只对 Executor 子类读取 [Deck]，规避设计器特性异常）
+
+    用法（编译命令见同目录 Makefile，由 libcore/build.gradle 调用）：
+      make -f libcore/windbot/Makefile windbot-arm64
+  -->
+
+  <PropertyGroup>
+    <WindbotSourceDir Condition="'$(WindbotSourceDir)' == ''">$(MSBuildThisFileDirectory)../../../windbot</WindbotSourceDir>
+    <WindbotSourceDir>$([System.IO.Path]::GetFullPath('$(WindbotSourceDir)'))</WindbotSourceDir>
+
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <!-- 产物即 libwindbot.so（NativeAOT 按 AssemblyName.so 命名），无需重命名 -->
+    <AssemblyName>libwindbot</AssemblyName>
+    <RootNamespace>WindBot</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);SQLITE_STANDARD</DefineConstants>
+
+    <!-- NativeAOT 共享库 -->
+    <PublishAot>true</PublishAot>
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <DisableUnsupportedError>true</DisableUnsupportedError>
+    <NativeLib>Shared</NativeLib>
+    <!-- 同时声明两个 bionic RID，避免先后发布时 project.assets.json 缺少目标 -->
+    <RuntimeIdentifiers>linux-bionic-arm64;linux-bionic-x64</RuntimeIdentifiers>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IlcGenerateStackTraceData>true</IlcGenerateStackTraceData>
+    <StripSymbols>true</StripSymbols>
+
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TrimmerRootDescriptor Include="ILLink.Descriptors.xml" />
+    <!-- Mono.Data.Sqlite 的声明式 CAS 特性（仅编译期需要） -->
+    <PackageReference Include="System.Security.Permissions" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 标准库源码（排除 Android 适配文件） -->
+    <Compile Include="$(WindbotSourceDir)/**/*.cs"
+             Exclude="$(WindbotSourceDir)/Program.cs;$(WindbotSourceDir)/Logger.cs;$(WindbotSourceDir)/Config.cs;$(WindbotSourceDir)/Game/AI/DecksManager.cs;$(WindbotSourceDir)/Android/**/*.cs;$(WindbotSourceDir)/BotWrapper/**/*.cs;$(WindbotSourceDir)/Properties/AssemblyInfo.cs;$(WindbotSourceDir)/bin/**/*.cs;$(WindbotSourceDir)/obj/**/*.cs" />
+    <!-- Android 覆盖层 -->
+    <Compile Include="glue/**/*.cs" />
+    <EmbeddedResource Include="$(WindbotSourceDir)/ThirdParty/Mono.Data.Sqlite/resources/SR.resx"
+                      LogicalName="SR.resources" />
+  </ItemGroup>
+
+  <!-- Android bionic 链接参数：兼容 16KB 页，并规避 .NET 8 的 _init 版本脚本问题 -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux-bionic'))">
+    <LinkerArg Include="-Wl,--undefined-version" />
+    <LinkerArg Include="-Wl,-z,max-page-size=16384" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

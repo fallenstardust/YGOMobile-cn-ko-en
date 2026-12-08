@@ -51,3 +51,26 @@ task cleanYgoCore(type: Exec) {
     workingDir file('jni')
     commandLine "${android.ndkDirectory}/${ndkBuildCmd}", 'clean'
 }
+
+// 编译 windbot 原生库：调用 libcore/windbot/Makefile，产出 libwindbot.so 与 libsqlite3.so 到 mobile/libs/<abi>/
+// 使用：./gradlew :libcore:buildWindbotNative（已挂到 buildYgoCore，一键与内核一起编译）
+def windbotMakeOs = org.gradle.internal.os.OperatingSystem.current()
+def windbotMakeHostTag = windbotMakeOs.windows ? 'windows-x86_64' : (windbotMakeOs.macOsX ? 'darwin-x86_64' : 'linux-x86_64')
+def windbotMakeCmd = "${android.ndkDirectory}/prebuilt/${windbotMakeHostTag}/bin/make" + (windbotMakeOs.windows ? '.exe' : '')
+
+task buildWindbotNative(type: Exec) {
+    group = 'ygo'
+    description = '使用 Makefile 编译 libwindbot.so 与 libsqlite3.so'
+    workingDir rootProject.rootDir
+    environment 'ANDROID_NDK_HOME', "${android.ndkDirectory}"
+    def windbotDirProp = project.findProperty('windbot.dir')
+    if (windbotDirProp) {
+        environment 'WINDBOT_DIR', rootProject.file(windbotDirProp).absolutePath
+    }
+    commandLine windbotMakeCmd, '-f', 'libcore/windbot/Makefile'
+}
+
+// 一键：编译 windbot 原生库后再跑 ndk-build
+tasks.named('buildYgoCore').configure {
+    dependsOn 'buildWindbotNative'
+}

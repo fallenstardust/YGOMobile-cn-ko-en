@@ -1,0 +1,61 @@
+package cn.garymb.ygomobile.windbot;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+/**
+ * WindBot 原生库入口。
+ *
+ * <p>libwindbot.so 由 windbot 的 C# 源码经 .NET NativeAOT 针对 Android bionic 编译而来，
+ * 构建与 Android 适配层均在 libcore（libcore/build.gradle 与 libcore/windbot/），
+ * windbot 标准库仓库保持零改动；JNI 导出见 {@code libcore/windbot/glue/JniExports.cs}。
+ * 旧的 libWindbot.aar（Embeddinator-4000 + Mono 运行时 + JNA）已不再使用。
+ *
+ * <p>字符串以 UTF-8 字节数组 + 结尾 NUL 传入，避免 JNI Modified UTF-8 对非 BMP
+ * 字符（例如 emoji 卡组名）的编码差异。
+ *
+ * <p>NativeAOT 仅支持 64 位 bionic（linux-bionic-arm64 / linux-bionic-x64），
+ * 因此 32 位 ABI 没有对应 .so，加载失败由 {@code WindBotService} 统一捕获记录。
+ */
+public final class WindBotNative {
+    static {
+        // windbot 通过 P/Invoke("sqlite3") 读取 cards.cdb，先加载自有 libsqlite3.so，
+        // 保证动态链接器按 soname 命中 APK nativeLibraryDir 中的库。
+        System.loadLibrary("sqlite3");
+        System.loadLibrary("windbot");
+    }
+
+    private WindBotNative() {
+    }
+
+    /**
+     * 初始化：资源根目录、cards.cdb、bot.conf。
+     * 每个进程只应成功执行一次；资源更新后可由 {@code WindBotService} 强制重初始化。
+     *
+     * @return true 表示初始化成功；失败原因（含 C# 异常堆栈）见 logcat tag "WindBot"
+     */
+    public static boolean initAndroid(String assetPath, String databasePath, String confPath) {
+        return initAndroid0(utf8z(assetPath), utf8z(databasePath), utf8z(confPath)) == 0;
+    }
+
+    /**
+     * 拉起一个人机实例（立即返回，机器人在独立 C# 线程中运行）。
+     *
+     * @param args Key=Value 形式的参数串，支持单引号包裹含空格的路径，支持 Random=flag
+     */
+    public static void runAndroid(String args) {
+        runAndroid0(utf8z(args));
+    }
+
+    private static byte[] utf8z(String value) {
+        if (value == null) {
+            return new byte[]{0};
+        }
+        byte[] raw = value.getBytes(StandardCharsets.UTF_8);
+        return Arrays.copyOf(raw, raw.length + 1);
+    }
+
+    private static native int initAndroid0(byte[] assetPath, byte[] databasePath, byte[] confPath);
+
+    private static native void runAndroid0(byte[] args);
+}
