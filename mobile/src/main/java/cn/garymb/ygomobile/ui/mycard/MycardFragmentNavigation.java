@@ -177,7 +177,8 @@ public abstract class MycardFragmentNavigation extends MycardFragmentAccount {
                 performLogout();
                 break;
             case R.id.rl_chat:
-                if (serviceManagement.isConnected()) {
+                // 只有真正加入聊天室后才打开，否则点击缩略栏应触发重新登录/重连
+                if (serviceManagement.isConnected() && serviceManagement.isListener()) {
                     if (!homeActivity.fragment_mycard_chatting_room.isAdded()) {
                         getChildFragmentManager().beginTransaction()
                                 .setCustomAnimations(R.anim.in_from_bottom, R.anim.out_to_top,

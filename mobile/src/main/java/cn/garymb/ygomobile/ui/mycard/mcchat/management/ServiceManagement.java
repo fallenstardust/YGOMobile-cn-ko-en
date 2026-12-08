@@ -353,6 +353,11 @@ public class ServiceManagement {
             return;
         }
 
+        // 已连接但未进房（上次进房失败或连接半开），先断开再完整重连
+        if (su.isConnected()) {
+            su.disSerVice();
+        }
+
         new Thread(() -> {
             if (!su.isConnected()) {
                 han.sendEmptyMessage(CHAT_LOGIN_LOADING);
