@@ -36,10 +36,6 @@ public class ServiceManagement {
     public static final int CHAT_JOIN_ROOM_LOADING = 7;
     public static final int CHAT_USER_NULL = 8;
 
-    public interface ConnectionListener {
-        void onConnectionClosed(Exception e);
-    }
-
     private static final ServiceManagement su = new ServiceManagement();
     private final List<ChatMessage> chatMessageList;
     private final ConcurrentHashMap<Integer, ChatListener> chatListenerList;
@@ -134,7 +130,10 @@ public class ServiceManagement {
 
     private final McXmppClient.Listener clientListener = new McXmppClient.Listener() {
         @Override
-        public void onGroupMessage(String from, String body) {
+        public void onGroupMessage(McXmppClient client, String from, String body) {
+            if (client != con) {
+                return;
+            }
             ChatMessage message = ChatMessage.toChatMessage(from, body);
             if (message != null) {
                 chatMessageList.add(message);
@@ -143,11 +142,15 @@ public class ServiceManagement {
         }
 
         @Override
-        public void onConnectionClosed(Exception e) {
+        public void onConnectionClosed(McXmppClient client, Exception e) {
+            if (client != con) {
+                Log.w("ServiceManagement", "忽略已废弃连接的关闭回调", e);
+                return;
+            }
             Log.e("ServiceManagement", "聊天室连接断开", e);
             setIsConnected(false);
             setIsListener(false);
-            ConnectionListener listener = connectionListener;
+            TaxiConnectionListener listener = reconnectListener;
             if (listener != null) {
                 listener.onConnectionClosed(e);
             }
@@ -155,7 +158,7 @@ public class ServiceManagement {
     };
 
     private volatile McXmppClient con;
-    private volatile ConnectionListener connectionListener;
+    private volatile TaxiConnectionListener reconnectListener;
     private volatile boolean isConnected = false;
     private volatile boolean isListener = false;
     private boolean isStartLoading = false;
@@ -203,6 +206,8 @@ public class ServiceManagement {
 
     public boolean login(String name, String password) throws IOException, InterruptedException {
         synchronized (connectionLock) {
+            setIsListener(false);
+
             McXmppClient old = con;
             con = null;
             if (old != null) {
@@ -225,7 +230,9 @@ public class ServiceManagement {
             }
 
             con = client;
-            connectionListener = new TaxiConnectionListener();
+            if (reconnectListener == null) {
+                reconnectListener = new TaxiConnectionListener();
+            }
             setIsConnected(true);
             Log.d("ServiceManagement", "XMPP login successful for user: " + name);
             return true;
@@ -234,8 +241,14 @@ public class ServiceManagement {
 
     public void sendMessage(String message) throws IOException {
         McXmppClient client = con;
-        if (client != null && isListener) {
+        if (client == null || !isListener) {
+            throw new IOException("尚未加入聊天室");
+        }
+        try {
             client.sendGroupMessage(message);
+        } catch (IOException e) {
+            Log.e("ServiceManagement", "发送消息失败", e);
+            throw e;
         }
     }
 
@@ -246,7 +259,7 @@ public class ServiceManagement {
         return client.getOccupantCount();
     }
 
-    public void joinChat() throws IOException, InterruptedException {
+    public synchronized void joinChat() throws IOException, InterruptedException {
         if (!isListener) {
             McUser mcUser = UserManagement.getDx().getMcUser();
             if (mcUser == null || TextUtils.isEmpty(mcUser.getUsername())) {
@@ -260,6 +273,7 @@ public class ServiceManagement {
             client.joinRoom(GROUP_ADDRESS, mcUser.getUsername());
             chatMessageList.clear();
             setIsListener(true);
+            Log.d("ServiceManagement", "加入聊天室成功, 在线人数=" + client.getOccupantCount());
         }
     }
 
@@ -279,9 +293,12 @@ public class ServiceManagement {
 
     public void disSerVice() {
         synchronized (connectionLock) {
+            TaxiConnectionListener listener = reconnectListener;
+            if (listener != null) {
+                listener.cancel();
+            }
             McXmppClient client = con;
             con = null;
-            connectionListener = null;
             if (client != null) {
                 client.close();
             }

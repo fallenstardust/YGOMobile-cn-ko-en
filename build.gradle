@@ -34,11 +34,6 @@ allprojects {
         maven { name = 'aliyun-central'; url = 'https://maven.aliyun.com/repository/central/' }
         maven { name = 'maven-central-direct'; url = 'https://repo1.maven.org/maven2/' }
         mavenCentral()
-        //smack
-        maven {
-            name = 'sonatype-snapshots'
-            url = 'https://oss.sonatype.org/content/repositories/snapshots'
-        }
         google()
     }
 }

@@ -14,14 +14,18 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
@@ -49,9 +53,9 @@ public class McXmppClient {
     private static final long JOIN_TIMEOUT = 15000;
 
     public interface Listener {
-        void onGroupMessage(String from, String body);
+        void onGroupMessage(McXmppClient client, String from, String body);
 
-        void onConnectionClosed(Exception e);
+        void onConnectionClosed(McXmppClient client, Exception e);
     }
 
     private static class Features {
@@ -74,17 +78,20 @@ public class McXmppClient {
 
     private final Listener listener;
 
-    private Socket socket;
+    private volatile Socket socket;
     private InputStream input;
-    private OutputStream output;
+    private volatile OutputStream output;
     private XmlPullParser parser;
     private Thread readerThread;
 
     private final Object writeLock = new Object();
+    private final ArrayDeque<String> writeQueue = new ArrayDeque<>();
+    private Thread writerThread;
+    private final AtomicBoolean notified = new AtomicBoolean(false);
     private volatile boolean closed;
 
-    private String roomJid;
-    private String nickname;
+    private volatile String roomJid;
+    private volatile String nickname;
     private final Map<String, Boolean> occupants = new ConcurrentHashMap<>();
     private volatile CountDownLatch joinLatch;
     private volatile String joinError;
@@ -166,8 +173,12 @@ public class McXmppClient {
         CountDownLatch latch = new CountDownLatch(1);
         joinLatch = latch;
         send("<presence to='" + escapeAttr(room + "/" + nick) + "'><x xmlns='" + NS_MUC + "'/></presence>");
-        boolean joined = latch.await(JOIN_TIMEOUT, TimeUnit.MILLISECONDS);
-        joinLatch = null;
+        boolean joined;
+        try {
+            joined = latch.await(JOIN_TIMEOUT, TimeUnit.MILLISECONDS);
+        } finally {
+            joinLatch = null;
+        }
         if (!joined) {
             throw new IOException("加入聊天室超时");
         }
@@ -188,14 +199,21 @@ public class McXmppClient {
     }
 
     public void close() {
-        if (closed) {
-            return;
+        synchronized (writeLock) {
+            if (closed) {
+                return;
+            }
+            if (output != null) {
+                try {
+                    output.write("</stream:stream>".getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+                } catch (Exception ignored) {
+                    // 主线程直接写 socket 会抛 NetworkOnMainThreadException，忽略即可
+                }
+            }
+            closed = true;
+            writeLock.notifyAll();
         }
-        try {
-            send("</stream:stream>");
-        } catch (Exception ignored) {
-        }
-        closed = true;
         closeSocket();
     }
 
@@ -232,18 +250,10 @@ public class McXmppClient {
         } catch (Exception e) {
             error = e;
         } finally {
-            closeSocket();
-            if (!closed) {
-                closed = true;
-                if (error == null) {
-                    error = new IOException("连接已断开");
-                }
-                failJoin(error);
-                Listener l = listener;
-                if (l != null) {
-                    l.onConnectionClosed(error);
-                }
+            if (error == null) {
+                error = new IOException("连接已断开");
             }
+            notifyClosed(error);
         }
     }
 
@@ -266,10 +276,15 @@ public class McXmppClient {
                 throw new IOException("连接已断开");
             }
         }
-        if ("groupchat".equals(type) && from != null && body != null) {
+        boolean roomMessage = type == null || "groupchat".equals(type) || "chat".equals(type);
+        if ("error".equals(type)) {
+            Log.w(TAG, "收到错误消息: from=" + from + ", body=" + body);
+            return;
+        }
+        if (roomMessage && from != null && body != null) {
             Listener l = listener;
             if (l != null) {
-                l.onGroupMessage(from, body);
+                l.onGroupMessage(this, from, body);
             }
         }
     }
@@ -299,22 +314,25 @@ public class McXmppClient {
             return;
         }
         String occupant = from.substring(prefix.length());
+        String self = nickname;
+        boolean isSelf = self != null && self.equals(occupant);
+        if ("error".equals(type)) {
+            if (isSelf) {
+                failJoin(new IOException(errorCondition == null ? "加入聊天室失败" : errorCondition));
+            }
+            return;
+        }
         if ("unavailable".equals(type)) {
             occupants.remove(occupant);
         } else {
             occupants.put(occupant, Boolean.TRUE);
         }
-        String self = nickname;
-        if (self == null || !self.equals(occupant)) {
+        if (!isSelf) {
             return;
         }
-        if ("error".equals(type)) {
-            failJoin(new IOException(errorCondition == null ? "加入聊天室失败" : errorCondition));
-        } else {
-            CountDownLatch latch = joinLatch;
-            if (latch != null) {
-                latch.countDown();
-            }
+        CountDownLatch latch = joinLatch;
+        if (latch != null) {
+            latch.countDown();
         }
     }
 
@@ -541,6 +559,15 @@ public class McXmppClient {
             parameters.setEndpointIdentificationAlgorithm("HTTPS");
             parameters.setServerNames(Collections.singletonList(new SNIHostName(DOMAIN)));
             sslSocket.setSSLParameters(parameters);
+            List<String> protocols = new ArrayList<>(2);
+            for (String protocol : sslSocket.getSupportedProtocols()) {
+                if ("TLSv1.2".equals(protocol) || "TLSv1.3".equals(protocol)) {
+                    protocols.add(protocol);
+                }
+            }
+            if (!protocols.isEmpty()) {
+                sslSocket.setEnabledProtocols(protocols.toArray(new String[0]));
+            }
             sslSocket.setSoTimeout(REPLY_TIMEOUT);
             sslSocket.startHandshake();
             socket = sslSocket;
@@ -556,8 +583,62 @@ public class McXmppClient {
             if (closed || output == null) {
                 throw new IOException("连接已关闭");
             }
-            output.write(xml.getBytes(StandardCharsets.UTF_8));
-            output.flush();
+            writeQueue.add(xml);
+            if (writerThread == null) {
+                writerThread = new Thread(this::writeLoop, "McChat Writer");
+                writerThread.setDaemon(true);
+                writerThread.start();
+            }
+            writeLock.notifyAll();
+        }
+    }
+
+    /**
+     * 所有协议写入都在写线程完成，避免主线程直接写 socket 触发 NetworkOnMainThreadException。
+     */
+    private void writeLoop() {
+        while (true) {
+            String xml;
+            synchronized (writeLock) {
+                while (writeQueue.isEmpty() && !closed) {
+                    try {
+                        writeLock.wait();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+                if (closed) {
+                    return;
+                }
+                xml = writeQueue.poll();
+            }
+            try {
+                OutputStream out = output;
+                if (out == null) {
+                    throw new IOException("连接已关闭");
+                }
+                out.write(xml.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } catch (Exception e) {
+                notifyClosed(e instanceof IOException ? (IOException) e : new IOException(e.getMessage(), e));
+                return;
+            }
+        }
+    }
+
+    private void notifyClosed(Exception e) {
+        if (closed || !notified.compareAndSet(false, true)) {
+            return;
+        }
+        closed = true;
+        synchronized (writeLock) {
+            writeLock.notifyAll();
+        }
+        closeSocket();
+        failJoin(e);
+        Listener l = listener;
+        if (l != null) {
+            l.onConnectionClosed(this, e);
         }
     }
 
