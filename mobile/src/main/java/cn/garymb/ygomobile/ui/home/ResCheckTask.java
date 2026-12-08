@@ -761,8 +761,10 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 progressRange(unit, 0, 1)));
         addUnit(R.string.core_config, W_WINDBOT, (unit) -> {
             //复制人机资源（无专用标签文案，标签就用单元名“游戏核心”）
+            //assets 为 data/windbot/{Decks,Dialogs}（单层），合并到 resourcePath/windbot 下
             IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.WINDBOT_PATH),
-                    mSettings.getResourcePath(), needsUpdate, progressRange(unit, 0, 1));
+                    mSettings.getResourcePath() + "/" + Constants.WINDBOT_PATH, needsUpdate,
+                    progressRange(unit, 0, 1));
         });
         addUnit(R.string.images, W_MOVE_PICS, (unit) -> movePicsToExpansions(unit));
     }

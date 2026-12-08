@@ -322,7 +322,7 @@ public class AppsSettings extends AppsSettingsBase {
         //复制数据库
         copyCdbFile(enCdb);
         //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath(), true);
+        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, enStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, enBotConf, getResourcePath(), true);
@@ -338,7 +338,7 @@ public class AppsSettings extends AppsSettingsBase {
         //复制数据库
         copyCdbFile(esCdb);
         //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath(), true);
+        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, esStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, esBotConf, getResourcePath(), true);
@@ -355,7 +355,7 @@ public class AppsSettings extends AppsSettingsBase {
         //复制数据库
         copyCdbFile(jpCdb);
         //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath(), true);
+        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, jpStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, jpBotConf, getResourcePath(), true);
@@ -372,7 +372,7 @@ public class AppsSettings extends AppsSettingsBase {
         //复制数据库
         copyCdbFile(ptCdb);
         //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath(), true);
+        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, ptStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, ptBotConf, getResourcePath(), true);
