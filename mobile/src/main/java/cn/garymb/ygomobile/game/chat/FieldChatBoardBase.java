@@ -636,15 +636,19 @@ abstract class FieldChatBoardBase {
         if (danmakuGroupRunning || danmakuQueue.isEmpty()) return;
         int[] bar = ctl.topInfoManager != null
                 ? ctl.topInfoManager.getLpBarRectInWindow(0) : null;
+        int bandTop;
         if (bar == null || bar[2] <= 0 || bar[3] <= 0) {
-            // 血条尚未布局（进决斗瞬间/回退路径）：延后重试，不用旧坐标抢先入场
+            // 血条尚未布局（进决斗瞬间/回退路径）：延后重试，不用旧坐标抢先入场；
+            // 重试用尽（观战中途接入时 HUD 可能长期不就绪）改为按覆盖层区域顶部落屏，不丢消息
             if (retries < DANMAKU_MAX_LAYOUT_RETRIES) {
                 final int next = retries + 1;
                 ctl.mainHandler.post(() -> pumpDanmakuGroup(next));
-            } else {
-                android.util.Log.d("Danmaku", "skip group: lp bar not ready, retries=" + retries);
+                return;
             }
-            return;
+            android.util.Log.d("Danmaku", "fallback band top: lp bar not ready, retries=" + retries);
+            bandTop = -1;   // obtainDanmakuLayer 内回退到 layout_game_right 区域顶边
+        } else {
+            bandTop = bar[1];
         }
         SpecEffectOverlay overlay = ctl.activity.obtainSpecOverlay();
         int bandHeight = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
@@ -652,7 +656,6 @@ abstract class FieldChatBoardBase {
                 ctl.activity.getResources().getDisplayMetrics());
         // 带顶 = 我方 LP 血条顶边（窗口坐标 bar[1]）：横屏双方血条同在顶部横排、竖屏我方血条
         // 也在决斗区上排，取 bar[1] 把整条弹幕带抬到血条所在行（旧锚 bar[1]+bar[3] 血条底边）。
-        int bandTop = bar[1];
         FrameLayout layer = overlay != null ? overlay.obtainDanmakuLayer(bandHeight, bandTop) : null;
         final FrameLayout parent = layer != null ? layer : ctl.layoutDanmaku;
         if (parent == null) {

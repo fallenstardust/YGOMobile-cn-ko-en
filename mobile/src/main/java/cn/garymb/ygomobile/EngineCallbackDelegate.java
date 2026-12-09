@@ -269,6 +269,14 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         // 决斗中的聊天/观战发言以 0xF1 伪帧录入当前 MSG 段（回放模式与决斗外场景自动丢弃，见 GameEngine::recordChatFrame），保存录像时随 V2 尾段并入 yrp，无引擎回放按时间线重现；libygo 不读尾段，兼容性不受影响
         GameEngine eng = activity.engine;
         if (eng != null) eng.recordChatFrame(playerType, message);
+        // 观战发言（协议 11-19 观战编号，以及观战者本机收到的观战座 7/隐藏名 10 中继）不排动画
+        // 消息队列：观战端整条消息链常被动画闸门一段段持住、队列长期积压，聊天消息排到队尾后要等
+        // 所有积压消息播完才上屏——观感就是「观战时聊天弹幕从不出现」（用户反馈）。观战发言与
+        // 场面时序无关，直接上屏；系统/引擎下发的召唤台词（8/9）仍按下方原逻辑排队，不得抢在
+        // 召唤动画前弹出。
+        boolean observerChat = (playerType >= 11 && playerType <= 19)
+                || ((playerType == 7 || playerType == 10)
+                && eng != null && eng.isSpectator());
         // 串行化判据不能只看 inDuel：它要到 MSG_START 真正「派发」时才置真（STOC_DUEL_START 反而先把它写假），
         // 而观战端整条消息链常被动画闸门一段段持住、开局与局间的队列里常存积压——这段窗口内到达的聊天
         //（含服务端下发的召唤/特召系统弹幕）会绕过串行链在主线程即时上屏，抢在尚未派发的召唤动画
@@ -278,7 +286,7 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         // duelStarted/siding 也纳进来：局间队列已排空时本就该即时显示，而新一局的 STOC_DUEL_START 会经
         // prepareNewDuel 把 pendingMsgs 整段丢掉——把一条局间聊天压进那条会被硬清的队列，
         // 会让它从此永不显示（聊天没有重放机会，不同于可重建的场面消息）。
-        if (eng != null && !eng.replayMode && (eng.inDuel || eng.hasPendingMsgs())) {
+        if (eng != null && !eng.replayMode && !observerChat && (eng.inDuel || eng.hasPendingMsgs())) {
             // 对齐 C++：StocChat 与引擎消息在同一条“被动画阻塞”的串行链上（duelclient.cpp ClientAnalyze
             // 在 WaitFrameSignal 期间阻塞整条消息线程，STOC_CHAT 自然排在当前动画之后上屏）。
             // 原先在主线程即时 append，没有积压时（如人机先攻首回合）台词会抢在对应操作动画前面

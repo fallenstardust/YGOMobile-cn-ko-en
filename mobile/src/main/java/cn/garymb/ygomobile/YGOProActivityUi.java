@@ -38,7 +38,6 @@ import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.engine.NativeScriptBootstrap;
 import cn.garymb.ygomobile.game.chat.ChatInputUI;
 import cn.garymb.ygomobile.game.deck.DeckEditorManager;
-import cn.garymb.ygomobile.game.engine.GameEngine;
 import cn.garymb.ygomobile.game.gamefield.GameField;
 import cn.garymb.ygomobile.game.gamefield.ClientCard;
 import cn.garymb.ygomobile.game.gamefield.GameFieldController;
@@ -247,7 +246,6 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         // 决斗语境（决斗进行中/副卡组替换/残局/观战/录像回放）：用户规格，竖屏的卡片详情
         // 布局与 layout_game_right 只在录像、决斗、卡组编辑场景回显；大厅聊天（玩家等待）
         // 虽借 layout_game_right 承载聊天区但不属决斗，不得回显卡详面板与决斗场
-        GameEngine eng = engine;
         // 回放语境按会话状态判（LOADING 也算，见 isReplaySessionActive）：外部打开 yrp 时
         // enterReplayUI 已把决斗场 UI 切上屏，而 replayMode/isRunning 要等后台线程解完录像才置位，
         // 旧写法在这段窗口里遇到旋转重建会走「非决斗分支」收起 layout_game_right，GL 曲面随之销毁，
@@ -257,8 +255,13 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         // 全部为假，但「决斗结束」dialog 仍居中于 layout_game_right，旋转不得隐藏它（用户规格：
         // 保持显示到点确定按钮后才隐藏，隐藏由 returnToLanMain 走非决斗分支完成）
         boolean duelEndPending = engineCallback != null && engineCallback.isDuelEndHandling();
-        boolean duelContext = eng != null && (eng.isStarted() || eng.isSiding()
-                || eng.isSingleMode || eng.isSpectator() || replaySessionActive) || duelEndPending;
+        // 是否处于决斗 UI：以「进过决斗界面」的 isGameStarted 为准（enterDuelingUI 置真、
+        // returnToLanMain 置假），不再读引擎状态位——观战退出/单人模式退出后 engine.isSpectator()、
+        // isSingleMode 等会残留为真，旧写法会把它当成仍在决斗，于是在等待界面（player waiting）
+        // 里旋转重建时误回显卡详面板与决斗场布局（用户反馈：观战中途退出后建新房、等待界面转屏
+        // 冒出一帧决斗布局）。回放不置 isGameStarted（enterReplayUI），用会话状态补；结算弹窗
+        // 期间决斗场保持显示。
+        boolean duelContext = isGameStarted || replaySessionActive || duelEndPending;
         boolean lobbyChat = !deckEditorVisible && !duelContext
                 && playerWaitingDialog != null && playerWaitingDialog.isShowing();
         boolean duelUiVisible = !deckEditorVisible && duelContext && !lobbyChat

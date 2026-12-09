@@ -53,14 +53,38 @@ public class FieldChatBoard extends FieldChatBoardBase {
 
     // === 聊天消息（对齐 gframe game.cpp AddChatMsg + drawing.cpp DrawChatMsg） ===
 
+    /** 观战发言去重窗口（毫秒）：部分服务端会把同一条观战发言重复广播，客户端只保留第一条 */
+    private static final long OBSERVER_CHAT_DEDUP_MS = 2000L;
+
+    /** 最近收到的观战发言（发送编号 + 文本 + 到达时刻），用于短时窗去重 */
+    private static final class ObserverChatMark {
+        final int type;
+        final String text;
+        final long at;
+
+        ObserverChatMark(int type, String text, long at) {
+            this.type = type;
+            this.text = text;
+            this.at = at;
+        }
+    }
+
+    private final LinkedList<ObserverChatMark> recentObserverChats = new LinkedList<>();
+
     public void appendChat(int playerType, String message) {
+        if (message == null) message = "";
+        // 观战发言（11-19）短时窗去重：服务端可能把同一条观战发言广播两次（用户反馈：
+        // 自己发送一次消息，弹幕出现两条相同的观战发言），只保留服务端下发的第一条。
+        if (playerType >= 11 && playerType <= 19 && isDuplicateObserverChat(playerType, message)) {
+            android.util.Log.d("ChatRoute", "appendChat drop duplicate observer chat: type=" + playerType);
+            return;
+        }
         // 消息记录·聊天tab（用户规格：始终记录全部到达的聊天，独立于下方显示屏蔽门控；表情码
         // 按原文入表）。回放模式的逐帧重现不再记录：录像聊天在打开时已经 preloadReplayChat
         // 一次性全量预载，避免重复入表
         if (ctl.engine == null || !ctl.engine.replayMode)
             DuelLogDialog.addChat(playerType, message, formatChatLogLine(playerType, message));
         AppsSettings settings = AppsSettings.get();
-        if (message == null) message = "";
         // 严格对齐 gframe duelclient.cpp STOC_CHAT 对 chat_player_type 的门控分组：
         // · 0-3 决斗座位与 8 系统消息受 chkIgnore1（本端 chkDisableChatting）管辖；
         // · 11-19 观战编号不受任何屏蔽开关管辖（原样透传，弹幕用观战配色）；
@@ -83,7 +107,11 @@ public class FieldChatBoard extends FieldChatBoardBase {
         } else if (playerType >= 11 && playerType <= 19) {
             // 观战编号：原样透传，由 showChatDanmaku 按 DANMAKU_OBS_COLORS 着色
         } else {
-            if (ignoreSpectator) {
+            // 观战者本机不受「屏蔽观战」管辖：自己就在观战席，服务端下发的观战发言
+            //（含第三方服务器以观战座 type=7 中继的口径）必须能看到，否则自己的发言
+            // 永远无回显；该开关只对非观战席位（对局玩家）生效，避免观战刷屏。
+            boolean viewerIsSpectator = ctl.engine != null && ctl.engine.isSpectator();
+            if (ignoreSpectator && !viewerIsSpectator) {
                 android.util.Log.d("ChatRoute", "appendChat drop: type=" + playerType
                         + " blocked by chkMuteSpectators (归一10路径)");
                 return;
@@ -101,8 +129,13 @@ public class FieldChatBoard extends FieldChatBoardBase {
             return;
         }
         // 决斗尚未开始（连接中/等待界面未弹出）：非玩家消息不进弹幕，缓存待
-        // enterLobbyChatMode 回灌静态列表；玩家消息(0-3)维持原路径不受影响
-        if (playerType >= 4 && !duelUiStarted()) {
+        // enterLobbyChatMode 回灌静态列表；玩家消息(0-3)维持原路径不受影响。
+        // 观战/回放不按此门缓存：两者都常在中途才接入（观战只收快照、回放不置开局帧），
+        // 引擎状态可能整场滞后为假，按它缓存会让弹幕永远不进屏（该缓存只在进大厅时回灌，
+        // 决斗中不会回灌，退出大厅时还被整段丢弃）。
+        boolean directField = ctl.engine != null
+                && (ctl.engine.replayMode || ctl.engine.isSpectator());
+        if (playerType >= 4 && !directField && !duelUiStarted()) {
             pendingLobbyMsgs.addLast(new PendingLobbyMsg(showType, message));
             while (pendingLobbyMsgs.size() > MAX_LOBBY_CHAT_LINES) {
                 pendingLobbyMsgs.removeFirst();
@@ -139,6 +172,28 @@ public class FieldChatBoard extends FieldChatBoardBase {
             // 系统/脚本错误/观战消息：门控与归一已在方法开头按 gframe 分组完成，此处只渲染
             showChatDanmaku(showType, message);
         }
+    }
+
+    /**
+     * 观战发言短时窗去重：同一发送编号 + 相同文本在 {@link #OBSERVER_CHAT_DEDUP_MS} 内
+     * 只接受第一条（服务端重复广播时弹幕不再出两条）。
+     */
+    private boolean isDuplicateObserverChat(int playerType, String message) {
+        long now = System.currentTimeMillis();
+        while (!recentObserverChats.isEmpty()
+                && now - recentObserverChats.peekFirst().at > OBSERVER_CHAT_DEDUP_MS) {
+            recentObserverChats.removeFirst();
+        }
+        for (ObserverChatMark mark : recentObserverChats) {
+            if (mark.type == playerType && mark.text.equals(message)) {
+                return true;
+            }
+        }
+        recentObserverChats.addLast(new ObserverChatMark(playerType, message, now));
+        while (recentObserverChats.size() > 16) {
+            recentObserverChats.removeFirst();
+        }
+        return false;
     }
 
     /**
@@ -565,6 +620,7 @@ public class FieldChatBoard extends FieldChatBoardBase {
     public void clearChatMessages() {
         myChatLines.clear();
         opChatLines.clear();
+        recentObserverChats.clear();
         clearDanmaku();   // clearChatMessages() 末尾：停止聊天时清空弹幕
         if (ctl.tvChatMessage1 != null) {
             ctl.tvChatMessage1.setText("");
