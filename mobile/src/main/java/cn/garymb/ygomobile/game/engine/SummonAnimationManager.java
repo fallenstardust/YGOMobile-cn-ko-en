@@ -71,6 +71,10 @@ public class SummonAnimationManager {
         // duelclient.cpp MSG_SPSUMMONING L3286-3290：event_string=sys1605「[%ls]特殊召唤中」+ if(code) showcard=5（放大淡入）
         engine.hintManager.setEventString(1605, "[%s]特殊召唤中", DataManager.get().getName(code));
         if (code != 0) postSummonAnimation(code, SUMMON_SPECIAL);
+        // 里侧表示特殊召唤：召唤本身对双方公开（效果指定的就是这只怪），
+        // 纯单人隐藏对方信息时回合切换/后续遮蔽刷新后仍可查看其身份（用户规格）
+        ClientCard summoned = engine.field.getCard(engine.localPlayer(ctrl & 1), loc & 0x7f, seq);
+        if (summoned != null && !summoned.isFaceUp()) summoned.publicKnown = true;
     }
 
     public void onFlipSummoning(int code, int ctrl, int loc, int seq, int position) {
@@ -91,6 +95,8 @@ public class SummonAnimationManager {
         if (pcard != null) {
             pcard.setCode(code);
             pcard.position = position;  // 设置新位置（POS_FACEUP_ATTACK/DEFENSE 等）
+            // 反转召唤后必为表侧：身份已公开，纯单人隐藏对方信息时回合切换不遗忘
+            pcard.publicKnown = true;
             // getCardLocation 依新 position 求目标姿态：里侧翻开 curRotY、攻守互转 curRotZ，
             // 播放横向卡背翻为纵向正面的转动动画（frame=10 与 C++ 一致）
             engine.field.moveCard(pcard, 10);

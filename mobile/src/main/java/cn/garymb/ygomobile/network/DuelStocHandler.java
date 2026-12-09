@@ -510,7 +510,7 @@ public class DuelStocHandler implements DuelClient.ClientListener {
     public void onJoinGame(int lflist, int rule, int mode, int duelRule,
                            int noCheckDeck, int noShuffleDeck,
                            int startLp, int startHand, int drawCount, int timeLimit,
-                           int extCaps) {
+                           int extCaps, int extFlags) {
         // 真正入房成功（对齐 C++ 置 CONNECT_STATE_JOINED）：撤回连接阶段的回执看门狗，此后
         // 宿主据本包才弹出玩家等待界面（连接建好但未入房不得进等待界面）
         engine.notifyJoinAck();
@@ -527,6 +527,10 @@ public class DuelStocHandler implements DuelClient.ClientListener {
         // Solo mode is encoded in mode bit 4 (0x10). Strip it before storing gameMode so
         // existing comparisons (gameMode==2 for tag / ==MODE_MATCH etc.) keep working.
         engine.soloMode = (mode & 0x10) != 0;
+        // pad[2] bit0：纯单人「不自动显示对方卡片信息」（建主方写入、服务端原样回显）：
+        // 本局不再两侧手卡恒公开，且服务端已按当前回合方视角下发了遮蔽版消息
+        engine.setSoloHideOpponentInfo(
+                (extFlags & YGOProtocol.HOST_EXT_FLAG_HIDE_OPPONENT_INFO) != 0);
         int duelModeOnly = mode & 0x0F;
         engine.playerInfos[0].startLp = startLp;
         engine.playerInfos[1].startLp = startLp;

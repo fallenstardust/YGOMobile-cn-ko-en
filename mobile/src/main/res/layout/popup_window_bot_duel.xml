@@ -633,7 +633,8 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- 行5：不检查卡组 + 不洗切卡组（去掉纯单人模式复选框）
+            <!-- 行5：三个勾选项分三行竖排（决斗模式 spinner 正下方）：不检查卡组 / 不洗切卡组 /
+                 不自动显示对方卡片信息；右侧确定/退出按钮列不变。
                  weight 取 1.76：计入行1~4 的底部边距（5/5/5/4dp）与行5 顶部边距10dp 后，
                  行5 顶部与高度约等于人机/残局行4（按钮区，约页高 72% 起、28% 高），
                  三种模式按钮位置与高度一致（此前 1.57 偏低且按钮区略矮） -->
@@ -649,14 +650,14 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="3.5"
-                    android:gravity="center"
-                    android:orientation="horizontal">
+                    android:gravity="center_vertical"
+                    android:orientation="vertical">
 
                     <CheckBox
                         android:id="@+id/solo_chk_no_check_deck"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
-                        android:layout_marginEnd="20dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
                         android:text="不检查卡组"
                         android:textColor="@color/white"
                         android:textSize="12sp" />
@@ -664,8 +665,20 @@
                     <CheckBox
                         android:id="@+id/solo_chk_no_shuffle_deck"
                         android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
                         android:text="不洗切卡组"
+                        android:textColor="@color/white"
+                        android:textSize="12sp" />
+
+                    <!-- 勾选后本局按「当前回合方视角」下发局面：对方手卡保持背面，
+                         其场上盖放/额外/卡组/除外区里侧卡码与信息不再可见 -->
+                    <CheckBox
+                        android:id="@+id/solo_chk_hide_opponent_info"
+                        android:layout_width="wrap_content"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:text="不自动显示对方卡片信息"
                         android:textColor="@color/white"
                         android:textSize="12sp" />
                 </LinearLayout>

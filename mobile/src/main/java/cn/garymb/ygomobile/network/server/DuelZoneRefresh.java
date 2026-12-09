@@ -127,6 +127,15 @@ final class DuelZoneRefresh {
     }
 
     void refreshExtra(int player, int flag, int useCache) {
+        if (analyzer.soloViewerMasked()) {
+            // 纯单人隐藏对方信息：额外卡组也按视角双版本——视角方拿全量（自己的额外自己看），
+            // 对方只拿遮蔽版（里侧额外卡整块清零），否则回合切换后旧视角方的额外卡码会残留在本端
+            byte[][] pair = fullAndMaskedZone(player, OcgDuelEngine.LOCATION_EXTRA, flag, useCache);
+            analyzer.recordFrame(pair[0]);
+            analyzer.emit(analyzer.room.duelPlayer(player),
+                    analyzer.viewerOwns(player) ? pair[0] : pair[1]);
+            return;
+        }
         byte[] blocks = OcgDuelEngine.queryFieldCard(analyzer.pduel(), player, OcgDuelEngine.LOCATION_EXTRA, flag, useCache);
         // 额外卡组只给该队当前行动席位（对齐 tag_duel.cpp RefreshExtra L1703-1708）
         analyzer.sendToPlayer(analyzer.room.duelPlayer(player),

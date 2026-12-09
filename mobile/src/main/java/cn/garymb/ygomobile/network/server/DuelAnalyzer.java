@@ -408,15 +408,24 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     // TAG：先把本队行动席位轮转到下一位，再做区域刷新——手卡/额外区刷新
                     // 必须落到即将行动的那一席（对齐 tag_duel.cpp L896-919 的 cur_player 轮转）
                     rotateTagCurPlayer();
+                    // 视角方（= 回合方）先落定再做区域刷新：纯单人「不自动显示对方卡片信息」时，
+                    // 下面各区 refresh 要按新的回合方选全量/遮蔽版（置晚一步就会按旧回合方发错版本）
+                    liveTurnPlayer = msg[start + 1] & 0xFF;
                     refreshMzone(0);
                     refreshMzone(1);
                     refreshSzone(0);
                     refreshSzone(1);
                     refreshHand(0);
                     refreshHand(1);
+                    if (soloViewerMasked()) {
+                        // 额外/除外堆不随常规回合刷新：旧视角方的里侧卡码必须在换边时按新视角重发一次
+                        // （视角方拿全量、对方拿遮蔽版），否则其身份会残留在本端页面上
+                        refreshExtraResync(0, REFRESH_EXTRA_FLAG, 1);
+                        refreshExtraResync(1, REFRESH_EXTRA_FLAG, 1);
+                        refreshRemovedResync(0, REFRESH_REMOVED_FLAG, 1);
+                        refreshRemovedResync(1, REFRESH_REMOVED_FLAG, 1);
+                    }
                     cursor++;
-                    // live 与重放均记录当前回合玩家（协议侧）与连锁态，供 DP/SP 发动锚点判定（见 isPhaseActivationAnchor）
-                    liveTurnPlayer = msg[start + 1] & 0xFF;
                     // 回合数同样 live/重放共用计数（beginSilentReplay 先归零，重放到回退点停下即回退点回合数）：
                     // 供断线重连的 STOC_RESUME_ACK 回填客户端 field.turnCount
                     liveTurnCount++;
@@ -835,17 +844,11 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     // TAG 换人把该位场上怪兽/魔陷整区收回去再上新卡：旧计数归属失效，整位作废
                     forgetTurnHintsOf(swapPlayer & 1);
                     byte[] full = range(msg, start, cursor);
-                    if (soloMode) {
-                        // solo：4 席位同一连接由房主一人操控，全量下发即无信息泄漏；
-                        // sendToPlayer 在 dp==players[0] 时录帧，players[1]==players[0] 故只发一条全量帧。
-                        sendToPlayer(room.players[swapPlayer & 1], full);
-                    } else {
-                        // 真 4 席位 TAG：本队当前行动席位收全量，其余席位与观战收里侧卡码清零版
-                        //（对齐 tag_duel.cpp L1480-1505）。
-                        byte[] masked = Arrays.copyOf(full, full.length);
-                        maskTagSwapHiddenCodes(masked, tsHcount, tsEcount);
-                        sendDualViewAndRecord(swapPlayer & 1, full, masked);
-                    }
+                    // 手卡与额外逐张里侧段在遮蔽版中清零：非 TAG solo 全量下发，
+                    // 纯单人隐藏对方信息时由 sendDualViewAndRecord 按当前视角方选版本
+                    byte[] masked = Arrays.copyOf(full, full.length);
+                    maskTagSwapHiddenCodes(masked, tsHcount, tsEcount);
+                    sendDualViewAndRecord(swapPlayer & 1, full, masked);
                     refreshExtra(swapPlayer & 1);
                     refreshMzone(0, 0x81fff, 0);
                     refreshMzone(1, 0x81fff, 0);

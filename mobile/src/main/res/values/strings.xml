@@ -202,6 +202,8 @@
     <string name="refresh">Refresh</string>
     <string name="select_deck">Click here to select Deck</string>
     <string name="solo_mode">Solo Mode</string>
+    <!-- Solo mode option: hide the opponent's non-public card info in this duel -->
+    <string name="solo_hide_opponent_info">Hide opponent card info</string>
     <string name="bot_p2_deck_label">P2 Deck:</string>
     <!-- 等待提示主语：gframe 系统串 1390~1392（等待行动中…）不带占位符，故本串只提供
          「等待<某人>行动中」骨架，末尾省略号仍按系统串的轮换帧数拼在后面 -->

@@ -73,6 +73,7 @@ class MainMenuNavigator implements
         activity.engine.startLocalServerWithSettings(lflist, cardAllowed, modeWithSolo, duelRule,
                 noCheckDeck, noShuffleDeck,
                 startLP, startHand, drawCount, timeLimit,
+                false,
                 roomName, password != null ? password : "");
 
         // 房主在建主时已掌握全部房间设置：立即预写入引擎房间信息缓存并置 hasJoinRoomInfoCache，
@@ -251,6 +252,7 @@ class MainMenuNavigator implements
             activity.engine.disconnect();
             if (botMode) activity.engine.setBotMode(false);
             if (soloMode) activity.engine.soloMode = false;
+            activity.engine.setSoloHideOpponentInfo(false);
         }
         if (botMode) {
             // 尚未开局就退出等待：导航由本入口直接开单人页，不走 returnToLanMain，故清掉会话

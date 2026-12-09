@@ -49,6 +49,9 @@ abstract class GameRoomMid extends GameRoomBase {
             hostInfo.mode = MODE_SINGLE | (hostInfo.mode & 0x10); // preserve solo bit
         }
         soloMode = hostInfo.soloMode();
+        // 纯单人「不自动显示对方卡片信息」：只认勾选了纯单人的房间，且仅当建主方在 pad[2] 声明
+        soloHideOpponentInfo = soloMode
+                && (hostInfo.extFlags & HOST_EXT_FLAG_HIDE_OPPONENT_INFO) != 0;
         matchMode = hostInfo.duelMode() == MODE_MATCH;
         // TAG 不再只限纯单人：4 条连接各占一席位同样走引擎 TAG 开局（对齐 TagDuel）
         tagMode = hostInfo.duelMode() == MODE_TAG;

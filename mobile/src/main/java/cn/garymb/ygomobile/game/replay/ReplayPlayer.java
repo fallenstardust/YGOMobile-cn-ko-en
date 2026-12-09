@@ -716,6 +716,9 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
     /** 开始回放会话：置实况管线回放标志；录制者视角恒等映射（duelIsFirst=true），双方昵称写 playerInfos */
     private void startSession() {
         engine.replayMode = true;
+        // 回放不受纯单人「不自动显示对方卡片信息」影响：录像按录制视角完整展示，
+        // 避免上一场 solo 残留的标志把回放里的遮蔽零块误当成「遗忘真实卡码」指令
+        engine.setSoloHideOpponentInfo(false);
         // 实况侧残留而未消费的切视角请求一律作废（标志不在回放链里消费，见
         // DuelViewpointManager.performSpectatorSwap 的 replayMode 早退）：不清则上一段
         // solo/观战留下的翻转会在回放某一消费点把半场静默镜像一次

@@ -573,9 +573,11 @@ public class GameEngine {
     public void startLocalServerWithSettings(int lflist, int rule, int mode, int duelRule,
                                               boolean noCheckDeck, boolean noShuffleDeck,
                                               int startLp, int startHand, int drawCount, int timeLimit,
+                                              boolean hideOpponentInfo,
                                               String roomName, String password) {
         connection.startLocalServerWithSettings(lflist, rule, mode, duelRule,
                 noCheckDeck, noShuffleDeck, startLp, startHand, drawCount, timeLimit,
+                hideOpponentInfo,
                 roomName, password);
     }
 
@@ -1014,6 +1016,19 @@ public class GameEngine {
 
     /** 局域网纯单人模式（房主同控双方，HostInfo.mode bit4=0x10）：回合切换自动翻转视角，isSelfSide 恒 true；由 EngineCallbackDelegate.onJoinGame 置位 */
     public boolean soloMode = false;
+    /**
+     * 纯单人「不自动显示对方卡片信息」（HostInfo pad[2] bit0，仅 SingleModeDialog 纯单人页可选）：
+     * 本局只按当前回合方视角展示局面——对方手卡保持卡背、对方里侧卡（场上盖放/额外/卡组/除外）
+     * 不卡片码与详情；回合切换时旧回合方的非公开信息随视角翻转失去可见性，规则上已公开的
+     * （效果展示的手卡/翻开过的卡/曾经表侧后再盖回的卡/里侧表示特殊召唤的怪）保持可见。
+     * 同时控制 {@link #revealsBothHands()}（勾选后不再「两侧手卡恒公开」）。
+     */
+    public boolean soloHideOpponentInfo = false;
+
+    /** 写入本局「不自动显示对方卡片信息」标志（入房回执/建主预写两条路径共用） */
+    public void setSoloHideOpponentInfo(boolean enabled) {
+        soloHideOpponentInfo = enabled;
+    }
     /** Solo 模式下四个席位展示的卡组名（index 0..3）：由 PlayerWaitingDialog 在房主为席位 1/2/3 选卡时回填，enterDuelingUI 会优先用 slot0/slot1 名称写回 GameTopInfo 代替默认玩家昵称；非 solo 模式不写入 */
     public final String[] soloSeatDeckNames = new String[]{"", "", "", ""};
     /** Solo 模式下四个席位选定的卡组文件路径（index 0..3）：与 soloSeatDeckNames 同源，由 PlayerWaitingDialog 回填；match 换 side 时按席位顺序载入对应卡组供编辑；非 solo 不写入 */
@@ -1118,14 +1133,16 @@ public class GameEngine {
     }
 
     /**
-     * 本端是否两侧手卡全公开（用户规格：只有录像回放与局域网纯单人这两类「观战自己」的场景）：
+     * 本端是否两侧手卡全公开（用户规格：只有录像回放与局域网纯单人这两类「观战自己」的场景；
+     * 纯单人勾选「不自动显示对方卡片信息」时不再算公开）：
      * 两种场景下双方手卡卡码都由全量消息流/本机引擎给出，手卡一直是正面公开态，因此「从卡组抽卡」
      * （通常抽卡与卡的效果抽卡）应直接正面入手，不再走「里侧入手→翻到正面」的两步确认——那两步
      * 只属于联机对局里向对手揭示私有入手的语义，在公开态下反而与桌面版 gframe 不一致（gframe 手卡
      * 只按卡码贴图，卡码在手即正面）。正常决斗与观战不属本态：对方暗手卡到手仍须保持卡背遮蔽。
      */
     public boolean revealsBothHands() {
-        return replayMode || soloMode;
+        // 纯单人勾选「不自动显示对方卡片信息」后不再两侧手卡恒公开：手卡朝向回落到常规卡码判据
+        return replayMode || (soloMode && !soloHideOpponentInfo);
     }
 
     public void release() {

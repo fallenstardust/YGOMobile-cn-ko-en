@@ -333,6 +333,7 @@ public class ConnectionManager {
                 engine.client.sendCreateGame(0, 0, 0, 5,
                         false, false,
                         8000, 5, 1, 0,
+                        false,
                         "Local Game", "");
             } catch (Throwable t) {
                 CrashHandler.getInstance().report("网络-建立主机", t);
@@ -346,6 +347,7 @@ public class ConnectionManager {
     public void startLocalServerWithSettings(int lflist, int rule, int mode, int duelRule,
                                               boolean noCheckDeck, boolean noShuffleDeck,
                                               int startLp, int startHand, int drawCount, int timeLimit,
+                                              boolean hideOpponentInfo,
                                               String roomName, String password) {
         Log.i(TAG, "Starting local server with settings: " + roomName);
         engine.setState(GameEngine.GameState.CONNECTING);
@@ -371,6 +373,7 @@ public class ConnectionManager {
                 engine.client.sendCreateGame(lflist, rule, mode, duelRule,
                         noCheckDeck, noShuffleDeck,
                         startLp, startHand, drawCount, timeLimit,
+                        hideOpponentInfo,
                         roomName, password);
             } catch (Throwable t) {
                 CrashHandler.getInstance().report("网络-建立主机", t);
@@ -393,6 +396,8 @@ public class ConnectionManager {
         Log.i(TAG, "Starting single mode: " + luaPath);
         engine.isBotMode = false;
         engine.isHost = false;
+        // 残局走实况管线但不属纯单人左右互搏：清掉上一场 solo 可能残留的隐藏对方信息标志
+        engine.setSoloHideOpponentInfo(false);
         engine.setState(GameEngine.GameState.CONNECTING);
         engine.mainHandler.post(() -> {
             if (engine.listener != null) engine.listener.onNoticeMessage("正在加载残局...");
@@ -425,6 +430,7 @@ public class ConnectionManager {
                 engine.client.sendCreateGame(0, 0, 0, 5,
                         true, false,
                         8000, 5, 1, 0,
+                        false,
                         "Bot Duel", "");
 
                 // 等房间就绪（房主已入座）再广播启动 WindBot，替代原固定 1500ms 缓冲：

@@ -317,6 +317,8 @@ final class UndoQuestionGuard implements YGOProtocol {
         analyzer.undoAskResponder = -1;
         // 静默重放从开局重写引擎状态：连锁进行标志先复位，livePhase/liveTurnPlayer 随后由重放消息流重新导出
         analyzer.liveChainActive = false;
+        // 重建引擎的首回合恒为先攻方（= 引擎玩家 0）：先定档，重放中的区域刷新才能按正确视角选版本
+        analyzer.liveTurnPlayer = 0;
         // 卡组是否处于「天变地异」翻转态同样由重放里的 MSG_REVERSE_DECK 重新导出（开局为未翻转）
         analyzer.liveDeckReversed = false;
         // 场地封锁掩码同理：重建引擎开局无任何封区，重放里的 MSG_FIELD_DISABLED 逐条整值覆盖，

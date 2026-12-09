@@ -281,6 +281,9 @@ abstract class ServerDuelBase implements YGOProtocol {
             o.send(STOC_GAME_MSG, Arrays.copyOf(startBuf, startLen));
         }
 
+        // 引擎开局首回合恒为先攻方（= 引擎玩家 0）：先把视角方定档，
+        // 纯单人「不自动显示对方卡片信息」下紧接着的开局额外刷新才能给先攻方发全量版本
+        analyzer.liveTurnPlayer = 0;
         analyzer.refreshExtra(0);
         analyzer.refreshExtra(1);
         OcgDuelEngine.startDuel(pduel, opt);

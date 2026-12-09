@@ -147,6 +147,8 @@ public class MoveEventApplier {
             card.owner = newCtrl;
             card.code = code;
             card.position = position;
+            // 登场即表侧：身份属双方可见（纯单人隐藏对方信息时之后被盖回里侧也不遗忘）
+            if ((newLoc & 0x0C) != 0 && (position & GameField.POS_FACEUP) != 0) card.publicKnown = true;
             engine.field.addCard(newCtrl, newLoc, newSeq, card);
             engine.field.setCardPos(card);
             card.curAlpha = 5;
@@ -199,6 +201,8 @@ public class MoveEventApplier {
             // 堆叠顺序与服务端分叉 → 额外堆顶部错卡、无法点击弹命令菜单
             engine.field.removeCard(oldCtrl, oldLoc, oldSeq);
             card.position = position;
+            // 移动到场上且新姿态为表侧：身份已对双方公开（纯单人隐藏对方信息时回合切换不遗忘）
+            if ((newLoc & 0x0C) != 0 && (position & GameField.POS_FACEUP) != 0) card.publicKnown = true;
             engine.field.addCard(newCtrl, newLoc, newSeq, card);
             // 发动方式地证一：手卡发动必走 move_to_field 发本消息（operations.cpp L4752-4760），
             // 所以只认「手卡→场上区且表侧」；任何移动都重算两个标记（盖放发动不发移动，保留给 POS_CHANGE）
@@ -324,6 +328,10 @@ public class MoveEventApplier {
             if (code != 0 && card.code != code)
                 card.setCode(code);
             card.position = newPos;
+            // 表侧↔里侧：任一端为表侧即说明该卡身份已经公开（翻开揭示 / 表侧后被效果盖回），
+            // 纯单人隐藏对方信息时回合切换不遗忘（对应用户规格：效果把指定卡片盖放到场上仍可查看）
+            if ((oldPos & GameField.POS_FACEUP) != 0 || (newPos & GameField.POS_FACEUP) != 0)
+                card.publicKnown = true;
             // 发动方式地证二：盖放的魔陷发动走 change_position（processor.cpp L4139），只发本消息（同格
             // 里侧→表侧）而不发 MSG_MOVE；攻守互转、翻开被无效等同型翻转不会命中「里侧→表侧」的
             // 魔陷区卡，而区域限定的误置位也只在文本含「盖放的这张卡发动的场合」时才参与判定

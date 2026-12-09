@@ -88,6 +88,9 @@ abstract class GameRoomBase implements YGOProtocol {
 
     /** Solo mode flag (decoded from hostInfo.mode & 0x10). */
     boolean soloMode = false;
+    /** 纯单人「不自动显示对方卡片信息」（HostInfo pad[2] bit0，仅 SingleModeDialog 纯单人页可置位）：
+     *  置位后 DuelAnalyzer 只把「当前回合方视角」版本的场地消息发给本连接（对方私有卡码按遮蔽版）。 */
+    boolean soloHideOpponentInfo = false;
     /** 引擎以 TAG 开局（DUEL_TAG_MODE + 4 副卡组）：纯单人 TAG 由房主一条连接操控 4 席位，
      *  其余（人机 TAG、真 LAN TAG）为 4 条连接各占一席位。 */
     boolean tagMode = false;
@@ -430,6 +433,9 @@ abstract class GameRoomBase implements YGOProtocol {
         int extMagic;
         /** HostInfo pad[1]：服务端能力位掩码（见 {@code YGOProtocol.HOST_CAP_*}）。 */
         int extCaps;
+        /** HostInfo pad[2]：建主方标志位（见 {@code YGOProtocol.HOST_EXT_FLAG_*}）：
+         *  bit0 = 纯单人「不自动显示对方卡片信息」（仅 SingleModeDialog 纯单人页可置位）。 */
+        int extFlags;
 
         /** Solo mode is encoded in mode bit 4 (0x10); original mode values 0/1/2 use lower bits only. */
         boolean soloMode() { return (mode & 0x10) != 0; }
@@ -445,7 +451,7 @@ abstract class GameRoomBase implements YGOProtocol {
             noShuffleDeck = b.get() & 0xFF;
             extMagic = b.get() & 0xFF;
             extCaps = b.get() & 0xFF;
-            b.get(); // pad[2]（保留未用）
+            extFlags = b.get() & 0xFF;
             startLp = b.getInt();
             startHand = b.get() & 0xFF;
             drawCount = b.get() & 0xFF;
@@ -462,7 +468,7 @@ abstract class GameRoomBase implements YGOProtocol {
             b.put((byte) noShuffleDeck);
             b.put((byte) extMagic);
             b.put((byte) extCaps);
-            b.put((byte) 0); // pad[2]（保留未用）
+            b.put((byte) extFlags);
             b.putInt(startLp);
             b.put((byte) startHand);
             b.put((byte) drawCount);

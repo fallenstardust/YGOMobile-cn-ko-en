@@ -58,6 +58,25 @@ abstract class DuelAnalyzerBase implements YGOProtocol {
     GameRoom room;
     boolean soloMode;
 
+    /**
+     * 纯单人「不自动显示对方卡片信息」生效中：solo 房间、房主勾选该项且两席位同连接。
+     * 出站消息改发「当前回合方视角」版本——属于回合一方的消息发全量，另一方发遮蔽版。
+     */
+    boolean soloViewerMasked() {
+        return soloMode && room.soloHideOpponentInfo
+                && room.players[0] != null && room.players[0] == room.players[1];
+    }
+
+    /** 当前视角方（= 回合方，协议侧 0/1；-1 = 开局尚未定档，按“双方均不可见”处理） */
+    int viewerPlayer() {
+        return liveTurnPlayer;
+    }
+
+    /** 该协议侧玩家是否即当前视角方 */
+    boolean viewerOwns(int player) {
+        return viewerPlayer() >= 0 && player == viewerPlayer();
+    }
+
     // 撤回（undo）支持：静默重放与重同步
 
     /** 静默重放态：{@link ServerDuel} 为撤回重建引擎并逐条重放历史应答时置真——出站被压制但录制/遮蔽语义不变。 */

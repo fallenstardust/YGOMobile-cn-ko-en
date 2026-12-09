@@ -33,6 +33,13 @@ public class ClientCard {
     public int rScale;
     public boolean isPublic;
     public boolean isDisabled;
+    /**
+     * 本卡身份是否已「规则上公开」（纯单人隐藏对方信息模式下回合切换不遗忘）：
+     * 由公开揭示来源置位——MSG_CONFIRM_CARDS（非卡组）/ 卡组与额外顶卡翻开（MSG_CONFIRM_DECKTOP/
+     * EXTRATOP、MSG_DECK_TOP）/ 曾经表侧表示（翻开、反转、表侧后又被盖回）/ 以盖放姿态特殊召唤。
+     * 置位后本局内持续有效（卡换区沿用同一对象也保持已知），只在新建卡对象时重置。
+     */
+    public boolean publicKnown;
     public int reason;
     public ClientCard equipCard;
     public List<ClientCard> targetCards = new ArrayList<>();
@@ -217,6 +224,23 @@ public class ClientCard {
         code = newCode;
     }
 
+    /**
+     * 彻底遗忘本卡卡码（纯单人「不自动显示对方卡片信息」用）：服务端按当前视角方下发遮蔽版查询
+     * （整块零查询或 QUERY_CODE 携 0）时调用，表示这张牌当前不在本视角的可知范围内。
+     * <p>必须连同 {@link #chain_code} 一起清——setCode(0) 会把旧码备份进 chain_code 供飞行中
+     * 继续绘卡面，而 {@link #displayCode()} 在 code==0 时会回退取它，只清 code 会让卡详/悬浮
+     * 依旧读到真实身份（信息泄露）；手卡同时把翻面进度归零，渲染层立即回卡背。
+     * <p>已规则公开（{@link #publicKnown}）或正处揭示展示窗口（{@link #revealHeld}）的卡不遗忘。
+     */
+    public void forgetHiddenCode() {
+        if (publicKnown || revealHeld) return;
+        code = 0;
+        chain_code = 0;
+        isPublic = false;
+        top_reveal = false;
+        if ((location & 0x02) != 0) handFlipT = 0f;
+    }
+
     public void clearData() {
         alias = 0;
         type = 0;
@@ -325,6 +349,8 @@ public class ClientCard {
             } else {
                 position = pdata;
             }
+            // 曾经表侧表示（手卡以外区域）即规则上公开：之后即使被效果盖回里侧，身份对双方仍为已知
+            if (isFaceUp() && (location & 0x02) == 0) publicKnown = true;
         }
         if ((flag & GameField.QUERY_ALIAS) != 0 && buf.remaining() >= 4) alias = buf.getInt();
         if ((flag & GameField.QUERY_TYPE) != 0 && buf.remaining() >= 4) type = buf.getInt();

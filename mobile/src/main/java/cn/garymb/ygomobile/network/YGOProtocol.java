@@ -168,6 +168,13 @@ public interface YGOProtocol {
      */
     int HOST_CAP_FIELD_SNAPSHOT = 0x8;
 
+    /**
+     * HostInfo pad[2] 标志位（建主方写入、服务端经 STOC_JOIN_GAME 原样回显；仅在 pad[0]=={@link #HOST_EXT_MAGIC}
+     * 时有效）：bit0 = 纯单人「不自动显示对方卡片信息」——本局按当前回合方视角下发局面，
+     * 对方手卡/里侧卡不携卡码，客户端同时关闭「两侧手卡恒公开」。
+     */
+    int HOST_EXT_FLAG_HIDE_OPPONENT_INFO = 0x1;
+
     /** {@code STOC_PEER_LINK_STATE.state}：该席位已掉线，正在等待重连（头像转圈 + 半透黑底）。 */
     int LINK_STATE_RECONNECTING = 0;
     /** {@code STOC_PEER_LINK_STATE.state}：该席位已重连成功，指示解除。 */

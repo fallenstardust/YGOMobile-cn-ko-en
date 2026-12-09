@@ -69,13 +69,31 @@ public class CommandDataParser {
      * MSG_RELOAD_FIELD 对堆叠区只给张数、姿态与卡码全靠随后的区域刷新补齐）。
      * 手卡/场上区的姿态变化不经此路径：手卡走相机 billboard 不读 curRot*，场上区的翻开自有
      * MSG_POS_CHANGE 的 moveCardAnimated 负责，与 C++ 的判定范围一致。
+     * <p>
+     * 纯单人「不自动显示对方卡片信息」：本通道接收的遮蔽型查询（flag==0 整块零查询，或 QUERY_CODE
+     * 携 0）即服务端宣告「这张牌不在当前视角的可知范围内」——回合切换时旧回合方的手卡/盖放卡/额外/
+     * 除外里侧卡就是靠随后的遮蔽区域刷新落到这里被遗忘（已规则公开的卡由 publicKnown 豁免）。
      */
     private void applyQuery(ClientCard card, ByteBuffer sub) {
         int posBefore = card.position;
+        if (engine.soloHideOpponentInfo && isMaskedQuery(sub)) {
+            card.forgetHiddenCode();
+        }
         card.updateQuery(sub);
         if (card.position != posBefore && (card.location & (0x20 | 0x40)) != 0) {
             engine.field.moveCardAnimated(card, 1);
         }
+    }
+
+    /** 遮蔽型查询判据：flag==0（服务端 zeroRange 整块清空的块）或 QUERY_CODE 携 0（单卡遮蔽刷新） */
+    private static boolean isMaskedQuery(ByteBuffer sub) {
+        if (sub.remaining() < 4) return false;
+        int flag = sub.getInt(sub.position());
+        if (flag == 0) return true;
+        if ((flag & GameField.QUERY_CODE) != 0 && sub.remaining() >= 8) {
+            return sub.getInt(sub.position() + 4) == 0;
+        }
+        return false;
     }
 
     /**

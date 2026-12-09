@@ -185,6 +185,7 @@
     <string name="refresh">Atualizar</string>
     <string name="select_deck">Escolher deck</string>
     <string name="solo_mode">Modo solo</string>
+    <string name="solo_hide_opponent_info">Ocultar info. do oponente</string>
     <string name="bot_p2_deck_label">Deck do P2:</string>
     <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
     <string name="duel_waiting_player">Aguardando %1$s</string>

@@ -191,6 +191,7 @@ public class YGOProActivity extends YGOProActivityEngine {
             if (engine != null) {
                 engine.setBotMode(false);
                 engine.soloMode = false;
+                engine.setSoloHideOpponentInfo(false);
             }
             SingleModeDialog.showSingleModeDialog(this);
             updateBGM();

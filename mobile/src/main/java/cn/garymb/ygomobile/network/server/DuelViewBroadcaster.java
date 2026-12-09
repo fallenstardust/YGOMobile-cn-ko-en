@@ -108,8 +108,10 @@ final class DuelViewBroadcaster implements YGOProtocol {
         recordFrame(full);
         ServerConnection op = analyzer.room.duelPlayer(ownerPlayer);
         if (analyzer.soloMode && analyzer.room.players[0] == analyzer.room.players[1]) {
-            // Solo mode: same connection is both players; send full only (masked would overwrite)
-            emit(op, full);
+            // Solo mode: same connection is both players. Normally the full stream is sent (both
+            // hands face-up). With 「不自动显示对方卡片信息」 only the current turn player's side is
+            // the viewer: send full when the owner is that side, otherwise the masked variant.
+            emit(op, analyzer.soloViewerMasked() && !analyzer.viewerOwns(ownerPlayer) ? masked : full);
             emitObservers(masked);
             return;
         }
@@ -128,10 +130,11 @@ final class DuelViewBroadcaster implements YGOProtocol {
     void sendTeamPairViewAndRecord(int team, byte[] full, byte[] masked) {
         recordFrame(full);
         if (analyzer.soloMode && analyzer.room.players[0] == analyzer.room.players[1]) {
-            // Solo mode: 同一连接即本队全部席位，只发一份全量（masked 会覆盖它）
+            // Solo mode: 同一连接即本队全部席位，只发一份。勾选「不自动显示对方卡片信息」时
+            // 按视角选版本：本队为当前回合方发全量，否则发遮蔽版（对方盖放卡等不携卡码）。
             for (ServerConnection c : analyzer.room.teamSeats(team)) {
                 if (c != null) {
-                    emit(c, full);
+                    emit(c, analyzer.soloViewerMasked() && !analyzer.viewerOwns(team) ? masked : full);
                     break;
                 }
             }

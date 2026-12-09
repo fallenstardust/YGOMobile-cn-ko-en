@@ -582,6 +582,7 @@
     <string name="settings_native_game_mode">實驗室：新遊戲UI</string>
     <string name="settings_native_game_mode_summary">比原版有更多新功能</string>
     <string name="solo_mode">純單人模式</string>
+    <string name="solo_hide_opponent_info">不自動顯示對方卡片資訊</string>
     <string name="bot_p2_deck_label">P2卡組：</string>
     <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
     <string name="duel_waiting_player">等待%1$s行動中</string>

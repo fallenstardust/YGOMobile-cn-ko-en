@@ -77,10 +77,11 @@ public class SingleModeDialog {
 
         void onStartSingleMode(String luaFilePath, boolean noShuffleToDeck);
 
-        /** 纯单人模式(左右互搏)：参数对齐 CreateHostDialog，soloMode 由接收方编码到 mode bit4(0x10) */
+        /** 纯单人模式(左右互搏)：参数对齐 CreateHostDialog，soloMode 由接收方编码到 mode bit4(0x10)；
+         *  hideOpponentInfo = 不自动显示对方卡片信息（本局按当前回合方视角下发局面） */
         void onStartSoloHost(int lflist, int cardAllowed, int modeIdx, int duelRule,
                              int startLP, int startHand, int drawCount, int timeLimit,
-                             boolean noCheckDeck, boolean noShuffleDeck);
+                             boolean noCheckDeck, boolean noShuffleDeck, boolean hideOpponentInfo);
     }
 
     private OnSingleModeListener listener;
@@ -203,6 +204,7 @@ public class SingleModeDialog {
         EditText soloEtDrawCount = customView.findViewById(R.id.solo_et_draw_count);
         CheckBox soloChkNoCheckDeck = customView.findViewById(R.id.solo_chk_no_check_deck);
         CheckBox soloChkNoShuffleDeck = customView.findViewById(R.id.solo_chk_no_shuffle_deck);
+        CheckBox soloChkHideOpponentInfo = customView.findViewById(R.id.solo_chk_hide_opponent_info);
         Button soloBtnConfirm = customView.findViewById(R.id.solo_btn_confirm);
         Button soloBtnCancel = customView.findViewById(R.id.solo_btn_cancel);
         applySoloStrings(customView, soloBtnConfirm, soloBtnCancel);
@@ -669,12 +671,13 @@ public class SingleModeDialog {
             int time = 0;
             boolean noCheckDeck = soloChkNoCheckDeck.isChecked();
             boolean noShuffleDeck = soloChkNoShuffleDeck.isChecked();
+            boolean hideOpponentInfo = soloChkHideOpponentInfo.isChecked();
 
             // 纯单人建主属内部跳转：抑制 dismiss → restoreMainMenu
             hideForNavigation();
             if (listener != null) {
                 listener.onStartSoloHost(lflist, cardAllowed, modeIdx, duelRule,
-                        lp, hand, draw, time, noCheckDeck, noShuffleDeck);
+                        lp, hand, draw, time, noCheckDeck, noShuffleDeck, hideOpponentInfo);
             }
         });
 
@@ -707,6 +710,10 @@ public class SingleModeDialog {
         setSysText(root, R.id.solo_tv_draw_count_label, 1233, "每回合抽卡：");
         setSysText(root, R.id.solo_chk_no_check_deck, 1229, "不检查卡组");
         setSysText(root, R.id.solo_chk_no_shuffle_deck, 1230, "不洗切卡组");
+        // 本项无 gframe 系统串，走 Android 资源多语言
+        View hideInfoChk = root.findViewById(R.id.solo_chk_hide_opponent_info);
+        if (hideInfoChk instanceof TextView)
+            ((TextView) hideInfoChk).setText(R.string.solo_hide_opponent_info);
         setSysTextOn(btnConfirm, 1211, "确定");
         setSysTextOn(btnCancel, 1210, "退出");
     }
@@ -1105,6 +1112,7 @@ public class SingleModeDialog {
                 engine.startLocalServerWithSettings(0, 5, duelMode, duelRule,
                         noCheckDeck, noShuffleDeck,
                         startLP, startHand, drawCount, 0,
+                        false,
                         "Bot Game", "");
                 // 房主建主时已掌握全部房间设置：预写入引擎缓存并置 hasJoinRoomInfoCache，
                 // 使等待界面就绪即刷新房间信息，并据 duelMode 打开 TAG 的 4 席位 UI
@@ -1138,7 +1146,7 @@ public class SingleModeDialog {
             @Override
             public void onStartSoloHost(int lflist, int cardAllowed, int modeIdx, int duelRule,
                                         int startLP, int startHand, int drawCount, int timeLimit,
-                                        boolean noCheckDeck, boolean noShuffleDeck) {
+                                        boolean noCheckDeck, boolean noShuffleDeck, boolean hideOpponentInfo) {
                 GameEngine engine = activity.getEngine();
                 engine.setPlayerName(Constants.PlayerName);
                 // 记下本局来源：对局已开始后退出走 returnToLanMain，那里据此回到单人页而非主菜单
@@ -1146,10 +1154,14 @@ public class SingleModeDialog {
                 // soloMode 编码到 mode bit4(0x10)，服务端 GameRoom.createGame 从 hostInfo.soloMode() 读取，
                 // 同一连接归位 players[0]==players[1]（对齐 MainMenuNavigator.onCreateHostConfirmed 纯单人分支）
                 engine.soloMode = true;
+                // 「不自动显示对方卡片信息」：客户端标志与 HostInfo pad[2] 同时下发——
+                // 客户端侧决定手卡公开语义（revealsBothHands），服务端据同一标志按当前回合方视角发包
+                engine.setSoloHideOpponentInfo(hideOpponentInfo);
                 int modeWithSolo = modeIdx | 0x10;
                 engine.startLocalServerWithSettings(lflist, cardAllowed, modeWithSolo, duelRule,
                         noCheckDeck, noShuffleDeck,
                         startLP, startHand, drawCount, timeLimit,
+                        hideOpponentInfo,
                         "Solo Game", "");
                 // 房主已掌握全部房间设置：预写入引擎缓存并置 hasJoinRoomInfoCache，
                 // 使等待界面就绪即刷新房间设置显示（无需等后台引导环回）

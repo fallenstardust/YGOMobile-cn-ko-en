@@ -213,6 +213,8 @@
     <string name="refresh">刷新</string>
     <string name="select_deck">点击选择卡组</string>
     <string name="solo_mode">纯单人模式</string>
+    <!-- 纯单人模式勾选项：勾选后对局按当前回合方视角下发局面，对方非公开信息不展示 -->
+    <string name="solo_hide_opponent_info">不自动显示对方卡片信息</string>
     <string name="bot_p2_deck_label">P2卡组：</string>
     <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
     <string name="duel_waiting_player">等待%1$s行动中</string>

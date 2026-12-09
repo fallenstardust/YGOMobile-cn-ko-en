@@ -201,6 +201,7 @@
     <string name="refresh">새로 고침</string>
     <string name="select_deck">덱을 선택하세요</string>
     <string name="solo_mode">순수 싱글 모드</string>
+    <string name="solo_hide_opponent_info">상대 카드 정보 자동 표시 안 함</string>
     <string name="bot_p2_deck_label">P2 덱:</string>
     <!-- 等待提示主语（对齐 gframe 系统串 1390~1392，本串不带末尾省略号，由代码按轮换帧拼上） -->
     <string name="duel_waiting_player">%1$s 행동 대기 중</string>

@@ -66,7 +66,11 @@ public class DeckHandMotionManager {
             data.position(data.position() + 3);
             ClientCard c = engine.field.getCard(p, deckLoc, top - i);
             revealed[i] = c;
-            if (c != null && code != 0) c.setCode(code);
+            if (c != null && code != 0) {
+                c.setCode(code);
+                // 卡组顶公开翻开属双方可见信息：纯单人隐藏对方信息时回合切换不遗忘
+                c.publicKnown = true;
+            }
             DuelLogDialog.addLog("*[" + DataManager.get().getName(code) + "]", code);
         }
         // L2464-2481：第二段逐张翻开揭示动画（滑出堆叠→旋转到面朝相机亮出卡面→停留→转回盖回）
@@ -92,7 +96,11 @@ public class DeckHandMotionManager {
             data.position(data.position() + 3);
             ClientCard c = engine.field.getCard(p, extraLoc, top - i);
             revealed[i] = c;
-            if (c != null && code != 0) c.setCode(code);
+            if (c != null && code != 0) {
+                c.setCode(code);
+                // 额外卡组顶公开翻开属双方可见信息：纯单人隐藏对方信息时回合切换不遗忘
+                c.publicKnown = true;
+            }
             DuelLogDialog.addLog("*[" + DataManager.get().getName(code) + "]", code);
         }
         // L2502-2518：额外顶卡翻开揭示，与卡组顶同一套逐张动画（shift 随席位）
@@ -214,6 +222,9 @@ public class DeckHandMotionManager {
             if (pcard != null && code != 0) {
                 boolean newlyKnown = pcard.code == 0;
                 pcard.setCode(code);
+                // 本消息属公开确认（本内置服务端已将非卡组确认广播给全部席位）：标记为规则上公开，
+                // 纯单人隐藏对方信息时回合切换不遗忘（卡组顶确认仅发本人，不在此列）
+                if ((loc & CardLocation.Deck.value()) == 0) pcard.publicKnown = true;
                 // 首次经确认拿到卡码的手卡补翻面揭示（对齐 C++ L2577-2578 手卡高亮展示）；
                 // 卡码已在 MSG_MOVE 路径已知（公开区来源入手）时揭示窗口已开，
                 // 不重复播放，本机作为主机的既有观感保持不变
@@ -358,6 +369,8 @@ public class DeckHandMotionManager {
         ClientCard c = engine.field.getCard(p, deckLoc, top - seq);
         if (c == null) return;
         c.setCode(code & 0x7fffffff);
+        // 卡组顶公开揭示（天变地异翻转后下发的顶卡卡码）：双方可见，回合切换不遗忘
+        c.publicKnown = true;
         boolean rev = (code & 0x80000000) != 0;
         if (c.is_reversed != rev) {
             // 该卡相对整叠朝向需要反着摆（翻转卡组中仍朝下的一张）：置 is_reversed 并 5 帧翻过去

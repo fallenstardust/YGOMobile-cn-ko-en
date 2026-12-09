@@ -101,7 +101,7 @@ public class DuelClient implements YGOProtocol {
         void onJoinGame(int lflist, int rule, int mode, int duelRule,
                         int noCheckDeck, int noShuffleDeck,
                         int startLp, int startHand, int drawCount, int timeLimit,
-                        int extCaps);
+                        int extCaps, int extFlags);
     }
 
     private Socket socket;
@@ -454,8 +454,12 @@ public class DuelClient implements YGOProtocol {
         //（bit0 = 支持 CTOS_UNDO）；gframe 等第三方服务端此处为未定义填充，不命中则一律视为无扩展
         int extMagic = buf.get() & 0xFF;
         int extCaps = (buf.get() & 0xFF);
-        if (extMagic != HOST_EXT_MAGIC) extCaps = 0;
-        buf.position(buf.position() + 1); // pad[2]
+        int extFlags = buf.get() & 0xFF; // pad[2]（本工程私有标志位，见 YGOProtocol.HOST_EXT_FLAG_*）
+        if (extMagic != HOST_EXT_MAGIC) {
+            // gframe 等第三方服务端此处为未定义填充：不命中魔术字节则一律视为无扩展
+            extCaps = 0;
+            extFlags = 0;
+        }
         int startLp = buf.getInt();
         int startHand = buf.get() & 0xFF;
         int drawCount = buf.get() & 0xFF;
@@ -463,7 +467,7 @@ public class DuelClient implements YGOProtocol {
         if (listener != null) {
             listener.onJoinGame(lflist, rule, mode, duelRule,
                     noCheckDeck, noShuffleDeck,
-                    startLp, startHand, drawCount, timeLimit, extCaps);
+                    startLp, startHand, drawCount, timeLimit, extCaps, extFlags);
         }
     }
 
@@ -619,6 +623,7 @@ public class DuelClient implements YGOProtocol {
     public void sendCreateGame(int lflist, int rule, int mode, int duelRule,
                                 boolean noCheckDeck, boolean noShuffleDeck,
                                 int startLp, int startHand, int drawCount, int timeLimit,
+                                boolean hideOpponentInfo,
                                 String name, String pass) {
         ByteBuffer buf = BufferIO.createPacket(CTOS_CREATE_GAME);
         buf.putInt(lflist);
@@ -629,7 +634,8 @@ public class DuelClient implements YGOProtocol {
         buf.put((byte) (noShuffleDeck ? 1 : 0));
         buf.put((byte) 0);
         buf.put((byte) 0);
-        buf.put((byte) 0);
+        // pad[2]：本工程私有标志位（见 YGOProtocol.HOST_EXT_FLAG_*），服务端经 STOC_JOIN_GAME 原样回显
+        buf.put((byte) (hideOpponentInfo ? HOST_EXT_FLAG_HIDE_OPPONENT_INFO : 0));
         buf.putInt(startLp);
         buf.put((byte) startHand);
         buf.put((byte) drawCount);
