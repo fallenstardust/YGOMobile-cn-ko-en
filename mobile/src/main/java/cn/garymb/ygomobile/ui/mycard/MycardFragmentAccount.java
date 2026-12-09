@@ -16,6 +16,7 @@ import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
@@ -156,6 +157,15 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
         duelRoomBQAdapter = new DuelRoomBQAdapter(requireContext(), new ArrayList<DuelRoom>());
         rv_list.setAdapter(duelRoomBQAdapter);
 
+        // 外层 ScrollView 会先消费竖直手势，导致 SwipeRefreshLayout 收不到下拉刷新：
+        // 在列表上按下时禁止父级拦截，让下拉刷新与列表内部滚动都留在本区域处理
+        rv_list.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            return false;
+        });
+
         duelManagement = WatchDuelManagement.getInstance();
         duelManagement.addListener(this);
 
@@ -261,9 +271,7 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
     }
 
     protected void refreshData() {
-        if (duelManagement != null) {
-            duelManagement.start();
-        }
+        refreshWatchDuelList();
     }
 
     protected void updateTitle() {
@@ -675,19 +683,48 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
 
     @Override
     public void onInit(List<DuelRoom> duelRoomList) {
-        if (srl_update != null) {
-            srl_update.setRefreshing(false);
-            srl_update.setEnabled(false);
+        // 旧实现在此把下拉刷新永久禁用（setEnabled(false)），手势因此失效；改为保持可用
+        finishWatchListRefresh();
+        if (watchListRefreshPending) {
+            // 刷新后的第一份全量列表：先清掉旧数据（两个观战源的 INIT 先后到达，各自去重追加）
+            duelRoomBQAdapter.setList(new ArrayList<>());
+            watchListRefreshPending = false;
         }
-
-        duelRoomBQAdapter.addData(duelRoomList);
+        appendDuelRooms(duelRoomList);
         updateTitle();
     }
 
     @Override
     public void onCreate(List<DuelRoom> duelRoomList) {
-        duelRoomBQAdapter.addData(duelRoomList);
+        appendDuelRooms(duelRoomList);
         updateTitle();
+    }
+
+    /** 观战房间去重追加：两个观战源（匹配/娱乐）各推一份 INIT，刷新后也不重复 */
+    private void appendDuelRooms(List<DuelRoom> duelRoomList) {
+        if (duelRoomList == null || duelRoomList.isEmpty() || duelRoomBQAdapter == null) {
+            return;
+        }
+        List<DuelRoom> current = duelRoomBQAdapter.getData();
+        List<DuelRoom> toAdd = new ArrayList<>();
+        for (DuelRoom room : duelRoomList) {
+            if (room == null) {
+                continue;
+            }
+            boolean exists = false;
+            for (DuelRoom old : current) {
+                if (TextUtils.equals(old.getId(), room.getId())) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                toAdd.add(room);
+            }
+        }
+        if (!toAdd.isEmpty()) {
+            duelRoomBQAdapter.addData(toAdd);
+        }
     }
 
     @Override

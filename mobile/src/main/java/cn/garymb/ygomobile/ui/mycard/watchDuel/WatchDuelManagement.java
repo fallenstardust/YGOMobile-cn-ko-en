@@ -162,6 +162,17 @@ public class WatchDuelManagement {
         isStart = false;
     }
 
+    /**
+     * 重新拉取观战列表（下拉刷新、切回页面时用）：断开现有 WebSocket 再重连，
+     * 服务端会在新连接上重新推送 {@code EVENT_INIT} 全量列表。
+     * <p>已连接时 {@link #start()} 直接空转（不重新请求），所以刷新必须走本入口。
+     */
+    public void refresh() {
+        LogUtil.d(TAG, "重新拉取观战列表：重连 WebSocket");
+        closeConnect();
+        start();
+    }
+
     private void initSocketClient() {
         for (String urlString : urlList) {
             McWatchDuelSocketClient client = new McWatchDuelSocketClient(URI.create(urlString)) {

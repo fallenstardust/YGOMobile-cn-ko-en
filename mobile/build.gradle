@@ -68,7 +68,7 @@ android {
     android.applicationVariants.all { variant ->
         if (variant.buildType.name != 'debug') {
             variant.outputs.all {
-                def fileName = "YGOMobile_${versionName}.Apk"
+                def fileName = "YGOMobile_${versionName}.apk"
                 outputFileName = fileName
             }
         }

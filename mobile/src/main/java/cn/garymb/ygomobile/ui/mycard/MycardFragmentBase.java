@@ -153,6 +153,19 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
     protected DuelRoomBQAdapter waitingRoomAdapter;
     protected List<DuelRoom> waitingRoomList = new ArrayList<>();
 
+    /** 观战列表刷新超时（毫秒）：重连后服务端未推送 INIT 时止住下拉转圈 */
+    private static final long WATCH_LIST_REFRESH_TIMEOUT_MS = 8000L;
+    /** 第一次启动的 onResume 不重复刷新观战列表（onCreateView 初始化时已拉取一次） */
+    private boolean watchListFirstResumeHandled;
+    /** 下拉刷新后第一份 INIT 全量列表到达时清空旧数据（两个观战源的 INIT 先后到达） */
+    protected boolean watchListRefreshPending;
+    private final Runnable watchListRefreshTimeout = () -> {
+        if (srl_update != null) {
+            srl_update.setRefreshing(false);
+        }
+        watchListRefreshPending = false;
+    };
+
 
     @SuppressLint("HandlerLeak")
     Handler handler = new Handler() {
@@ -471,7 +484,50 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
     public void onResume() {
         YGOStarter.onResumed(getActivity());
         queryDuelInfo();
+        // 观战列表与账号 DP/EXP 一样随 onResume 刷新；第一次启动由初始化拉取，避免重复请求
+        if (!watchListFirstResumeHandled) {
+            watchListFirstResumeHandled = true;
+        } else if (!isHidden()) {
+            refreshWatchDuelList();
+        }
         super.onResume();
+    }
+
+    /**
+     * 底部页签 hide/show 切换的回调：从隐藏切换到显示时刷新一次观战列表
+     * （首次 add 不触发本回调，天然排除「第一次启动」）。
+     */
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden) {
+            refreshWatchDuelList();
+        }
+    }
+
+    /**
+     * 刷新观战列表：显示下拉转圈并重连 WebSocket 重新拉取 INIT 全量列表。
+     * 已连接状态下 start() 不会重新请求，必须走 {@link WatchDuelManagement#refresh()}。
+     */
+    protected void refreshWatchDuelList() {
+        if (srl_update == null || duelManagement == null) {
+            return;
+        }
+        watchListRefreshPending = true;
+        srl_update.setEnabled(true);
+        srl_update.setRefreshing(true);
+        duelManagement.refresh();
+        handler.removeCallbacks(watchListRefreshTimeout);
+        handler.postDelayed(watchListRefreshTimeout, WATCH_LIST_REFRESH_TIMEOUT_MS);
+    }
+
+    /** 收到 INIT 或超时：停止下拉转圈与兜底计时 */
+    protected void finishWatchListRefresh() {
+        handler.removeCallbacks(watchListRefreshTimeout);
+        if (srl_update != null) {
+            srl_update.setRefreshing(false);
+            srl_update.setEnabled(true);
+        }
     }
 
     @Override
@@ -506,7 +562,8 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
 
     @Override
     public void onUserVisible() {
-
+        // 不在本回调里刷新观战列表：HomeActivity 切页是 hide/show（走 onHiddenChanged），
+        // 且基类 onResume 也会调到这里，避免同一次可见触发两遍刷新。
     }
 
     @Override
