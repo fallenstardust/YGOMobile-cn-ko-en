@@ -34,14 +34,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.LongSupplier;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+
+import org.json.JSONObject;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.DuelPresence;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.utils.ApkPatch;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.MD5Util;
@@ -69,6 +73,9 @@ import static cn.garymb.ygomobile.utils.ResumableDownload.elapsed;
  *     <li>对局中暂停：对局页面开着时（{@link DuelPresence}）停掉当前请求、保留已下部分，关了接着下，不算失败；</li>
  *     <li>校验：包名与本应用相同、versionCode 比当前高、签名证书与当前安装的一致；
  *     {@code ver_code.json} 带 {@code sha256} 时再核对哈希，不带就跳过。任何一项不符都删掉文件；</li>
+ *     <li>增量：{@code ver_code.json} 带 {@code incremental}、本机已安装的包与它给的 {@code from_sha256}
+ *     一致时，只下补丁（体积远小于完整包），用本机 APK 合成完整的新包再走上面的校验；条件不满足、
+ *     补丁或合成出错就改下完整包，补丁的网络失败与全量一样保留续传；</li>
  *     <li>安装：从不自动调起。校验通过只回报 {@link Listener#onReady}，用户点"安装"才调 {@link #install}；
  *     会话限定只能装本应用的包（{@code setAppPackageName}），系统照常弹确认界面，结果由
  *     {@link AppSelfUpdateReceiver} 接收。</li>
@@ -86,6 +93,8 @@ public final class AppSelfUpdate {
     private static final String DIR = "app-update";
     /** 与安装包同名加此后缀：第一行 ETag，第二行大小 */
     private static final String META_SUFFIX = ".meta";
+    /** 增量补丁：与安装包同名加此后缀（{@code YGOMobile_<版本>.apk.patch}） */
+    private static final String PATCH_SUFFIX = ".patch";
     /** 系统安装时还要把包拷一份，下载前按"剩余部分 + 整包 + 余量"检查空间 */
     private static final long SPACE_MARGIN = 50L * 1024 * 1024;
     /** 交给系统的安装会话回调里带上版本号：进程被结束过、收到结果时也知道装的是哪个版本 */
@@ -104,6 +113,9 @@ public final class AppSelfUpdate {
 
         /** 下载完成，正在校验 */
         void onVerifying();
+
+        /** 正在用本机已安装的包与补丁合成新安装包（增量更新才有） */
+        void onMerging();
 
         /** 校验通过，可以安装（不会自动安装） */
         void onReady();
@@ -124,18 +136,74 @@ public final class AppSelfUpdate {
         void onCancelled(long keptBytes);
     }
 
-    /** 检查更新发现的新版本 */
+    /**
+     * 检查更新发现的新版本。
+     *
+     * <p>{@code incremental} 是 {@code ver_code.json} 的增量信息，没有时为 null：能从本机已安装的
+     * {@code from} 版本直接升级时，先下补丁再合成，省流量。
+     */
     static final class Offer {
         final String version;
         /** 安装包地址（{@code download_link} 第一个） */
         final String link;
         /** {@code ver_code.json} 的 sha256，没有时为空串 */
         final String sha256;
+        /** 增量信息，没有时 null */
+        @Nullable
+        final Incremental incremental;
 
-        Offer(String version, String link, @Nullable String sha256) {
+        Offer(String version, String link, @Nullable String sha256, @Nullable Incremental incremental) {
             this.version = version;
             this.link = link;
             this.sha256 = sha256 == null ? "" : sha256;
+            this.incremental = incremental;
+        }
+    }
+
+    /**
+     * {@code ver_code.json} 的增量信息：从哪个版本、补丁在哪、补丁有多大。
+     *
+     * <p>{@code from_sha256} 是本机要匹配的旧包哈希：用户装的不是同一份发布包（换了渠道、改过包）时
+     * 补丁必然对不上，客户端会直接改下完整包。
+     */
+    public static final class Incremental {
+        final String from;
+        final String fromSha256;
+        final String patchUrl;
+        final String patchSha256;
+        final long patchSize;
+
+        public Incremental(String from, String fromSha256, String patchUrl, String patchSha256, long patchSize) {
+            this.from = trim(from);
+            this.fromSha256 = trim(fromSha256).toLowerCase(Locale.ROOT);
+            this.patchUrl = trim(patchUrl);
+            this.patchSha256 = trim(patchSha256).toLowerCase(Locale.ROOT);
+            this.patchSize = patchSize;
+        }
+
+        /** 服务器把走增量需要的几项都给全了 */
+        boolean usable() {
+            return !TextUtils.isEmpty(from) && MD5Util.isSHA256Hex(fromSha256)
+                    && !TextUtils.isEmpty(patchUrl) && patchSize > 0;
+        }
+
+        /** 解析 {@code ver_code.json} 的 {@code incremental} 对象；没有或字段不全时返回 null（照旧下完整包） */
+        @Nullable
+        public static Incremental fromJson(@Nullable JSONObject json) {
+            if (json == null) {
+                return null;
+            }
+            Incremental incremental = new Incremental(
+                    json.optString("from"),
+                    json.optString("from_sha256"),
+                    json.optString("patch"),
+                    json.optString("patch_sha256"),
+                    json.optLong("patch_size", -1));
+            return incremental.usable() ? incremental : null;
+        }
+
+        private static String trim(String s) {
+            return s == null ? "" : s.trim();
         }
     }
 
@@ -192,6 +260,13 @@ public final class AppSelfUpdate {
         }
     }
 
+    /** 增量补丁本身走不通（补丁坏了、与旧包对不上、合成结果不对）：改下完整包，不重试补丁 */
+    private static final class IncrementalFallbackException extends Exception {
+        IncrementalFallbackException(String message) {
+            super(message);
+        }
+    }
+
     /** 对局开始，主动停掉了当前请求 */
     private static final class PausedException extends IOException {
         PausedException() {
@@ -228,11 +303,17 @@ public final class AppSelfUpdate {
     private final String version;
     private final String url;
     private final String sha256;
+    /** 增量信息，没有时 null（照旧下完整包） */
+    @Nullable
+    private final Incremental incremental;
     private final boolean allowMetered;
     private final Listener service;
     private final File dir;
     private final File apk;
     private final File metaFile;
+    /** 增量补丁与它的续传记录；没有增量时不使用 */
+    private final File patch;
+    private final File patchMeta;
     private final ResumableDownload.Phase phase = new ResumableDownload.Phase();
     private final OkHttpClient client = ResumableDownload.newClient(phase).build();
 
@@ -241,17 +322,21 @@ public final class AppSelfUpdate {
     private volatile boolean discard;
     private volatile Call call;
 
-    private AppSelfUpdate(Context context, String version, String url, String sha256, boolean allowMetered, Listener service) {
+    private AppSelfUpdate(Context context, String version, String url, String sha256,
+                          @Nullable Incremental incremental, boolean allowMetered, Listener service) {
         this.context = context.getApplicationContext();
         this.version = version;
         //同其他下载：固定源站换成查到的可用节点（安装包所在的主机不在其中时原样不变）
         this.url = TxEndpoint.resolve(url);
         this.sha256 = sha256;
+        this.incremental = incremental;
         this.allowMetered = allowMetered;
         this.service = service;
         this.dir = cacheDir(this.context);
         this.apk = new File(dir, fileName(version));
         this.metaFile = new File(dir, apk.getName() + META_SUFFIX);
+        this.patch = new File(dir, apk.getName() + PATCH_SUFFIX);
+        this.patchMeta = new File(dir, patch.getName() + META_SUFFIX);
     }
 
     /**
@@ -260,11 +345,12 @@ public final class AppSelfUpdate {
      * @param version      {@code ver_code.json} 的 versionname，用作缓存文件名
      * @param url          安装包地址
      * @param sha256       {@code ver_code.json} 的 sha256，没有时传空
+     * @param incremental  {@code ver_code.json} 的增量信息，没有时传 null
      * @param allowMetered 用户刚确认可以用按流量计费的网络下载
      * @return 开始了新任务
      */
     static synchronized boolean start(Context context, String version, String url, String sha256,
-                                      boolean allowMetered, Listener service) {
+                                      @Nullable Incremental incremental, boolean allowMetered, Listener service) {
         if (current != null) {
             LogUtil.i(TAG, "更新任务已在进行（" + current.version + "）");
             return false;
@@ -273,7 +359,7 @@ public final class AppSelfUpdate {
             meteredConfirmedVersion = version;
         }
         String hash = sha256 == null ? "" : sha256.trim().toLowerCase(Locale.ROOT);
-        current = new AppSelfUpdate(context, version, url, hash,
+        current = new AppSelfUpdate(context, version, url, hash, incremental,
                 allowMetered || version.equals(meteredConfirmedVersion), service);
         new Thread(current::run, TAG).start();
         return true;
@@ -525,8 +611,11 @@ public final class AppSelfUpdate {
         }
         String keep = offeredVersion == null ? null : fileName(offeredVersion);
         for (File f : files) {
-            if (keep == null || !(f.getName().equals(keep) || f.getName().equals(keep + META_SUFFIX))) {
-                LogUtil.i(TAG, "删掉不再需要的缓存：" + f.getName());
+            String name = f.getName();
+            //同版本的安装包、续传记录与增量补丁都留着：它们的文件名都以 "YGOMobile_<版本>.apk" 开头
+            boolean keepFile = keep != null && (name.equals(keep) || name.startsWith(keep + "."));
+            if (!keepFile) {
+                LogUtil.i(TAG, "删掉不再需要的缓存：" + name);
                 FileUtils.deleteDir(f);
             }
         }
@@ -540,6 +629,8 @@ public final class AppSelfUpdate {
             LogUtil.i(TAG, "已更新到 " + BuildConfig.VERSION_NAME + "，删掉缓存的安装包 " + apk);
             apk.delete();
             new File(dir, apk.getName() + META_SUFFIX).delete();
+            new File(dir, apk.getName() + PATCH_SUFFIX).delete();
+            new File(dir, apk.getName() + PATCH_SUFFIX + META_SUFFIX).delete();
         }
     }
 
@@ -590,11 +681,11 @@ public final class AppSelfUpdate {
             if (!dir.isDirectory() && !dir.mkdirs()) {
                 throw new FailedException("建不了缓存目录 " + dir);
             }
-            //只留这个版本的安装包与记录，旧版本的残片删掉
+            //只留这个版本的安装包、补丁与记录，旧版本的残片删掉
             File[] files = dir.listFiles();
             if (files != null) {
                 for (File f : files) {
-                    if (!f.equals(apk) && !f.equals(metaFile)) {
+                    if (!f.equals(apk) && !f.equals(metaFile) && !f.equals(patch) && !f.equals(patchMeta)) {
                         FileUtils.deleteDir(f);
                     }
                 }
@@ -614,8 +705,9 @@ public final class AppSelfUpdate {
             LogUtil.i(TAG, e.getMessage());
             result = l -> l.onMetered(e.remaining);
         } catch (NetworkException e) {
-            long kept = apk.length();
-            LogUtil.e(TAG, e.getMessage() + "；已下载的 " + kept + " 字节留在 " + apk + "，下次接着下");
+            //增量时保留的是补丁，报用户肉眼可见的“已下载多少”
+            long kept = Math.max(apk.length(), patch.length());
+            LogUtil.e(TAG, e.getMessage() + "；已下载的 " + kept + " 字节留在 " + dir + "，下次接着下");
             result = l -> l.onNetworkFailure(kept);
         } catch (NoSpaceException e) {
             LogUtil.e(TAG, e.getMessage());
@@ -649,7 +741,7 @@ public final class AppSelfUpdate {
     // ---------------------------------------------------------------- 下载
 
     private void download() throws Exception {
-        String[] meta = readMeta();
+        String[] meta = readMeta(metaFile);
         long savedSize = parseSize(meta[1]);
         if (savedSize > 0 && apk.length() == savedSize) {
             //已经下完（比如点了"点此安装"、或上次点了"稍后"）：不连服务器，直接本机校验。
@@ -657,38 +749,208 @@ public final class AppSelfUpdate {
             LogUtil.i(TAG, "本地安装包已完整（" + savedSize + " 字节），直接校验");
             return;
         }
-        //下载途中服务器上的文件被换了（如发版时重传）：重新取一次大小与 ETag 再下；再换就不追了
+        if (incremental != null && tryIncremental()) {
+            return;
+        }
+        downloadFull();
+    }
+
+    /** 下完整安装包：HEAD 取大小与 ETag，断点续传；下载途中服务器上的文件换了就重新取一次再下 */
+    private void downloadFull() throws Exception {
+        //改下完整包：之前下的补丁与续传记录不再需要
+        patch.delete();
+        patchMeta.delete();
+        downloadTo(apk, metaFile, url, "安装包");
+    }
+
+    /**
+     * 断点续传下载到 {@code target}（完整安装包或增量补丁）。
+     *
+     * <p>本地已完整（记录的大小与文件一致）时不连服务器直接返回；下载途中服务器上的文件被换了
+     * （如发版时重传）就重新取一次大小与 ETag 再下，再换就不追了。
+     */
+    private void downloadTo(File target, File meta, String url, String what) throws Exception {
+        String[] saved = readMeta(meta);
+        long savedSize = parseSize(saved[1]);
+        if (savedSize > 0 && target.length() == savedSize) {
+            LogUtil.i(TAG, "本地" + what + "已完整（" + savedSize + " 字节），直接校验");
+            return;
+        }
         for (int round = 1; ; round++) {
-            String[] head = retry("取安装包大小", this::head);
-            long size = Long.parseLong(head[0]);
-            String etag = head[1];
-            if (apk.length() > 0 && (TextUtils.isEmpty(etag) || !etag.equals(meta[0]) || apk.length() > size)) {
-                LogUtil.i(TAG, "服务器上的安装包换了（ETag " + meta[0] + " → " + etag + "）或残片不可信，从头下");
-                apk.delete();
+            String[] info = retry("取" + what + "大小", target::length, () -> head(url));
+            long size = Long.parseLong(info[0]);
+            String etag = info[1];
+            if (target.length() > 0 && (TextUtils.isEmpty(etag) || !etag.equals(saved[0]) || target.length() > size)) {
+                LogUtil.i(TAG, "服务器上的" + what + "换了（ETag " + saved[0] + " → " + etag + "）或残片不可信，从头下");
+                target.delete();
             }
-            writeMeta(etag, size);
-            meta = new String[]{etag, String.valueOf(size)};
-            long remaining = size - apk.length();
+            writeMeta(meta, etag, size);
+            saved = new String[]{etag, String.valueOf(size)};
+            long remaining = size - target.length();
             long need = remaining + size + SPACE_MARGIN;
             if (dir.getUsableSpace() < need) {
                 throw new NoSpaceException(need - dir.getUsableSpace());
             }
             //用不用流量在 fetch 每次尝试开始时查（没有网络时交给重试）
-            LogUtil.i(TAG, "下载 " + url + "：共 " + size + " 字节，从第 " + apk.length() + " 字节开始");
-            post(l -> l.onProgress(apk.length(), size));
+            LogUtil.i(TAG, "下载 " + url + "：共 " + size + " 字节，从第 " + target.length() + " 字节开始");
+            post(l -> l.onProgress(target.length(), size));
             try {
-                retry("下载安装包", () -> {
-                    fetch(size, etag);
+                retry("下载" + what, target::length, () -> {
+                    fetchTo(target, url, size, etag);
                     return null;
                 });
                 return;
             } catch (ResumableDownload.FileChangedException e) {
                 if (round >= 2) {
-                    throw new FailedException("下载途中服务器上的安装包又换了：" + e.getMessage());
+                    throw new FailedException("下载途中服务器上的" + what + "又换了：" + e.getMessage());
                 }
-                LogUtil.i(TAG, "下载途中服务器上的安装包换了（" + e.getMessage() + "），重新取大小");
+                LogUtil.i(TAG, "下载途中服务器上的" + what + "换了（" + e.getMessage() + "），重新取大小");
             }
         }
+    }
+
+    // ---------------------------------------------------------------- 增量
+
+    /**
+     * 尝试增量更新：本机已安装的包与 ver_code.json 的 from/from_sha256 对得上时，下补丁并与本机 APK
+     * 合成完整的新包。返回 true 表示本任务已产出完整安装包（后面照常校验）；返回 false 表示这次走不了增量，
+     * 改下完整包。
+     *
+     * <p>补丁的下载失败（网络、流量、取消、空间不足）与全量一样向上抛：补丁保留续传，不白耗流量；
+     * 只有补丁内容或合成的问题才删掉补丁、改下完整包。
+     */
+    private boolean tryIncremental() throws Exception {
+        if (!incremental.usable()) {
+            return false;
+        }
+        if (!BuildConfig.VERSION_NAME.equals(incremental.from)) {
+            LogUtil.i(TAG, "增量只支持从 " + incremental.from + " 升级，当前是 " + BuildConfig.VERSION_NAME);
+            return false;
+        }
+        File base = new File(context.getPackageCodePath());
+        if (!base.isFile()) {
+            LogUtil.w(TAG, "读不到本机安装包 " + base + "，不走增量");
+            return false;
+        }
+        //本机安装包必须与发布时的旧包逐字节相同（来源不同、改包都会对不上），否则补丁不可能成功
+        String got = MD5Util.getStreamSHA256(new FileInputStream(base));
+        if (cancelled) {
+            throw new CancelledException();
+        }
+        if (!incremental.fromSha256.equalsIgnoreCase(got)) {
+            LogUtil.i(TAG, "本机安装包的 sha256 是 " + abbreviate(got) + "，ver_code.json 的 from_sha256 是 "
+                    + abbreviate(incremental.fromSha256) + "，不走增量");
+            return false;
+        }
+        LogUtil.i(TAG, "增量更新 " + incremental.from + " → " + version + "，补丁 " + incremental.patchUrl);
+        downloadTo(patch, patchMeta, incremental.patchUrl, "增量补丁");
+        try {
+            verifyPatch();
+            if (cancelled) {
+                throw new CancelledException();
+            }
+            merge(base);
+        } catch (IncrementalFallbackException e) {
+            LogUtil.w(TAG, "增量更新走不通，改下完整包：" + e.getMessage());
+            patch.delete();
+            patchMeta.delete();
+            apk.delete();
+            metaFile.delete();
+            return false;
+        }
+        return true;
+    }
+
+    /** 补丁下完先核对 ver_code.json 的 patch_sha256；没有给就跳过（合成后还有整包 sha256 与签名校验） */
+    private void verifyPatch() throws Exception {
+        if (TextUtils.isEmpty(incremental.patchSha256)) {
+            return;
+        }
+        String got = MD5Util.getStreamSHA256(new FileInputStream(patch));
+        if (cancelled) {
+            throw new CancelledException();
+        }
+        if (!incremental.patchSha256.equalsIgnoreCase(got)) {
+            patch.delete();
+            patchMeta.delete();
+            throw new IncrementalFallbackException("补丁 sha256 是 " + abbreviate(got)
+                    + "，ver_code.json 里是 " + abbreviate(incremental.patchSha256));
+        }
+    }
+
+    /**
+     * 用本机安装包与补丁合成完整的新安装包：先写临时文件，校验 sha256 与大小后再替换正式缓存。
+     * 合成失败（补丁损坏、与旧包对不上、结果不对）抛 {@link IncrementalFallbackException}，由调用方改下
+     * 完整包；空间不足、取消照常向上抛。
+     */
+    private void merge(File base) throws Exception {
+        post(Listener::onMerging);
+        long startTime = System.currentTimeMillis();
+        File tmp = new File(dir, apk.getName() + ".tmp");
+        tmp.delete();
+        boolean ok = false;
+        try {
+            long need = base.length() + SPACE_MARGIN;
+            if (dir.getUsableSpace() < need) {
+                throw new NoSpaceException(need - dir.getUsableSpace());
+            }
+            ApkPatch.Header header;
+            try (Awake ignored = new Awake()) {
+                header = ApkPatch.apply(base, patch, tmp);
+            }
+            if (cancelled) {
+                throw new CancelledException();
+            }
+            //ver_code.json 有整包 sha256 时以它为准，没有时用补丁头记录的期望值
+            String expected = TextUtils.isEmpty(sha256) ? header.newSha256 : sha256;
+            String got = MD5Util.getStreamSHA256(new FileInputStream(tmp));
+            if (cancelled) {
+                throw new CancelledException();
+            }
+            if (!expected.equalsIgnoreCase(got)) {
+                throw new IncrementalFallbackException("补丁合成出的安装包 sha256 是 " + abbreviate(got)
+                        + "，期望 " + abbreviate(expected));
+            }
+            if (tmp.length() != header.newSize) {
+                throw new IncrementalFallbackException("补丁合成出 " + tmp.length() + " 字节，补丁头写的是 "
+                        + header.newSize);
+            }
+            if (!tmp.renameTo(apk)) {
+                //同目录改名正常不会失败；失败时复制一份再删临时文件
+                copyFile(tmp, apk);
+                tmp.delete();
+            }
+            writeMeta(metaFile, "", apk.length());
+            patch.delete();
+            patchMeta.delete();
+            ok = true;
+            LogUtil.i(TAG, "增量合成完成：" + apk + "，" + apk.length() + " 字节" + elapsed(startTime));
+        } catch (IOException e) {
+            if (ResumableDownload.isDiskFull(e)) {
+                throw new NoSpaceException(Math.max(base.length() - dir.getUsableSpace(), 1));
+            }
+            throw new IncrementalFallbackException("补丁合成失败：" + ResumableDownload.describe(e));
+        } finally {
+            if (!ok) {
+                tmp.delete();
+            }
+        }
+    }
+
+    /** 同目录改名失败时的兜底复制 */
+    private static void copyFile(File from, File to) throws IOException {
+        try (InputStream in = new FileInputStream(from);
+             OutputStream out = new FileOutputStream(to)) {
+            byte[] buf = new byte[ResumableDownload.BUFFER_SIZE];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+        }
+    }
+
+    private static String abbreviate(String s) {
+        return s.length() > 12 ? s.substring(0, 12) + ".." : s;
     }
 
     /**
@@ -709,13 +971,13 @@ public final class AppSelfUpdate {
     }
 
     /**
-     * 取安装包的大小与 ETag。续传要靠强 ETag 确认是同一个文件，所以下面几种都按走不通报错（改走官网下载），
+     * 取文件的大小与 ETag。续传要靠强 ETag 确认是同一个文件，所以下面几种都按走不通报错（改走官网下载），
      * 不另找退路：HEAD 回 4xx（主机不接受 HEAD 等）、没有 Content-Length、没有 ETag、ETag 是弱的（{@code W/}，
      * 按 RFC 7233 不能用于 If-Range）。
      *
      * @return {大小, ETag}
      */
-    private String[] head() throws IOException, FailedException, CancelledException {
+    private String[] head(String url) throws IOException, FailedException, CancelledException {
         Request request = ResumableDownload.newRequest(url).head().build();
         try (Response response = execute(request)) {
             String host = response.request().url().host();
@@ -742,11 +1004,11 @@ public final class AppSelfUpdate {
 
     /**
      * 续传一次（{@link ResumableDownload#fetch}）；开始前查是不是在用流量，下载中能被取消、暂停停下。
-     * 下载期间持有唤醒锁与 Wi-Fi 锁（{@link Awake}）。
+     * 下载期间持有唤醒锁与 Wi-Fi 锁（{@link Awake}）。{@code target} 是安装包或增量补丁。
      */
-    private void fetch(long size, String etag) throws IOException, FailedException, CancelledException,
-            MeteredException, NoSpaceException, ResumableDownload.FileChangedException {
-        long have = apk.length();
+    private void fetchTo(File target, String url, long size, String etag) throws IOException, FailedException,
+            CancelledException, MeteredException, NoSpaceException, ResumableDownload.FileChangedException {
+        long have = target.length();
         if (!allowMetered && isMetered()) {
             //开始时是 Wi-Fi，中途切到了流量：停下来问一次，已下的部分留着
             throw new MeteredException(size - have);
@@ -755,7 +1017,7 @@ public final class AppSelfUpdate {
             LogUtil.i(TAG, "从第 " + have + " 字节续传");
         }
         try (Awake ignored = new Awake()) {
-            ResumableDownload.fetch(client, url, apk, size, etag, new ResumableDownload.Sink() {
+            ResumableDownload.fetch(client, url, target, size, etag, new ResumableDownload.Sink() {
                 private long lastPost;
 
                 @Override
@@ -788,7 +1050,7 @@ public final class AppSelfUpdate {
             throw new FailedException(e.getMessage());
         } catch (ResumableDownload.DiskFullException e) {
             //写到一半空间被别的应用占满了：按空间不足报，不当网络问题重试
-            long need = (size - apk.length()) + size + SPACE_MARGIN;
+            long need = (size - target.length()) + size + SPACE_MARGIN;
             throw new NoSpaceException(Math.max(need - dir.getUsableSpace(), 1));
         } catch (IOException e) {
             if (cancelled) {
@@ -883,7 +1145,12 @@ public final class AppSelfUpdate {
      * 对局中暂停不算失败：等对局结束再接着试。
      */
     private <T> T retry(String what, Attempt<T> attempt) throws Exception {
-        long before = apk.length();
+        return retry(what, apk::length, attempt);
+    }
+
+    /** @param progress 已下载字节数，重试时用它判断这次有没有进展（安装包或增量补丁） */
+    private <T> T retry(String what, LongSupplier progress, Attempt<T> attempt) throws Exception {
+        long before = progress.getAsLong();
         String last = null;
         for (int failures = 0; failures < ATTEMPTS; ) {
             phase.reset();
@@ -892,7 +1159,7 @@ public final class AppSelfUpdate {
             } catch (PausedException e) {
                 client.connectionPool().evictAll();
                 waitWhilePaused();
-                before = apk.length();
+                before = progress.getAsLong();
                 failures = 0;
             } catch (IOException e) {
                 if (cancelled) {
@@ -901,7 +1168,7 @@ public final class AppSelfUpdate {
                 String during = phase.get();
                 //超时只取消那个请求，连接还留在池里：不清掉的话重试又会拿到这条可能已死的连接
                 client.connectionPool().evictAll();
-                long now = apk.length();
+                long now = progress.getAsLong();
                 failures = now > before ? 1 : failures + 1;
                 before = now;
                 last = ResumableDownload.describe(e)
@@ -957,23 +1224,23 @@ public final class AppSelfUpdate {
     }
 
     /** @return {ETag, 大小}，没有记录时都是空串 */
-    private String[] readMeta() {
+    private String[] readMeta(File file) {
         try {
-            if (metaFile.exists()) {
-                String[] lines = FileUtils.readToString(metaFile.getPath()).split("\n", -1);
+            if (file.exists()) {
+                String[] lines = FileUtils.readToString(file.getPath()).split("\n", -1);
                 return new String[]{lines[0].trim(), lines.length > 1 ? lines[1].trim() : ""};
             }
         } catch (Exception e) {
-            LogUtil.w(TAG, "读不了 " + metaFile + "：" + ResumableDownload.describe(e));
+            LogUtil.w(TAG, "读不了 " + file + "：" + ResumableDownload.describe(e));
         }
         return new String[]{"", ""};
     }
 
-    private void writeMeta(String etag, long size) throws FailedException {
-        try (OutputStream out = new FileOutputStream(metaFile)) {
+    private void writeMeta(File file, String etag, long size) throws FailedException {
+        try (OutputStream out = new FileOutputStream(file)) {
             out.write((etag + "\n" + size).getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
-            throw new FailedException("写不了 " + metaFile + "：" + ResumableDownload.describe(e));
+            throw new FailedException("写不了 " + file + "：" + ResumableDownload.describe(e));
         }
     }
 

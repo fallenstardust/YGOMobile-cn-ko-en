@@ -316,6 +316,7 @@
     <string name="self_update_downloading">正在下載新版本 %1$d%%（%2$s / %3$s）</string>
     <string name="self_update_retrying">網路不穩定，正在重新連線...</string>
     <string name="self_update_verifying">正在校驗安裝包...</string>
+    <string name="self_update_merging">正在合成安裝包...</string>
     <string name="self_update_background">背景下載</string>
     <string name="self_update_background_tip">下載在背景繼續，對局中自動暫停；下完後點通知或「檢查更新」安裝</string>
     <string name="self_update_network_failed">網路連線失敗，已下載的 %1$s 會保留，網路恢復後點重試繼續</string>

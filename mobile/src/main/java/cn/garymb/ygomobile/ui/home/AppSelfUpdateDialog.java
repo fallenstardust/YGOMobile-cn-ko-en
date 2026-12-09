@@ -89,9 +89,11 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
      * @param version {@code ver_code.json} 的 versionname
      * @param link    安装包地址（{@code download_link} 第一个）
      * @param sha256  {@code ver_code.json} 的 sha256，没有时传空
+     * @param incremental {@code ver_code.json} 的增量信息，没有时传 null
      */
-    public static void offer(Context context, String version, String link, @Nullable String sha256) {
-        AppSelfUpdate.Offer o = new AppSelfUpdate.Offer(version, link, sha256);
+    public static void offer(Context context, String version, String link, @Nullable String sha256,
+                             @Nullable AppSelfUpdate.Incremental incremental) {
+        AppSelfUpdate.Offer o = new AppSelfUpdate.Offer(version, link, sha256, incremental);
         AppSelfUpdate.setOffer(o);
         AppSelfUpdate.pruneCache(context, version);
         if (AppsSettings.get().isSelfUpdate() && AppSelfUpdate.canInstall(context)) {
@@ -401,7 +403,7 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
     /** @param allowMetered 用户刚确认用流量下载（确认过的版本之后不再问，见 {@link AppSelfUpdate#start}） */
     private void startUpdate(boolean allowMetered) {
         showRunning();
-        AppSelfUpdateService.start(context, offer.version, offer.link, offer.sha256, allowMetered);
+        AppSelfUpdateService.start(context, offer, allowMetered);
     }
 
     private String size(long bytes) {
@@ -431,6 +433,13 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
     @Override
     public void onVerifying() {
         message.setText(R.string.self_update_verifying);
+        progress.setIndeterminate(true);
+    }
+
+    @Override
+    public void onMerging() {
+        message.setText(R.string.self_update_merging);
+        progress.setVisibility(View.VISIBLE);
         progress.setIndeterminate(true);
     }
 

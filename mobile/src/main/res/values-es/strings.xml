@@ -312,6 +312,7 @@
     <string name="self_update_downloading">Descargando la nueva versión %1$d%% (%2$s / %3$s)</string>
     <string name="self_update_retrying">Red inestable, reconectando...</string>
     <string name="self_update_verifying">Verificando el paquete...</string>
+    <string name="self_update_merging">Combinando el paquete...</string>
     <string name="self_update_background">Segundo plano</string>
     <string name="self_update_background_tip">La descarga continúa en segundo plano y se pausa durante los duelos. Cuando termine, instálala desde la notificación o desde Comprobar actualizaciones</string>
     <string name="self_update_network_failed">Error de red. Se conservan los %1$s ya descargados; pulsa Reintentar cuando vuelva la red</string>

@@ -308,6 +308,7 @@
     <string name="self_update_downloading">新バージョンをダウンロード中 %1$d%%（%2$s / %3$s）</string>
     <string name="self_update_retrying">ネットワークが不安定です。再接続中...</string>
     <string name="self_update_verifying">パッケージを検証中...</string>
+    <string name="self_update_merging">パッケージを合成中...</string>
     <string name="self_update_background">バックグラウンド</string>
     <string name="self_update_background_tip">ダウンロードはバックグラウンドで続き、デュエル中は自動で一時停止します。完了後は通知か「更新チェック」からインストールできます</string>
     <string name="self_update_network_failed">ネットワークに接続できません。ダウンロード済みの %1$s は保持されます。ネットワーク回復後に再試行をタップしてください</string>

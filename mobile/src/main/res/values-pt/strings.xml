@@ -304,6 +304,7 @@
     <string name="self_update_downloading">Baixando a nova versão %1$d%% (%2$s / %3$s)</string>
     <string name="self_update_retrying">Rede instável, reconectando...</string>
     <string name="self_update_verifying">Verificando o pacote...</string>
+    <string name="self_update_merging">Combinando o pacote...</string>
     <string name="self_update_background">Segundo plano</string>
     <string name="self_update_background_tip">O download continua em segundo plano e pausa durante os duelos. Quando terminar, instale pela notificação ou por Verificar Atualizações</string>
     <string name="self_update_network_failed">Falha de rede. Os %1$s já baixados são mantidos; toque em Tentar novamente quando a rede voltar</string>

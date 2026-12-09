@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 import android.service.notification.StatusBarNotification;
+import android.text.TextUtils;
 import android.text.format.Formatter;
 
 import androidx.annotation.Nullable;
@@ -49,6 +50,12 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
     private static final String EXTRA_URL = "url";
     private static final String EXTRA_SHA256 = "sha256";
     private static final String EXTRA_ALLOW_METERED = "allow_metered";
+    /** 增量信息（ver_code.json 的 incremental）：走了增量就在 "开始" 指令里带上 */
+    private static final String EXTRA_FROM = "from";
+    private static final String EXTRA_FROM_SHA256 = "from_sha256";
+    private static final String EXTRA_PATCH_URL = "patch_url";
+    private static final String EXTRA_PATCH_SHA256 = "patch_sha256";
+    private static final String EXTRA_PATCH_SIZE = "patch_size";
     /** 点通知打开首页时带上，首页据此显示更新对话框 */
     public static final String EXTRA_OPEN_SELF_UPDATE = "open_self_update";
 
@@ -65,15 +72,23 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
     private boolean progressIndeterminate = true;
 
     /** 用户点"应用内更新"（或确认用手机流量继续）时调用；应用内更新已关时什么都不做 */
-    public static void start(Context context, String version, String url, String sha256, boolean allowMetered) {
+    public static void start(Context context, AppSelfUpdate.Offer offer, boolean allowMetered) {
         if (!AppsSettings.get().isSelfUpdate()) {
             return;
         }
         Intent intent = new Intent(context, AppSelfUpdateService.class)
-                .putExtra(EXTRA_VERSION, version)
-                .putExtra(EXTRA_URL, url)
-                .putExtra(EXTRA_SHA256, sha256)
+                .putExtra(EXTRA_VERSION, offer.version)
+                .putExtra(EXTRA_URL, offer.link)
+                .putExtra(EXTRA_SHA256, offer.sha256)
                 .putExtra(EXTRA_ALLOW_METERED, allowMetered);
+        AppSelfUpdate.Incremental incremental = offer.incremental;
+        if (incremental != null) {
+            intent.putExtra(EXTRA_FROM, incremental.from)
+                    .putExtra(EXTRA_FROM_SHA256, incremental.fromSha256)
+                    .putExtra(EXTRA_PATCH_URL, incremental.patchUrl)
+                    .putExtra(EXTRA_PATCH_SHA256, incremental.patchSha256)
+                    .putExtra(EXTRA_PATCH_SIZE, incremental.patchSize);
+        }
         ContextCompat.startForegroundService(context, intent);
     }
 
@@ -175,8 +190,15 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
         }
         running = this;
         String v = intent.getStringExtra(EXTRA_VERSION);
+        String from = intent.getStringExtra(EXTRA_FROM);
+        AppSelfUpdate.Incremental incremental = TextUtils.isEmpty(from) ? null
+                : new AppSelfUpdate.Incremental(from,
+                intent.getStringExtra(EXTRA_FROM_SHA256),
+                intent.getStringExtra(EXTRA_PATCH_URL),
+                intent.getStringExtra(EXTRA_PATCH_SHA256),
+                intent.getLongExtra(EXTRA_PATCH_SIZE, -1));
         if (AppSelfUpdate.start(this, v, intent.getStringExtra(EXTRA_URL), intent.getStringExtra(EXTRA_SHA256),
-                intent.getBooleanExtra(EXTRA_ALLOW_METERED, false), this)) {
+                incremental, intent.getBooleanExtra(EXTRA_ALLOW_METERED, false), this)) {
             //新任务：从"正在连接"开始；任务已在跑时进度通知照旧
             version = v;
             lastPercent = -1;
@@ -336,6 +358,12 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
     @Override
     public void onVerifying() {
         setProgress(getString(R.string.self_update_verifying), 0, true);
+        notifyProgress();
+    }
+
+    @Override
+    public void onMerging() {
+        setProgress(getString(R.string.self_update_merging), 0, true);
         notifyProgress();
     }
 

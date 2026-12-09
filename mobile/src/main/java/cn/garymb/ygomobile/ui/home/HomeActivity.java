@@ -601,7 +601,8 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
             }
             if (!TextUtils.isEmpty(Version) && !TextUtils.isEmpty(Cache_link)
                     && StrUtil.compareVersion(Version, BuildConfig.VERSION_NAME) > 0) {
-                AppSelfUpdateDialog.offer(getActivity(), Version, Cache_link, json.optString("sha256"));
+                AppSelfUpdateDialog.offer(getActivity(), Version, Cache_link, json.optString("sha256"),
+                        AppSelfUpdate.Incremental.fromJson(json.optJSONObject("incremental")));
             } else {
                 AppSelfUpdate.pruneCache(getActivity(), null);
             }

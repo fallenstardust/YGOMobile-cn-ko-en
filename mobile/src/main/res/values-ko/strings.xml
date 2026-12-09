@@ -319,6 +319,7 @@
     <string name="self_update_downloading">새 버전 다운로드 중 %1$d%% (%2$s / %3$s)</string>
     <string name="self_update_retrying">네트워크가 불안정합니다. 다시 연결하는 중...</string>
     <string name="self_update_verifying">패키지 확인 중...</string>
+    <string name="self_update_merging">패키지 병합 중...</string>
     <string name="self_update_background">백그라운드</string>
     <string name="self_update_background_tip">다운로드는 백그라운드에서 계속되며 듀얼 중에는 자동으로 일시 정지됩니다. 완료 후 알림이나 \"업데이트 확인\"에서 설치하세요</string>
     <string name="self_update_network_failed">네트워크 연결 실패. 다운로드한 %1$s는 유지됩니다. 네트워크가 복구되면 다시 시도를 누르세요</string>

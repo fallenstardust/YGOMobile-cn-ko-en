@@ -718,7 +718,8 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
             }
             if (Version != null && !Version.isEmpty() && Cache_link != null && !Cache_link.isEmpty()
                     && StrUtil.compareVersion(Version, BuildConfig.VERSION_NAME) > 0) {
-                AppSelfUpdateDialog.offer(getContext(), Version, Cache_link, json.optString("sha256"));
+                AppSelfUpdateDialog.offer(getContext(), Version, Cache_link, json.optString("sha256"),
+                        AppSelfUpdate.Incremental.fromJson(json.optJSONObject("incremental")));
             } else {
                 AppSelfUpdate.pruneCache(getContext(), null);
                 showBilibiliDialog();
