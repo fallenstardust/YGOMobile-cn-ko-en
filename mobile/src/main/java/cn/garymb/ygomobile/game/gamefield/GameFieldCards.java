@@ -39,10 +39,25 @@ public class GameFieldCards {
         while (list.size() <= sequence) list.add(null);
         switch (location) {
             case 0x01: {
-                if (sequence == 0 && !list.isEmpty() && list.get(0) != null) {
-                    list.add(0, card);
+                // 对齐 C++ AddCard(LOCATION_DECK)（client_field.cpp L176-182）：sequence==0 插到卡堆
+                // 底部（insert(begin)），其余一律 push_back 到卡堆顶部——绝不按 sequence 下标覆盖。
+                // 归堆类效果（SendtoDeck/SortDecktop/MoveSequence）的同步消息里，目标序号在卡堆
+                // 中部的情形只出现在「按指定顺序重排」的 MSG_MOVE（source==dest==新序号）上：
+                // 客户端先按该序号移除现有卡、再把本卡追加到顶部完成重排；若这里 set(sequence)
+                // 覆盖，会把 removeCard 前移上来的相邻卡直接吞掉（张数看似不变但卡对象丢失），
+                // 后续 MoveSequence 按序号取卡落空→凭空建出未定位的 0 坐标卡→
+                // 归堆动画从世界原点（画面上落在对方除外/侧列一带）起飞。
+                int count = 0;
+                for (int i = 0; i < list.size(); i++) {
+                    if (list.get(i) != null) count++;
+                }
+                if (sequence == 0 && count > 0) {
+                    if (count >= list.size()) list.add(null);  // 定长列表已满时先腾出尾部空位
+                    for (int i = count; i > 0; i--) list.set(i, list.get(i - 1));
+                    list.set(0, card);
                 } else {
-                    list.set(sequence, card);
+                    if (count >= list.size()) list.add(null);
+                    list.set(count, card);
                 }
                 field.resetSequence(list, true);
                 if (card != null) {

@@ -195,6 +195,14 @@ public class MoveEventApplier {
             card.is_showequip = false;
             card.is_showtarget = false;
             card.is_showchaintarget = false;
+            // 飞行起点兜底必须在入堆（addCard）之前：新建/异常路径的卡从未定位过（cur 全 0）时，
+            // 先按旧区域几何回填起点再换堆。卡组/额外卡的 addCard 会经 resetSequence 把本卡
+            // curZ 改写成新堆叠高度（对齐 C++ ResetSequence(deck,true)），若把本兜底放到
+            // addCard 之后，判据里 curZ 已非 0 而永不命中，卡片就会从世界原点
+            //（画面上恰好落在对方除外/侧列一带）飞向卡组/额外卡组——即归堆动画错误的直接成因。
+            // 先回填旧起点也让 Z 随后被 addCard 覆盖成堆内高度，与 C++ MoveCard 从 curPos 起飞的语义一致。
+            if (card.curX == 0f && card.curY == 0f && card.curZ == 0f && oldLoc != 0)
+                engine.field.setCardPosForMove(card, oldCtrl, oldLoc & 0x7f, oldSeq);
             // C++ L3018-3020 时序：RemoveCard → 改 position → AddCard。旧实现先覆写 position
             // 再移除，使额外卡组抽出时 removeCard(0x40) 的 isFaceUp 判定读到新值，
             // extraPCount 不递减而漂移；后续里侧回插点 (count-extraPCount) 落在错误层序，
@@ -236,10 +244,6 @@ public class MoveEventApplier {
                 if (freezeForConfirm) {
                     card.pendingFaceupAdd = true;
                 } else {
-                    // 飞行起点兜底：异常/新建路径的卡从未定位过（cur*=0）时先从旧区域
-                    // 落位，避免从世界原点飞向墓地/除外而无可见飞行过程
-                    if (card.curX == 0f && card.curY == 0f && card.curZ == 0f && oldLoc != 0)
-                        engine.field.setCardPosForMove(card, oldCtrl, oldLoc & 0x7f, oldSeq);
                     engine.field.moveCardAnimated(card, 10);
                 }
             }
