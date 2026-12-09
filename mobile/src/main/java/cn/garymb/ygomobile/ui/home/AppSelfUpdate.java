@@ -216,6 +216,8 @@ public final class AppSelfUpdate {
     private static int pendingPrompt = PROMPT_NONE;
     /** 在更新对话框里点了"应用内更新"、去系统设置授权了：回来时接着开始这次的下载（进程被结束过就只剩偏好里的标记） */
     private static Offer pendingOptIn;
+    /** 点了"安装"、但系统里的"安装未知应用"授权已被撤销：去系统设置补授权，回来后授权已给就立即安装这个版本 */
+    private static String pendingInstall;
     private static Notice notice;
     /** 在前台的首页 */
     private static WeakReference<Activity> resumedHome;
@@ -365,6 +367,36 @@ public final class AppSelfUpdate {
         AppsSettings.get().setSelfUpdatePendingOptIn(false);
     }
 
+    /**
+     * 点了"安装"但系统里没有"安装未知应用"授权：记下待安装版本并去系统设置补授权，
+     * 回到首页授权已给就立即接着安装（进程被结束过也认得）。
+     */
+    static void setPendingInstall(String version) {
+        pendingInstall = version;
+        AppsSettings.get().setSelfUpdatePendingInstall(version);
+    }
+
+    /** 去系统设置补"安装未知应用"授权中（内存标记或偏好，进程被结束过只剩偏好） */
+    static boolean isPendingInstall() {
+        return pendingInstall != null
+                || !TextUtils.isEmpty(AppsSettings.get().getSelfUpdatePendingInstall());
+    }
+
+    /** 去补授权前记下的待安装版本；没有时为 null */
+    @Nullable
+    static String pendingInstallVersion() {
+        if (pendingInstall != null) {
+            return pendingInstall;
+        }
+        String saved = AppsSettings.get().getSelfUpdatePendingInstall();
+        return TextUtils.isEmpty(saved) ? null : saved;
+    }
+
+    static void clearPendingInstall() {
+        pendingInstall = null;
+        AppsSettings.get().setSelfUpdatePendingInstall("");
+    }
+
     @Nullable
     static Notice notice() {
         return notice;
@@ -472,6 +504,7 @@ public final class AppSelfUpdate {
         AppSelfUpdateService.cancel(context);
         pendingPrompt = PROMPT_NONE;
         clearPendingOptIn();
+        clearPendingInstall();
         notice = null;
         AppSelfUpdateService.clearNotifications(context);
         FileUtils.deleteDir(cacheDir(context));
@@ -516,6 +549,12 @@ public final class AppSelfUpdate {
     static void install(Context context, String version) {
         Context app = context.getApplicationContext();
         File apk = new File(cacheDir(app), fileName(version));
+        if (!canInstall(app)) {
+            // 系统里撤销了"安装未知应用"（或在授权页又关了）：不提交注定被系统取消的会话
+            LogUtil.i(TAG, "没有安装未知应用权限，不提交安装：" + apk);
+            MAIN.post(() -> YGOUtil.showTextToast(R.string.self_update_permission_denied));
+            return;
+        }
         new Thread(() -> {
             try {
                 commitSession(app, apk, version);

@@ -120,9 +120,23 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
 
     /**
      * 首页回到前台时调用：处理去授权回来的情况（授权了就打开开关；从更新对话框来的再开始下载，没授权就提示一句）；
+     * 从"安装"按钮去补"安装未知应用"授权的，授权已给就立即接着安装；
      * 有待弹的提示就弹一次（对局中不弹）。设置页的开关在其后的 onResume 里按偏好同步。
      */
     public static void onHomeResumed(Context home) {
+        if (AppSelfUpdate.isPendingInstall()) {
+            // 点了"安装"时发现系统里没有"安装未知应用"授权：去了系统设置，现在回来了
+            String version = AppSelfUpdate.pendingInstallVersion();
+            AppSelfUpdate.clearPendingInstall();
+            if (!AppSelfUpdate.canInstall(home)) {
+                YGOUtil.showTextToast(R.string.self_update_permission_denied);
+            } else if (version != null) {
+                // 授权已给：立刻把已校验的安装包交给系统（系统会紧接着弹安装确认）
+                LogUtil.i(TAG, "安装未知应用已授权，继续安装 " + version);
+                AppSelfUpdate.install(home, version);
+            }
+            return;
+        }
         if (AppSelfUpdate.isPendingOptIn()) {
             AppSelfUpdate.Offer optIn = AppSelfUpdate.pendingOptIn();
             AppSelfUpdate.clearPendingOptIn();
@@ -272,6 +286,38 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
         dialog.show();
     }
 
+    /**
+     * 点了"安装"、但系统里的"安装未知应用"授权已被撤销：收回授权后系统会直接把安装会话取消，
+     * 故安装前先检查，没有授权就先引导去系统设置；回来由 {@link #onHomeResumed} 接着安装。
+     */
+    private static void askInstallPermissionToInstall(Context context, String version) {
+        DialogPlus dialog = new DialogPlus(context);
+        dialog.setTitle(R.string.tip);
+        dialog.setMessage(R.string.self_update_permission_message);
+        dialog.setLeftButtonText(R.string.self_update_permission_go);
+        dialog.setLeftButtonListener((dlg, s) -> {
+            dialog.dismiss();
+            if (!goToInstallPermissionForInstall(context, version)) {
+                YGOUtil.showTextToast(R.string.self_update_permission_denied);
+            }
+        });
+        dialog.setRightButtonText(R.string.Cancel);
+        dialog.setRightButtonListener((dlg, s) -> dialog.dismiss());
+        dialog.setOnCloseLinster(dlg -> dlg.dismiss());
+        dialog.setCancelable(false);
+        dialog.show();
+    }
+
+    /** 去系统设置允许"安装未知应用"（待安装版本记在状态里），回到首页时由 {@link #onHomeResumed} 接着安装 */
+    private static boolean goToInstallPermissionForInstall(Context context, String version) {
+        AppSelfUpdate.setPendingInstall(version);
+        if (openInstallPermissionSettings(context)) {
+            return true;
+        }
+        AppSelfUpdate.clearPendingInstall();
+        return false;
+    }
+
     /** 去系统设置允许"安装未知应用"，回到首页时由 {@link #onHomeResumed} 接着处理。返回打开了系统设置 */
     private static boolean goToInstallPermission(Context context, @Nullable AppSelfUpdate.Offer optIn) {
         AppSelfUpdate.setPendingOptIn(optIn);
@@ -394,6 +440,12 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
         progress.setVisibility(View.GONE);
         dialog.setLeftButtonText(R.string.self_update_install);
         dialog.setLeftButtonListener((dlg, s) -> {
+            // 系统里的"安装未知应用"可能在下载后被撤销：先补授权再安装，否则系统会直接取消会话
+            if (!AppSelfUpdate.canInstall(context)) {
+                dialog.dismiss();
+                askInstallPermissionToInstall(context, offer.version);
+                return;
+            }
             AppSelfUpdate.install(context, offer.version);
             dialog.dismiss();
         });

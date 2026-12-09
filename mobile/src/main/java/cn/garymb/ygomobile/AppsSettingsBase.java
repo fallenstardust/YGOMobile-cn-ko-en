@@ -718,6 +718,19 @@ abstract class AppsSettingsBase {
         mSharedPreferences.putBoolean(Constants.PREF_SELF_UPDATE_PENDING_OPT_IN, pending);
     }
 
+    /**
+     * 点了"安装"、但系统里的"安装未知应用"授权已被撤销：记下待安装版本，
+     * 去系统设置补授权，回到首页授权已给就立即接着安装这个版本（进程被结束过也认得）。
+     */
+    public String getSelfUpdatePendingInstall() {
+        return mSharedPreferences.getString(Constants.PREF_SELF_UPDATE_PENDING_INSTALL, "");
+    }
+
+    public void setSelfUpdatePendingInstall(String version) {
+        mSharedPreferences.putString(Constants.PREF_SELF_UPDATE_PENDING_INSTALL,
+                version == null ? "" : version);
+    }
+
     public boolean isSensorRefresh() {
         return mSharedPreferences.getBoolean(PREF_SENSOR_REFRESH, PREF_DEF_SENSOR_REFRESH);
     }

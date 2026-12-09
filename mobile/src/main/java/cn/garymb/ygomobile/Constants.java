@@ -69,6 +69,8 @@ public interface Constants {
     boolean PREF_DEF_SELF_UPDATE = true;
     /** 应用内更新：去系统设置授权"安装未知应用"了，回到首页时按授权结果打开开关（进程被结束过也认得） */
     String PREF_SELF_UPDATE_PENDING_OPT_IN = "pref_key_self_update_pending_opt_in";
+    /** 应用内更新：点了"安装"但系统里撤销了"安装未知应用"，记下待安装版本，补完授权回到首页立即接着安装 */
+    String PREF_SELF_UPDATE_PENDING_INSTALL = "pref_key_self_update_pending_install";
 
     String PREF_CHANGE_LOG = "pref_key_change_log";
     String PREF_CHECK_UPDATE = "pref_key_about_check_update";
