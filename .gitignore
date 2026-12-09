@@ -72,3 +72,4 @@ output-metadata.json
 /mobile/libs
 /mobile/assets/data/*.sql
 /tools/incremental/.build/
+/tools/incremental/previous/
