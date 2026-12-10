@@ -415,11 +415,11 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
             // 执行添加卡片操作
             boolean rs = mDeckAdapater.AddCard(cardInfo, DeckItemType.SideCard);
             if (rs) {
-                YGOUtil.showTextToast(R.string.add_card_tip_ok);
+                YGOUtil.showTextToast(Gravity.TOP, R.string.add_card_tip_ok);
                 // 添加到历史记录
                 addDeckToHistory(mDeckAdapater.getCurrentState());
             } else {
-                YGOUtil.showTextToast(R.string.add_card_tip_fail);
+                YGOUtil.showTextToast(Gravity.TOP, R.string.add_card_tip_fail);
             }
             return rs;
         }
@@ -448,11 +448,11 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
             }
             // 处理添加结果
             if (rs) {
-                YGOUtil.showTextToast(R.string.add_card_tip_ok);
+                YGOUtil.showTextToast(Gravity.TOP, R.string.add_card_tip_ok);
                 // 添加到历史记录
                 addDeckToHistory(mDeckAdapater.getCurrentState());
             } else {
-                YGOUtil.showTextToast(R.string.add_card_tip_fail);
+                YGOUtil.showTextToast(Gravity.TOP, R.string.add_card_tip_fail);
             }
             return rs;
         }

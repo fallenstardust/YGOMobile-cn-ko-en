@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -418,7 +419,8 @@ abstract class DeckEditorManagerBase {
         if (currentDeck.mainCards.size() != preMainCount
                 || currentDeck.extraCards.size() != preExtraCount
                 || currentDeck.sideCards.size() != preSideCount) {
-            YGOUtil.showTextToast(mStringManager.getSystemString(1410, "副卡组替换不能改变卡组张数"));
+            // 卡组编辑相关提示统一走屏幕顶部：底部会被搜索输入框的输入法挡住（用户规格）
+            YGOUtil.showTextToast(Gravity.TOP, mStringManager.getSystemString(1410, "副卡组替换不能改变卡组张数"));
             return;
         }
         List<Integer> main = new ArrayList<>();
@@ -496,7 +498,7 @@ abstract class DeckEditorManagerBase {
                 }
 
                 if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
-                YGOUtil.showTextToast(DataManager.get().getStringManager().getSystemString(1338, "删除成功"));
+                YGOUtil.showTextToast(Gravity.TOP, DataManager.get().getStringManager().getSystemString(1338, "删除成功"));
             }
         });
     }
@@ -505,7 +507,7 @@ abstract class DeckEditorManagerBase {
         // 卡包档案里的 ydk 没有实体文件可写：写回会在磁盘上造出“xxx.ypk!/pack/xxx.ydk”这种垃圾文件
         if (isReadonly || DeckUtil.isArchiveYdk(currentDeckFilePath)) return;
         if (currentDeckFilePath == null || currentDeckFilePath.isEmpty()) {
-            YGOUtil.showTextToast("请先选择或另存卡组");
+            YGOUtil.showTextToast(Gravity.TOP, "请先选择或另存卡组");
             return;
         }
         File deckFile = new File(currentDeckFilePath);
@@ -515,7 +517,7 @@ abstract class DeckEditorManagerBase {
             //已落盘内容成为历史原点：undo 回到这里时不再算“已修改”
             if (historyPanel != null) historyPanel.markOrigin();
             if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
-            YGOUtil.showTextToast(DataManager.get().getStringManager().getSystemString(1335, "保存成功"));
+            YGOUtil.showTextToast(Gravity.TOP, DataManager.get().getStringManager().getSystemString(1335, "保存成功"));
             if (listener != null) listener.onDeckSaved();
             //保存到本地成功后，同步上传到卡组广场云端（萌卡账号已登录时）
             syncDeckUploadToCloud(deckFile, false);
@@ -527,7 +529,7 @@ abstract class DeckEditorManagerBase {
         if (etDeckName == null) return;
         String name = etDeckName.getText().toString().trim();
         if (name.isEmpty()) {
-            YGOUtil.showTextToast("请输入卡组名称");
+            YGOUtil.showTextToast(Gravity.TOP, "请输入卡组名称");
             return;
         }
         File deckFile = new File(AppsSettings.get().getDeckDir(), name + ".ydk");
@@ -546,7 +548,7 @@ abstract class DeckEditorManagerBase {
             AppsSettings.get().saveSettings("lastcategory", uncatName);
             AppsSettings.get().saveSettings("lastdeck", name);
             if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
-            YGOUtil.showTextToast("卡组已保存为：" + name);
+            YGOUtil.showTextToast(Gravity.TOP, "卡组已保存为：" + name);
             if (listener != null) listener.onDeckSaved();
             //另存为相当于新建卡组：向云端申请新的 deckId 后再上传（萌卡账号已登录时）
             syncDeckUploadToCloud(deckFile, true);
