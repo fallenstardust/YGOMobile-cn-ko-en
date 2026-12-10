@@ -229,14 +229,19 @@ public abstract class CardSearcherManagerBase {
 
 
     /**
-     * 结果计数格只显示统计数字（用户规格：不再带“搜索结果:”前缀），搜索中走省略号
+     * 结果计数格文案 = 系统字符串 1333「搜索结果:」前缀 + 统计数字（用户规格：前缀加回来，
+     * 文案统一走 getSystemString 取多语言版本），搜索中前缀后接省略号
      */
     protected void showSearchResultCount(int count) {
-        if (tvSearchResult != null) tvSearchResult.setText(String.valueOf(count));
+        if (tvSearchResult != null) {
+            tvSearchResult.setText(mStringManager.getSystemString(1333, "搜索结果:") + count);
+        }
     }
 
     protected void showSearchResultSearching() {
-        if (tvSearchResult != null) tvSearchResult.setText("…");
+        if (tvSearchResult != null) {
+            tvSearchResult.setText(mStringManager.getSystemString(1333, "搜索结果:") + "…");
+        }
     }
 
     /**

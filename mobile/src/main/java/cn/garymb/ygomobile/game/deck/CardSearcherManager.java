@@ -73,8 +73,8 @@ public class CardSearcherManager extends CardSearcherManagerBase {
     }
 
     public void setupLabels() {
-        // 结果计数格不再拼“搜索结果:”前缀（用户规格：只显统计数字），
-        // 所以这里不再取系统字符串 1333
+        // 结果计数格文案（系统字符串 1333「搜索结果:」前缀 + 数字）由
+        // CardSearcherManagerBase#showSearchResultCount 统一拼接
         // 筛选按钮文字复用 gframe 既有系统字符串（对齐 game.cpp wFilter）：
         // btnEffectFilter 1326 效果 / btnMarksFilter 1374 连接标记
         if (btnFilterEffect != null) btnFilterEffect.setText(mStringManager.getSystemString(1326, "效果"));
@@ -94,6 +94,9 @@ public class CardSearcherManager extends CardSearcherManagerBase {
         applyAvailDisplay();
         refreshResultViewModeIcon();
         applyResultLayout();
+        // 新建视图树时按当前结果数先刷一次计数格：空结果也走「搜索结果: 0」前缀口径，
+        // 不残留 XML 默认的裸数字
+        showSearchResultCount(searchResults.size());
     }
 
     /**
