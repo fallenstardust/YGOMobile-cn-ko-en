@@ -805,7 +805,9 @@ public class YesOrNoDialog extends YesOrNoDialogBase {
         dismissNoticeDialog();
         View region = gameDialogRegion(activity);
         if (region == null || !region.isShown()) {
-            SafeToast.show(activity, text, Toast.LENGTH_LONG);
+            // 残局/决斗界面未就绪时的知会回退：固定在屏幕中部显示，底部 Toast 会落在
+            // 聊天行与输入法一带（用户规格）
+            SafeToast.showCenter(activity, text, Toast.LENGTH_LONG);
             SoundManager sm = activity.getSoundManager();
             if (sm != null) sm.playSoundEffect(SoundManager.SFX.INFO);
             // 菜单态只能退化成 Toast（没有可点的确定键），否则等回调的一方会挂在无窗状态

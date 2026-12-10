@@ -5,6 +5,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Message;
 import android.util.Log;
+import android.view.Gravity;
 import android.widget.Toast;
 
 import java.lang.reflect.Field;
@@ -94,6 +95,26 @@ public final class SafeToast {
             show(Toast.makeText(context, resId, duration));
         } catch (Throwable t) {
             Log.w(TAG, "toast 构造失败，忽略资源提示 " + resId, t);
+        }
+    }
+
+    /**
+     * 屏幕中部文本提示（{@link Gravity#CENTER}）：专供决斗界面未就绪/残局等场景的知会类
+     * 文本回退通道（见 {@code YesOrNoDialog.showMessageDialog} 与
+     * {@code GameFieldControllerBase.showHint}）。默认的底部 Toast 会落在聊天行与输入法一带，
+     * 既不醒目也会挡住正在进行的输入，故改居中显示（用户规格）。
+     */
+    public static void showCenter(Context context, CharSequence text, int duration) {
+        if (context == null) {
+            Log.w(TAG, "showCenter(): context 为空，放弃提示 " + text);
+            return;
+        }
+        try {
+            Toast toast = Toast.makeText(context, text, duration);
+            toast.setGravity(Gravity.CENTER, 0, 0);
+            show(toast);
+        } catch (Throwable t) {
+            Log.w(TAG, "居中 toast 构造失败，忽略本次提示", t);
         }
     }
 

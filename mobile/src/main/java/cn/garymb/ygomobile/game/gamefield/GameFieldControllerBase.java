@@ -310,12 +310,13 @@ abstract class GameFieldControllerBase implements GameFieldView.OnCardClickListe
      * 临时知会类提示（撤回结果、HINT_MESSAGE、服务器知会等）：显示在 tvHintMessage
      * 原本位置，durationMs 到时自动隐藏；选择/等待类通讯提示（对齐 gframe stHintMsg，
      * 文本均来自 strings.conf 系统字符串）仍走 showDuelHint 持续显示通道，互不影响。
-     * 决斗界面未显示（大厅/建主机流程）时退回 Toast，避免知会文本丢失。
+     * 决斗界面未显示（大厅/建主机/残局启动阶段）时退回屏幕中部 Toast，避免知会文本丢失
+     * （底部 Toast 会落在聊天行与输入法一带，用户规格）。
      */
     public void showHint(String msg, int durationMs) {
         View gameRight = activity.findViewById(R.id.layout_game_right);
         if (gameRight == null || !gameRight.isShown()) {
-            SafeToast.show(activity, msg, durationMs > 2000
+            SafeToast.showCenter(activity, msg, durationMs > 2000
                     ? android.widget.Toast.LENGTH_LONG : android.widget.Toast.LENGTH_SHORT);
             return;
         }
