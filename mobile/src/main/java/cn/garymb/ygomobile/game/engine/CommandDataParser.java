@@ -185,6 +185,9 @@ public class CommandDataParser {
     }
 
     public void parseBattleCmd(ByteBuffer data) {
+        // 空/残包守卫：无此闸门时下面首字节 data.get() 会抛 BufferUnderflow，
+        // 异常中断会让本批命令态停在已清空状态（菜单与可发动列表全空），表现为决斗卡死
+        if (data == null || !data.hasRemaining()) return;
         engine.clearCommandFlags();
         engine.resetFieldCommandHints();
         int selectingPlayer = data.get() & 0xFF;
@@ -244,6 +247,8 @@ public class CommandDataParser {
     }
 
     public void parseIdleCmd(ByteBuffer data) {
+        // 空/残包守卫：同 parseBattleCmd，避免 BufferUnderflow 中断把命令态留在已清空状态
+        if (data == null || !data.hasRemaining()) return;
         engine.clearCommandFlags();
         engine.resetFieldCommandHints();
         int selectingPlayer = data.get() & 0xFF;
@@ -370,6 +375,11 @@ public class CommandDataParser {
                 }
                 engine.activatableCards.add(new GameEngine.CmdCardInfo(card, code, desc, flag, i));
                 registerCommandEffect(card, code, desc, flag);
+            } else {
+                // 可发动项找不到活卡对象：菜单将无处可挂「发动」（点堆叠只剩查看列表）。
+                // 落日志供定位（卡码/控制者/区域/序号均为报文原值），不影响其它项解析
+                Log.w(TAG, "idle activatable: no live card at " + lpl + "/0x"
+                        + Integer.toHexString(loc) + "/" + seq + " code=" + code);
             }
         }
 

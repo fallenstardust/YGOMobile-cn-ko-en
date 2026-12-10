@@ -67,6 +67,8 @@ public class GameActions {
         if (engine.listener != null) engine.listener.onResponseSent();
         // 残局：无网络，应答经引擎泵线程喂回本地决斗引擎（对齐 SingleMode::SetResponse）
         if (engine.isSingleMode) {
+            Log.i("GameActions", "response -> single mode, len="
+                    + (responseData == null ? 0 : responseData.length));
             engine.singleRunner.submitResponse(responseData);
             return;
         }

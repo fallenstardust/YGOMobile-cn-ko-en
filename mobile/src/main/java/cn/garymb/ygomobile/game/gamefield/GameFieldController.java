@@ -567,12 +567,20 @@ public class GameFieldController extends GameFieldControllerBase {
             }
             return;
         }
-        ClientCard card = engine.getField().getCard(player, location, sequence);
-        if (card == null) {
+        ClientCard clicked = engine.getField().getCard(player, location, sequence);
+        if (clicked == null) {
+            // 堆叠区拾取序号与列表空洞错位时的兜底：按该区最后一张非空卡（堆顶）重取。
+            // 点额外/卡组等堆叠时一旦这里返回 null，整次点击会直接静默丢光（命令菜单不弹），
+            // 残局“点对方额外卡组表侧卡无反应”即此类形态。
+            clicked = lastCardInPile(engine.getField(), player, location);
+        }
+        if (clicked == null) {
             dismissCmdMenu();
             hideFieldStatusTip();
             return;
         }
+        // 后续分支与延后执行的详情刷新都捕获同一个引用：兜底重取后仍保持 final
+        final ClientCard card = clicked;
         // 持有超量素材的怪兽，以及卡组/额外/墓地/除外堆叠区，弹出含「查看」的命令菜单，
         // 并把该卡在通讯中可执行的其他命令（发动/特殊召唤/攻击等）一并列出
         boolean isPile = (location == 0x01 || location == 0x40
@@ -602,6 +610,25 @@ public class GameFieldController extends GameFieldControllerBase {
         } else {
             scheduleFieldStatusTip(fieldView, card, player, location, sequence, tapX, tapY);
         }
+    }
+
+    /**
+     * 堆叠区兜底取卡：返回该侧该区最后一张非空卡（堆顶）。仅对卡组/额外/墓地/除外生效，
+     * 其余区域或空区返回 null。用于点击拾取给出的序号与列表空洞错位（定长 null 填充结构
+     * 被重建/裁剪后序号未必对齐）时仍能弹菜单，而不是整次点击静默丢弃。
+     */
+    private static ClientCard lastCardInPile(GameField field, int player, int location) {
+        if (field == null) return null;
+        boolean isPile = (location == 0x01 || location == 0x40
+                || location == 0x10 || location == 0x20);
+        if (!isPile) return null;
+        List<ClientCard> list = field.players[player & 1].getLocationList(location);
+        if (list == null) return null;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            ClientCard c = list.get(i);
+            if (c != null) return c;
+        }
+        return null;
     }
 
     @Override

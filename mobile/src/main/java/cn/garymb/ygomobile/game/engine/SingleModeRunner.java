@@ -94,6 +94,17 @@ public final class SingleModeRunner {
     /** UI 应答队列：{@code submitResponse} 入队，pump 线程在 process 循环间排空并喂引擎 */
     private final ArrayDeque<byte[]> responseQueue = new ArrayDeque<>();
 
+    /**
+     * 本批引擎消息里是否出现过「需要玩家应答的询问」（MSG_SELECT_10~26、猜拳 132、
+     * 宣言 140~143）：pump 只在真的收到询问时才阻塞等待应答。旧实现只看
+     * {@code PROCESSOR_WAITING} 位，而引擎可能把 HINT 回执与 WAITING 位放在同一批返回——
+     * 此时询问（如宣言）已完成，再等一个不存在的询问会让泵永久挂起（表现为宣言成功后
+     * 卡不加入、连锁不结束）。
+     */
+    private boolean batchHasQuestion;
+    /** 空闲态心跳日志的最近打印时刻（每秒最多一条） */
+    private long lastIdleLogMs;
+
     /** 合成 UPDATE_DATA 切片块的区域卡数提供者；引擎原生流不产 6/7，仅为满足 slice 签名 */
     private final ReplayMessageSlicer.ZoneBlocks zones =
             (player, location) -> pduel == 0L ? 0
@@ -119,6 +130,14 @@ public final class SingleModeRunner {
         engine.advanceSessionEpoch();
         epoch = engine.sessionEpoch();
         engine.isSingleMode = true;
+        // 新一局残局复位消息闸门：上一场（联机/录像）若遗留动画持闸或确认弹窗持闸，
+        // 残局消息会在主线程 pendingMsgs 里静默挂起（表现为宣言应答后引擎输出全部
+        // 不派发、卡不加入、连锁图标不消失）
+        engine.animGateClosed = false;
+        engine.dialogGateHeld = false;
+        engine.animHoldUntilMs = 0L;
+        engine.mainHandler.removeCallbacks(engine.animGatePoller);
+        engine.mainHandler.removeCallbacks(engine.animGateFailsafe);
         running = true;
         finished = false;
         endWithResult = false;
@@ -155,12 +174,36 @@ public final class SingleModeRunner {
         }
     }
 
-    /** UI 应答入口（由 GameActions.sendResponse 在残局态转发）：补齐 256 字节缓冲后入队。 */
+    /**
+     * UI 应答入口（由 GameActions.sendResponse 在残局态转发）。
+     * <p>整型应答（不超过 4 字节：是否/选项/发动索引/宣言卡号等）保留原长，由
+     * {@link #drainResponses()} 走官方 {@code set_responsei}（与 C++ DuelClient::SetResponseI
+     * 同一条路径）；选卡/选格等多字节应答仍补齐到 256 字节走 {@code set_responseb}
+     * （其底层 memcpy 固定读 256 字节，短缓冲会越界）。
+     */
     public void submitResponse(byte[] responseData) {
-        if (!running || pduel == 0L) return;
-        byte[] resb = new byte[RESPONSE_BUF_LEN];
-        int len = Math.min(responseData == null ? 0 : responseData.length, RESPONSE_BUF_LEN - 1);
-        if (len > 0) System.arraycopy(responseData, 0, resb, 0, len);
+        if (!running || pduel == 0L) {
+            Log.w(TAG, "submitResponse dropped: running=" + running + " pduel=" + pduel);
+            return;
+        }
+        if (responseData == null || responseData.length == 0) {
+            Log.w(TAG, "submitResponse dropped: empty response");
+            return;
+        }
+        byte[] resb;
+        if (responseData.length <= 4) {
+            resb = Arrays.copyOf(responseData, 4);
+        } else {
+            resb = new byte[RESPONSE_BUF_LEN];
+            System.arraycopy(responseData, 0, resb, 0,
+                    Math.min(responseData.length, RESPONSE_BUF_LEN - 1));
+        }
+        if (resb.length == 4) {
+            Log.i(TAG, "submitResponse len=4 value=" + ((resb[0] & 0xFF)
+                    | ((resb[1] & 0xFF) << 8) | ((resb[2] & 0xFF) << 16) | ((resb[3] & 0xFF) << 24)));
+        } else {
+            Log.i(TAG, "submitResponse len=" + resb.length);
+        }
         synchronized (responseQueue) {
             responseQueue.offer(resb);
             responseQueue.notifyAll();   // 唤醒阻塞在 waitForResponse 的 pump 线程
@@ -242,14 +285,21 @@ public final class SingleModeRunner {
                 if (flag == OcgDuelEngine.PROCESSOR_END) {
                     break;   // 引擎自然结束（MSG_WIN 已在流里，pumpAnalyze 已置 finished）
                 }
-                // 引擎停在需要玩家应答的 SELECT（PROCESSOR_WAITING 且本批消息非空）：绝不可继续调
-                // 用 process()，否则引擎会以未更新的 returns 反复重校验同一询问，逐轮输出
-                // MSG_RETRY（日志里 replayLastGameMsg 反复 msgType=6 的根因）。必须阻塞至应答入队
-                //（对齐 C++ SinglePlayAnalyze 在 ClientAnalyze(SELECT) 后 singleSignal.Wait 的语义）。
-                // 确认类消息后的纯 PROCESSOR_WAIT 屏障返回 WAITING 时缓冲区已空(len==0)，不落入此分支。
-                if (flag == OcgDuelEngine.PROCESSOR_WAITING && len > 0) {
+                // 引擎停在需要玩家应答的 SELECT（PROCESSOR_WAITING 且本批消息非空）：
+                // 必须阻塞至应答入队，否则引擎会以未更新的 returns 反复重校验同一询问
+                //（对齐 C++ SinglePlayAnalyze 在 ClientAnalyze(SELECT) 后 singleSignal.Wait）。
+                // 等待条件额外要求「本批真的含有询问」：引擎可能把 HINT 回执与 WAITING
+                // 位放在同一批返回，此时询问已完成，再等会让泵永久挂起
+                if (flag == OcgDuelEngine.PROCESSOR_WAITING && len > 0 && batchHasQuestion) {
+                    Log.i(TAG, "wait for response, queue=" + responseQueue.size());
                     waitForResponse();
+                    Log.i(TAG, "wait returned, queue=" + responseQueue.size());
                 } else if (len == 0) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastIdleLogMs > 1000L) {
+                        lastIdleLogMs = now;
+                        Log.i(TAG, "process idle flag=" + flag);
+                    }
                     sleep(2);   // 无消息且非等应答（确认屏障）：下轮 process 自然推进
                 }
             }
@@ -277,6 +327,7 @@ public final class SingleModeRunner {
 
     /** 切出一条引擎消息缓冲区（[消息号][体] 可含多条），逐条交给 {@link #handle}。 */
     private void pumpAnalyze(byte[] buf) {
+        batchHasQuestion = false;
         ByteBuffer bb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN);
         while (bb.hasRemaining() && running && !finished) {
             int type = bb.get() & 0xFF;
@@ -297,6 +348,27 @@ public final class SingleModeRunner {
      * AI_NAME / SHOW_HINT 由本类直接处理（UTF-8 解码），不投喂管线（管线按 UTF-16 解析，编码不符）。
      */
     private void handle(int type, byte[] body) {
+        // 关键消息无条件落 INFO（真机 Logcat 默认不收 DEBUG，旧写法使流水不可见）：
+        // 残局「宣言后无后续」类反馈据此判断引擎是否已越过询问
+        // （1=RETRY、2=HINT、50=MSG_MOVE、71/74=连锁推进/结束、10/11=战斗/主阶指令）
+        final int bodyLen = body == null ? 0 : body.length;
+        // 询问类消息（MSG_SELECT_* 10~26、猜拳 132、宣言 140~143）：本批存在询问才需要
+        // 在下一轮阻塞等应答（见 runPump 循环的等待条件）
+        if ((type >= 10 && type <= 26) || type == 132 || (type >= 140 && type <= 143)) {
+            batchHasQuestion = true;
+        }
+        switch (type) {
+            case 1: case 2: case 50: case 71: case 74: case 10: case 11: case 13: case 14: case 142: {
+                Log.i(TAG, "single msg type=" + type + " len=" + bodyLen);
+                break;
+            }
+            default: {
+                if (Log.isLoggable(TAG, Log.DEBUG)) {
+                    Log.d(TAG, "single msg type=" + type + " len=" + bodyLen);
+                }
+                break;
+            }
+        }
         switch (type) {
             // SELECT_BATTLECMD / SELECT_IDLECMD：对齐 SinglePlayRefresh 先于 ClientAnalyze——
             // 先注入区域刷新（合成 UPDATE_DATA），再投喂 SELECT 本身，使 SELECT 成为管线缓存
@@ -322,8 +394,38 @@ public final class SingleModeRunner {
                 return;
             }
             case MSG_HINT:
-                // 对齐 SinglePlayAnalyze：仅 player==0 才 ClientAnalyze（对手操作提示不展示）
-                if (body.length >= 2 && (body[1] & 0xFF) != 0) return;
+                // hint 类型/玩家落一条 INFO（真机可见）：8=HINT_CODE（宣言卡号回执），
+                // 用于区分「宣言成功」与「效果阶段的其他提示」
+                if (body.length >= 2) {
+                    Log.i(TAG, "hint type=" + (body[0] & 0xFF) + " player=" + (body[1] & 0xFF));
+                }
+                // 对齐 single_mode.cpp SinglePlayAnalyze L196-225 的分流：
+                //   HINT_EVENT/MESSAGE/SELECTMSG/EFFECT 只收 player==0；
+                //   HINT_OPSELECTED/NUMBER/RACE/ATTRIB/CODE 只收 player==1；
+                //   HINT_CARD/ZONE 全收；其余不投喂。
+                // 旧实现「player != 0 一律丢弃」会把宣言卡号回执（HINT_CODE）、
+                // 对手选项回执（HINT_OPSELECTED）等整类提示吞掉
+                if (body.length < 2) return;
+                switch (body[0] & 0xFF) {
+                    case 1:  // HINT_EVENT
+                    case 2:  // HINT_MESSAGE
+                    case 3:  // HINT_SELECTMSG
+                    case 5:  // HINT_EFFECT
+                        if ((body[1] & 0xFF) != 0) return;
+                        break;
+                    case 4:  // HINT_OPSELECTED
+                    case 6:  // HINT_RACE
+                    case 7:  // HINT_ATTRIB
+                    case 8:  // HINT_CODE
+                    case 9:  // HINT_NUMBER
+                        if ((body[1] & 0xFF) != 1) return;
+                        break;
+                    case 10: // HINT_CARD
+                    case 11: // HINT_ZONE
+                        break;
+                    default:
+                        return;
+                }
                 feedMessage(type, body);
                 return;
             case MSG_MATCH_KILL:
@@ -493,7 +595,17 @@ public final class SingleModeRunner {
                 resb = responseQueue.poll();
             }
             if (resb == null) return;
-            OcgDuelEngine.setResponseB(d, resb);
+            // 整型应答（是否/选项/发动索引/宣言卡号）走官方 set_responsei，与 C++ 的
+            // DuelClient::SetResponseI 同路径；选卡/选格等多字节应答才走 set_responseb
+            if (resb.length == 4) {
+                int v = (resb[0] & 0xFF) | ((resb[1] & 0xFF) << 8)
+                        | ((resb[2] & 0xFF) << 16) | ((resb[3] & 0xFF) << 24);
+                Log.i(TAG, "drain response int=" + v);
+                OcgDuelEngine.setResponseI(d, v);
+            } else {
+                Log.i(TAG, "drain response bytes=" + resb.length);
+                OcgDuelEngine.setResponseB(d, resb);
+            }
         }
     }
 

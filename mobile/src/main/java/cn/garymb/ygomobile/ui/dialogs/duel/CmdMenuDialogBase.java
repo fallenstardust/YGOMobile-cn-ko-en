@@ -327,7 +327,14 @@ abstract class CmdMenuDialogBase {
             return;
         }
 
-        final List<GameEngine.CmdCardInfo> actList = matchCmdCards(engine.activatableCards, card);
+        List<GameEngine.CmdCardInfo> actList = matchCmdCards(engine.activatableCards, card);
+        if (actList.isEmpty()) {
+            // 整堆聚合兜底：主判据要求可发动项与点击卡的控制者/区域一致；若活卡对象的控制者
+            // 字段与点击侧不一致（占位卡重建、视角翻转等），整堆会失配而菜单只剩「查看列表」——
+            // 桌面版对堆叠区一律按整堆 cmdFlag 聚合（event_handler.cpp L1375-1384），任一张
+            // 可发动就出「发动」，故此处改按「堆内有带 COMMAND_ACTIVATE 的卡」+ 同区域关联回取
+            actList = matchPileAggregate(engine.activatableCards, engine.getField(), card);
+        }
         if (!actList.isEmpty()) {
             if (isPileLocation(card.location)) {
                 // 堆叠区（墓地/除外/卡组/额外）点「发动」：始终先弹该区所有可发动卡片的列表，
@@ -366,6 +373,34 @@ abstract class CmdMenuDialogBase {
         // 堆叠区的「查看列表」固定收尾于命令之后
         options.add(viewListText());
         actions.add(() -> showViewList(card, engine));
+    }
+    /** 堆叠区「发动」的整堆聚合兜底（对齐 event_handler.cpp L1375-1384：点击额外/墓地/除外等
+     *  堆叠区时把整堆每张卡的 cmdFlag 聚合，任一张可发动就出「发动」）。
+     *  <p>与 {@link #matchCmdCards} 的区别：后者要求可发动记录与点击卡的控制者一致；本方法只按
+     *  区域关联，且先用「堆内确有 COMMAND_ACTIVATE 标记」作闸门，覆盖控制者字段不一致或活卡
+     *  对象被重建后整堆失配、菜单只剩「查看列表」的情形（残局对方额外卡组的表侧卡发动即此）。
+     */
+    protected static List<GameEngine.CmdCardInfo> matchPileAggregate(List<GameEngine.CmdCardInfo> src,
+                                                                    GameField field, ClientCard pileCard) {
+        List<GameEngine.CmdCardInfo> out = new ArrayList<>();
+        if (src == null || field == null || pileCard == null) return out;
+        boolean anyActivatable = false;
+        List<ClientCard> list = field.players[pileCard.controler & 1].getLocationList(pileCard.location);
+        if (list != null) {
+            for (ClientCard c : list) {
+                if (c != null && (c.cmdFlag & GameEngine.COMMAND_ACTIVATE) != 0) {
+                    anyActivatable = true;
+                    break;
+                }
+            }
+        }
+        if (!anyActivatable) return out;
+        for (GameEngine.CmdCardInfo info : src) {
+            ClientCard c = info.card;
+            if (c == null || c.location != pileCard.location) continue;
+            out.add(info);
+        }
+        return out;
     }
     /** 是否列表中全部命令项都属于同一张卡（多则同卡多效果，少则堆叠区不同卡） */
     protected static boolean allSameCard(List<GameEngine.CmdCardInfo> infos) {
