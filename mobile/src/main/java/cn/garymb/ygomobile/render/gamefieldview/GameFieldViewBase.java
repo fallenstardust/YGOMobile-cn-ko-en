@@ -53,15 +53,15 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
         /** 点击未命中卡片（空白处/场内阶段按钮/无卡区域）：宿主据此隐藏状态悬浮标签 */
         void onFieldBlankClick(float tapX, float tapY);
 
-        /** 长按命中卡片：x/y 为视图内触点坐标（状态悬浮标签锚定用）；按住不抬起移到
-         *  另一张卡时以同一回调再次下发（逐卡切换卡片详情与状态气泡，同样不发应答/不弹命令菜单）。
-         *  命中时视图侧会把选中链（金色呼吸外框、手卡抬升、SetShowMark 对象图标与展示格
-         *  overlay）同步改随该格，与点击该卡所见完全一致，但不触及任何通讯选择态。
-         *  长按起点落在卡片以外的区域时本回调不发出，但随后按住滑过卡片同样以本回调下发；
+        /** 按住命中卡片（ACTION_DOWN 即触发，不影响短按点击）：x/y 为视图内触点坐标（状态悬浮标签
+         *  锚定用）；按住不抬起、滑过另一张卡时以同一回调再次下发（逐卡切换卡片详情与状态气泡，
+         *  同样不发应答/不弹命令菜单）。命中时视图侧会把选中链（金色呼吸外框、手卡抬升、SetShowMark
+         *  对象图标与展示格 overlay）同步改随该格，与点击该卡所见完全一致，但不触及任何通讯选择态。
+         *  按下点落在卡片以外的区域时本回调不发出，但随后按住滑过卡片同样以本回调下发；
          *  起点在场上空格时该格仍按点按口径接管（清卡片选中态 + 铺 selfield） */
         void onFieldLongPress(int player, int location, int sequence, float x, float y);
 
-        /** 长按手势结束（抬手/取消）：宿主据此隐藏状态悬浮标签 */
+        /** 按住手势结束（抬手/取消）：宿主据此隐藏状态悬浮标签 */
         void onFieldLongPressEnd();
 
         /** 点击场地中央 conti_act（待效果结算）堆叠：宿主弹出「效果处理」命令菜单
@@ -301,7 +301,7 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
     public void clearClickSelection() {
         clearSelection();
         applyShowMarks(null);
-        if (picker != null) picker.resetLongPressHold();
+        if (picker != null) picker.resetHoldBrowse();
     }
 
     /**
@@ -348,7 +348,7 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
     }
 
     /**
-     * 是否有手指正在决斗场上按住浏览（长按已成立、尚未抬手/取消；起点命中卡片或卡片以外
+     * 是否有手指正在决斗场上按住浏览（按下即开启、尚未抬手/取消；起点命中卡片或卡片以外
      * 区域均可）：由 {@link FieldTouchPicker} 的按住登记决定。供外部点击取消选中的归属判定使用——
      * 手指还按在场上时，该手势的选中链归决斗场所有，其它窗口（可拖动弹窗、命令菜单等）
      * 上的并发触摸不得把这份选中抹掉
@@ -566,28 +566,32 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
     }
 
     /**
-     * 长按手势统一入口（见 {@link #dispatchTap}）
+     * 按住浏览入口：ACTION_DOWN 即调用（用户规格：不再等长按超时，按住不松开立刻触发）。
+     * 按下点命中卡片时拾取该卡（选中链与点击所见一致）并以
+     * {@link OnCardClickListener#onFieldLongPress} 通知宿主显示卡详/气泡；命中非卡片区域时同样
+     * 开启浏览（滑过哪张卡就出哪张卡详情）；短按抬手仍由点按拾取处理点击。
+     * 同手势内的滑动见 {@link #dispatchHoldMove}。
      */
-    public void dispatchLongPress(float x, float y) {
-        picker.handleLongPress(x, y);
+    public void dispatchHoldStart(float x, float y) {
+        picker.handleHoldStart(x, y);
     }
 
     /**
-     * 按住浏览入口（长按成立后同一手势内的 ACTION_MOVE）：手指滑过哪张卡就刷新哪张卡的详情，
-     * 与 {@link #dispatchLongPress} 同样不发应答/不弹命令菜单。长按起点落在卡片以外的区域
+     * 按住浏览移动入口（按下后同一手势内的 ACTION_MOVE）：手指滑过哪张卡就刷新哪张卡的详情，
+     * 与 {@link #dispatchHoldStart} 同样不发应答/不弹命令菜单。按下点落在卡片以外的区域
      * 同样进入浏览（滑过卡片即出详情）；滑过的手卡随手抬起，手指离开即回落原位
      *（见 {@link FieldCardRenderer#handLift} 的手卡悬停语义）。两个入口都会把选中链
      *（外框/手卡抬升/SetShowMark/展示格 overlay）改随按住格，
      * 与点击该卡完全同口径（见 {@code FieldTouchPicker#applyCardSelection}）
      */
-    public void dispatchLongPressMove(float x, float y) {
-        picker.handleLongPressMove(x, y);
+    public void dispatchHoldMove(float x, float y) {
+        picker.handleHoldMove(x, y);
     }
 
-    /** 复位按住浏览登记（新按下 / 抬手、取消）：下个手势重新以长按起点卡为准。
-     *  只清按住登记而不清选中态：长按查看过的卡与点击过它一样保持选中，直到点了其它位置 */
-    public void resetLongPressHold() {
-        if (picker != null) picker.resetLongPressHold();
+    /** 复位按住浏览登记（新按下 / 抬手、取消）：下个手势重新以按下点为准。
+     *  只清按住登记而不清选中态：按住查看过的卡与点击过它一样保持选中，直到点了其它位置 */
+    public void resetHoldBrowse() {
+        if (picker != null) picker.resetHoldBrowse();
     }
 
     /**
@@ -599,10 +603,11 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
 
     /**
      * 阶段按钮按下态入口：控制器在 ACTION_DOWN 时调用，命中的按钮即刻换按下图（sbutton_p），
-     * 与后续点击命中同一判定，使按下反馈与实际响应一致
+     * 与后续点击命中同一判定，使按下反馈与实际响应一致；返回是否命中按钮
+     *（命中时控制器跳过按住浏览，避免把按钮下方的卡拾取出来）
      */
-    public void dispatchPhaseButtonPressStart(float x, float y) {
-        if (phase != null) phase.handlePhaseButtonPress(x, y);
+    public boolean dispatchPhaseButtonPressStart(float x, float y) {
+        return phase != null && phase.handlePhaseButtonPress(x, y);
     }
 
     /** 阶段按钮按下态结束入口（ACTION_UP/CANCEL） */

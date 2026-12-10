@@ -606,16 +606,17 @@ public class GameFieldController extends GameFieldControllerBase {
 
     @Override
     public void onFieldLongPress(int player, int location, int sequence, float x, float y) {
-        Log.d(TAG, "Long press: p=" + player + " loc=" + location + " seq=" + sequence);
-        // 用户规格：按住卡片与点击卡片一样显示卡片详情——任何场合长按场上/手卡/堆叠区的卡
+        Log.d(TAG, "Hold card: p=" + player + " loc=" + location + " seq=" + sequence);
+        // 用户规格：按住卡片与点击卡片一样显示卡片详情——任何场合按住场上/手卡/堆叠区的卡
         // 都刷新详情面板（原先只在选卡会话内且限候选卡才响应，普通场景按住毫无反应）。
-        // GestureDetector 已识别为长按的手势不会再派发 onSingleTapUp，故会话中长按候选卡
-        // 只查看卡片、不会发出任何应答；长按也不弹命令菜单（状态气泡同样展示，见下方）。
+        // 按住浏览自 ACTION_DOWN 即开启（不再等长按超时）：短按抬起仍走点击（弹菜单/发应答），
+        // 长按（超过系统阈值）或拖动后的抬手不派发点按拾取，故会话中按住候选卡只查看卡片、
+        // 不会发出任何应答；按住也不弹命令菜单（状态气泡同样展示，见下方）。
         // 选中链（金色呼吸外框、手卡抬升、SetShowMark 对象图标、展示格 selfield/连接箭头）
         // 已由视图侧在命中时直接接管（FieldTouchPicker#applyCardSelection），本回调不需也不得
         // 再重复置位；它不调 onCardClick，故与点按的唯二差别就是不发应答与不弹菜单。
-        // 按住浏览（同一手势内手指移到另一张卡）复用本入口：视图侧逐次拾取并只在命中卡
-        // 变化时下发（FieldTouchPicker#handleLongPressMove），语义与本处完全一致——详情与气泡同步切换
+        // 按住浏览（同一手势内手指滑过另一张卡）复用本入口：视图侧逐次拾取并只在命中卡
+        // 变化时下发（FieldTouchPicker#handleHoldMove），语义与本处完全一致——详情与气泡同步切换
         if (engine == null) return;
         ClientCard card = engine.getField().getCard(player, location, sequence);
         if (card == null) return;

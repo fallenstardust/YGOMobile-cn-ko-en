@@ -12,7 +12,7 @@ import cn.garymb.ygomobile.game.gamefield.ClientCard;
  * 触摸拾取（射线反投影，GameFieldView「触摸拾取」分栏）。
  * <p>
  * 手势识别（GestureDetector）已迁移至 GameFieldViewController，其识别出手势后经门面
- * {@code dispatchTap}/{@code dispatchLongPress}/{@code dispatchLongPressMove}/{@code resetLongPressHold}
+ * {@code dispatchTap}/{@code dispatchHoldStart}/{@code dispatchHoldMove}/{@code resetHoldBrowse}
  * （另有 {@code dispatchLongPressEnd}）回调本类完成拾取与业务回调分发，拾取逻辑与旧 Canvas 版一致。
  * 绘制做了 X 镜像：命中点须镜像还原到真实场地坐标
  * 后再与卡数据比较。射线反投影用 {@link FieldCamera#pickInvVPSnapshot()} 的视逆投影快照，
@@ -102,13 +102,15 @@ final class FieldTouchPicker {
     }
 
     /**
-     * 长按手势统一入口：命中卡片才刷新详情与状态气泡（不弹菜单、不发应答），并把该卡登记为
-     * 按住浏览的起点，后续手指在同一手势内移动由 {@link #handleLongPressMove} 逐卡切换。
+     * 按住浏览入口：ACTION_DOWN 即调用（用户规格：不再等长按超时，按住不松开立刻触发），
+     * 与 {@link #handleHoldMove} 配合“按下/滑过哪张卡就出哪张卡详情”。
      * <p>
-     * 命中卡片同时走与点击完全同一条选中链 {@link #applyCardSelection}：金色呼吸外框、手卡抬升、
-     * SetShowMark 对象图标与展示格 overlay（selfield + 连接区域箭头）全部改随按住格，所见与点击该卡
-     * 一致。区别仅在于长按不发 {@code onCardClick}：不进业务点击分支，因此选卡会话中不会选中卡片、
-     * 不会发出应答、不弹命令菜单，也不改任何通讯选择态（field.selectedCards / is_selected）。
+     * 命中卡片时刷新详情与状态气泡（不弹菜单、不发应答），并把该卡登记为按住浏览的起点，
+     * 后续手指在同一手势内移动由 {@link #handleHoldMove} 逐卡切换；命中卡片同时走与点击
+     * 完全同一条选中链 {@link #applyCardSelection}：金色呼吸外框、手卡抬升、SetShowMark
+     * 对象图标与展示格 overlay（selfield + 连接区域箭头）全部改随按住格，所见与点击该卡一致。
+     * 区别仅在于本入口不发 {@code onCardClick}：短按抬起仍由点按拾取处理点击；长按（超过
+     * 系统阈值）或拖动的抬手不产生点击（见 {@code GameFieldViewController}）。
      * <p>
      * 起点落在卡片以外的区域（场上空格/场外/阶段按钮）同样登记按住浏览（用户规格：按住非卡片
      * 区域滑动，滑过哪张卡就显示哪张卡详情），但起点本身不发 {@code onFieldLongPress}；落在场上
@@ -116,7 +118,7 @@ final class FieldTouchPicker {
      * 也不发 {@code onFieldBlankClick}（详情与气泡保持现状）；落在场外/阶段按钮等非场上格时
      * 不动任何选中态。
      */
-    void handleLongPress(float x, float y) {
+    void handleHoldStart(float x, float y) {
         GameFieldView.OnCardClickListener listener = view.cardClickListener;
         GameField f = view.field;
         if (listener == null || f == null) return;
@@ -141,10 +143,10 @@ final class FieldTouchPicker {
     }
 
     /**
-     * 按住浏览：长按成立后手指不抬起、滑过另一张卡片时，按新命中卡再次下发
+     * 按住浏览：按下后手指不抬起、滑过另一张卡片时，按新命中卡再次下发
      * {@link GameFieldView.OnCardClickListener#onFieldLongPress} 刷新卡片详情，并把选中链
-     *（{@link #applyCardSelection}）改随新卡。长按起点落在卡片以外的区域同样进入浏览
-     *（见 {@link #handleLongPress}），与卡片起点完全同规格——不触发点按回调、不弹命令菜单，
+     *（{@link #applyCardSelection}）改随新卡。按下点落在卡片以外的区域同样进入浏览
+     *（见 {@link #handleHoldStart}），与卡片起点完全同规格——不触发点按回调、不弹命令菜单，
      * 选卡会话中也不会发出应答；卡片详情与状态气泡由宿主同步切换
      *（见 {@code GameFieldController#onFieldLongPress}）。
      * <p>去抖/护栏：①详情回调只在换卡时下发，避免逐事件重跑详情绑定
@@ -154,7 +156,7 @@ final class FieldTouchPicker {
      *（清选中链）；离开判定用该卡未抬高的基准四边形，与进入悬停时的命中区一致，避免卡抬升后
      * 命中框上移、手指停在卡下缘时抬起/回落反复抖动。场上卡选中外框则保持到换卡或点其它位置。
      */
-    void handleLongPressMove(float x, float y) {
+    void handleHoldMove(float x, float y) {
         if (!holdBrowseActive) return;
         GameFieldView.OnCardClickListener listener = view.cardClickListener;
         GameField f = view.field;
@@ -236,7 +238,7 @@ final class FieldTouchPicker {
     }
 
     /**
-     * 是否有手指正在按住浏览（长按已成立、尚未抬手/取消；起点命中卡片或卡片以外区域均可）：
+     * 是否有手指正在按住浏览（按下即开启、尚未抬手/取消；起点命中卡片或卡片以外区域均可）：
      * 供外部点击取消选中的归属判定
      *（{@code GameFieldController#onOutsideGestureUp}）识别——手指还按在场上时选中链归决斗场所有
      */
@@ -245,11 +247,11 @@ final class FieldTouchPicker {
     }
 
     /**
-     * 复位按住浏览登记（新按下 / 抬手、事件取消）：下次长按重新登记，
-     * 避免上一手势的浏览态与三元组让空白处按住的移动误切换详情。只清按住登记而不清选中态：
-     * 长按查看过哪张卡（或接管过哪个空格），抬手后该卡/该格就与点击过它一样保持选中，直到点了其它位置
+     * 复位按住浏览登记（新按下 / 抬手、事件取消）：下次按下重新登记，
+     * 避免上一手势的浏览态与三元组让新手势的移动误切换详情。只清按住登记而不清选中态：
+     * 按住查看过哪张卡（或接管过哪个空格），抬手后该卡/该格就与点击过它一样保持选中，直到点了其它位置
      */
-    void resetLongPressHold() {
+    void resetHoldBrowse() {
         holdBrowseActive = false;
         holdPlayer = -1;
         holdLocation = -1;
