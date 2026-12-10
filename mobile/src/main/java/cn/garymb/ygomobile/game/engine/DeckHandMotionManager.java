@@ -73,9 +73,10 @@ public class DeckHandMotionManager {
             }
             DuelLogDialog.addLog("*[" + DataManager.get().getName(code) + "]", code);
         }
-        // L2464-2481：第二段逐张翻开揭示动画（滑出堆叠→旋转到面朝相机亮出卡面→停留→转回盖回）
+        // L2464-2481：第二段逐张翻开揭示动画（滑出堆叠→旋转到面朝相机亮出卡面→停留→转回盖回）。
+        // 对方卡组：揭示结束后遗忘临时公开的卡码，卡组查看列表不得持续亮出这些卡（见 forgetRevealedDeckCode）
         if (count > 0 && !engine.replaySkip) {
-            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count);
+            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count, p == 1 && !engine.replayMode);
         }
         postFieldChanged();
     }
@@ -103,9 +104,10 @@ public class DeckHandMotionManager {
             }
             DuelLogDialog.addLog("*[" + DataManager.get().getName(code) + "]", code);
         }
-        // L2502-2518：额外顶卡翻开揭示，与卡组顶同一套逐张动画（shift 随席位）
+        // L2502-2518：额外顶卡翻开揭示，与卡组顶同一套逐张动画（shift 随席位）；
+        // 对方额外卡组同样在揭示结束后遗忘临时卡码（查看列表不得持续公开）
         if (count > 0 && !engine.replaySkip) {
-            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count);
+            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count, p == 1 && !engine.replayMode);
         }
         postFieldChanged();
     }
@@ -116,12 +118,15 @@ public class DeckHandMotionManager {
      * 停留 holdFrames 帧后 5 帧转回原位盖回卡背，再清除揭示态；count>5 时停留缩短（同 C++
      * count>5?12:45）。整段以 {@code animHoldUntilMs} 持统一动画闸门，令后续消息串行等待揭示播完。
      * 回放快进（instantPlace）下 revealTopCardOut/moveCardAnimated 自动同步落位、不排程不持闸。
+     * @param forgetAfter 揭示结束是否遗忘临时公开的卡码（对方卡组/额外，非回放）
      */
-    private void scheduleTopReveal(ClientCard[] revealed, float shift, int count) {
+    private void scheduleTopReveal(ClientCard[] revealed, float shift, int count, boolean forgetAfter) {
         if (engine.field.instantPlace) {
             // 快进重排：只同步落位（卡码已写回），不排程翻开动画、不持闸
             for (ClientCard c : revealed) {
-                if (c != null) engine.field.revealTopCardOut(c, 0f, 1);
+                if (c == null) continue;
+                engine.field.revealTopCardOut(c, 0f, 1);
+                if (forgetAfter) forgetRevealedDeckCode(c);
             }
             return;
         }
@@ -145,11 +150,32 @@ public class DeckHandMotionManager {
             });
             engine.postDelayedOnSession(base + (holdFrames + 6) * 17L, () -> {
                 c.top_reveal = false;
+                // 揭示只是临时亮出：翻回卡背盖回原位后即遗忘对方卡码
+                if (forgetAfter) forgetRevealedDeckCode(c);
                 if (engine.listener != null) engine.listener.onFieldChanged();
             });
             lastEndMs = base + (holdFrames + 6) * 17L;
         }
         engine.animHoldUntilMs = System.currentTimeMillis() + lastEndMs + 50L;
+    }
+
+    /**
+     * 顶卡揭示结束后遗忘临时公开的卡码（用户规格，对齐 C++ 的查看行为）：确认效果只是短暂
+     * 亮出卡面，不是持续公开——不清掉的话，随后点击对方卡组的「查看」列表会按卡码亮出这些卡的
+     * 卡图，等于告诉我方它们回到卡组后的位置，违反规则。必须连同 chain_code 一起清：只走
+     * setCode(0) 会把旧码备份进 chain_code，{@code displayCode()} 与列表回退仍能读到真实身份。
+     * 卡组翻转态（天变地异）下本就正面朝上的顶卡、表侧额外卡不清（身份在桌面持续公开）；
+     * 我方卡组不清（本方牌组内容本就已知）；回放全量视角由调用方排除。
+     */
+    private void forgetRevealedDeckCode(ClientCard c) {
+        if (c == null) return;
+        c.top_reveal = false;
+        if (c.location == CardLocation.Deck.value()
+                && engine.field.deckReversed != c.is_reversed) return; // 翻转卡组中正面朝上
+        if (c.location == CardLocation.Extra.value() && c.isFaceUp()) return;
+        c.code = 0;
+        c.chain_code = 0;
+        c.publicKnown = false;
     }
 
     /**
