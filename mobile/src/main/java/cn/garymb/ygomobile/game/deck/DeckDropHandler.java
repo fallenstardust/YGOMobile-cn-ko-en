@@ -11,7 +11,7 @@ import cn.garymb.ygomobile.ui.widget.CardGroupView;
 import ocgcore.data.Card;
 
 /**
- * === 卡组拖放（网格内换位、跨网格移动、搜索结果拖入、拖回搜索区删除）===
+ * === 卡组拖放（网格内换位、跨网格移动、搜索结果拖入、拖离卡组区/拖回搜索列表删除）===
  * 自 DeckEditorManager 拆出：落点回调由 DeckEditorManager#onCardDrop 一行转发，
  * 跨网格移动只校验类型与容量（卡片已在卡组中，不改变全局同名卡数与 GeneSys 总分），
  * 校验失败还原原位；从搜索结果拖入走 DeckEditorManager 的 pushMain/pushExtra/pushSide
@@ -45,19 +45,22 @@ class DeckDropHandler {
     void onCardDrop(View target, DeckInfo.Type source, int index, Card card, float rawX, float rawY) {
         if (card == null || owner.isReadonly) return;
 
+        if (target == null) {
+            // 竖屏搜索结果已改为右缘抽屉（layoutSearchDrawer 非空）：列表不再常驻，删除判定改为
+            // 「把卡拖离卡组区即删」（用户规格），即落点未命中任何网格/搜索结果列表、且虚影中心
+            // 已离开三个网格的外接范围时删除；落在网格之间的统计行夹缝内不删（仍属卡组区）。
+            // 横屏无抽屉，保持原样：落空即归位，不删卡。
+            if (owner.layoutSearchDrawer != null && source != null && !insideDeckArea(rawX, rawY)) {
+                deleteFromDeck(source, index);
+            }
+            return;
+        }
+
         View searchRV = owner.cardSearcherManager.getSearchRecyclerView();
         if (target == searchRV) {
-            // 副卡组替换（isSiding）期间禁止把卡拖到卡组区之外删除：局间换副卡组只能在主/额外/副
-            // 三区之间调配，删卡会造成卡组不可逆减员；常规卡组编辑模式（非 siding）不受此限。
-            if (owner.isSiding) return;
-            if (source != null) {
-                List<Card> list = getDeckList(source);
-                if (index >= 0 && index < list.size()) {
-                    list.remove(index);
-                    owner.isModified = true;
-                    owner.notifyDeckChanged();
-                }
-            }
+            // 竖屏抽屉里搜索列表仍可作删除落点（两种口径并存）；换副卡组期间禁止删卡，
+            // 见 deleteFromDeck 内的 isSiding 闸门
+            deleteFromDeck(source, index);
             return;
         }
 
@@ -95,6 +98,41 @@ class DeckDropHandler {
 
         //搜索结果拖入：直接插入目标网格
         pushToDeck(targetType, card, dropIndex);
+    }
+
+    /**
+     * 从卡组网格删一张卡（拖到搜索结果列表，或竖屏抽屉形态下拖离卡组区）。
+     * 副卡组替换（isSiding）期间禁止把卡拖到卡组区之外删除：局间换副卡组只能在主/额外/副
+     * 三区之间调配，删卡会造成卡组不可逆减员；常规卡组编辑模式（非 siding）不受此限。
+     */
+    private void deleteFromDeck(DeckInfo.Type source, int index) {
+        if (owner.isSiding || source == null) return;
+        List<Card> list = getDeckList(source);
+        if (index >= 0 && index < list.size()) {
+            list.remove(index);
+            owner.isModified = true;
+            owner.notifyDeckChanged();
+        }
+    }
+
+    /**
+     * 落点（虚影中心）是否仍在卡组区：取三个可见网格的外接矩形，网格之间夹着的主/额外/副
+     * 统计行也包含在内——这些细行不是落点目标，但不应被误判为「离开卡组区」而删卡。
+     */
+    private boolean insideDeckArea(float rawX, float rawY) {
+        int[] loc = new int[2];
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+        int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+        for (CardGroupView g : new CardGroupView[]{owner.cgvMain, owner.cgvExtra, owner.cgvSide}) {
+            if (g == null || g.getVisibility() != View.VISIBLE) continue;
+            g.getLocationOnScreen(loc);
+            if (loc[0] < minX) minX = loc[0];
+            if (loc[0] + g.getWidth() > maxX) maxX = loc[0] + g.getWidth();
+            if (loc[1] < minY) minY = loc[1];
+            if (loc[1] + g.getHeight() > maxY) maxY = loc[1] + g.getHeight();
+        }
+        if (minX == Integer.MAX_VALUE) return false;
+        return rawX >= minX && rawX <= maxX && rawY >= minY && rawY <= maxY;
     }
 
     /**

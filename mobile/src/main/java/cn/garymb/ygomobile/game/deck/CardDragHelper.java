@@ -207,9 +207,9 @@ public class CardDragHelper {
         int index = dragIndex;
         Card card = dragCard;
         cancelDrag();
-        if (target != null) {
-            dropHandler.onCardDrop(target, source, index, card, dropX, dropY);
-        }
+        // 无论是否命中落点都回调：竖屏抽屉形态下「拖离卡组区即删除」需要落空事件
+        //（target==null）；横屏由 DeckDropHandler 对落空事件空转，行为保持原样
+        dropHandler.onCardDrop(target, source, index, card, dropX, dropY);
     }
 
     private void removeDragLayer() {
