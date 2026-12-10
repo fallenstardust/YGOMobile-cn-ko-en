@@ -127,9 +127,10 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         layoutFilterPanel = root.findViewById(R.id.layout_filter_panel);
         llSideController = root.findViewById(R.id.ll_side_controller);
         layoutDeckRightPanel = root.findViewById(R.id.layout_deck_right_panel);
-        // 竖屏搜索结果抽屉（layout-port 专有；横屏 XML 无此二 id，findViewById 为 null，抽屉逻辑空转）
+        // 竖屏搜索结果抽屉（layout-port 专有；横屏 XML 无这些 id，findViewById 为 null，抽屉逻辑空转）
         layoutSearchDrawer = root.findViewById(R.id.layout_deck_search_drawer);
-        btnSearchDrawerHandle = root.findViewById(R.id.btn_deck_search_drawer_handle);
+        searchDrawerScrim = root.findViewById(R.id.view_deck_search_drawer_scrim);
+        btnSearchDrawerToggle = activity.findViewById(R.id.btn_deck_search_drawer);
         ivMainMonsterType = root.findViewById(R.id.iv_main_monster_type);
         ivMainSpellType = root.findViewById(R.id.iv_main_spell_type);
         ivMainTrapType = root.findViewById(R.id.iv_main_trap_type);
@@ -524,8 +525,9 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         if (layoutFilterPanel != null) layoutFilterPanel.setVisibility(View.GONE);
         if (llSideController != null) llSideController.setVisibility(View.VISIBLE);
         if (layoutSearchDrawer != null) {
-            // 竖屏：搜索结果抽屉整体（含右缘把手）收起；卡组网格本就占满全宽
+            // 竖屏：搜索结果抽屉整体收起；卡组网格本就占满全宽
             layoutSearchDrawer.setVisibility(View.GONE);
+            if (searchDrawerScrim != null) searchDrawerScrim.setVisibility(View.GONE);
         } else if (layoutDeckRightPanel != null) {
             // 横屏：右侧搜索结果仍为分栏布局，保持 INVISIBLE 占位
             layoutDeckRightPanel.setVisibility(View.INVISIBLE);
@@ -544,9 +546,9 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
     private static final long SEARCH_DRAWER_ANIM_MS = 180L;
 
     /**
-     * 竖屏搜索结果抽屉初始化：结果面板宽度按屏宽比例定值（XML 占位 0dp）；右缘「搜索」把手
-     * 点击展开/收起；默认收起，卡组网格主区域因此占满全宽（卡面尺寸由
-     * {@link DeckGridLayoutApplier#requestUpdate} 按实测重算而放大）。
+     * 竖屏搜索结果抽屉初始化：结果面板宽度按屏宽比例定值（XML 占位 0dp）；底部按钮行最右侧
+     * 的 listicon 开关点击展开/收起；展开时铺上外点遮罩（点抽屉外区域立刻收起）。默认收起，
+     * 卡组网格主区域因此占满全宽（卡面尺寸由 {@link DeckGridLayoutApplier#requestUpdate} 按实测重算而放大）。
      * 横屏无抽屉容器，本方法直接返回，布局与行为与旧版完全一致。
      */
     protected void setupSearchDrawer() {
@@ -558,11 +560,14 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
             lp.width = panelW;
             layoutDeckRightPanel.setLayoutParams(lp);
         }
-        if (btnSearchDrawerHandle != null) {
-            btnSearchDrawerHandle.setOnClickListener(v -> {
+        if (btnSearchDrawerToggle != null) {
+            btnSearchDrawerToggle.setOnClickListener(v -> {
                 if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
                 setSearchDrawerOpen(!searchDrawerOpen, true);
             });
+        }
+        if (searchDrawerScrim != null) {
+            searchDrawerScrim.setOnClickListener(v -> setSearchDrawerOpen(false, true));
         }
         applySearchDrawerTranslation(false);
     }
@@ -574,8 +579,8 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
     }
 
     /**
-     * 把抽屉整体平移到展开/收起位：收起位 = 面板宽度（面板滑出屏外，仅右缘把手贴边可见）；
-     * 展开位 = 0（把手随面板左缘一同移入）。把手与结果面板同属一个容器，平移一体化。
+     * 把抽屉整体平移到展开/收起位：收起位 = 面板宽度（面板完全滑出屏外不可见）；
+     * 展开位 = 0。外点遮罩随展开态同帧显隐：展开即可点外收起，收起时立即放行卡组区点击。
      */
     private void applySearchDrawerTranslation(boolean animate) {
         if (layoutSearchDrawer == null || layoutDeckRightPanel == null) return;
@@ -584,6 +589,9 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         if (panelW <= 0) return;
         if (layoutSearchDrawer.getVisibility() != View.VISIBLE) {
             layoutSearchDrawer.setVisibility(View.VISIBLE);
+        }
+        if (searchDrawerScrim != null) {
+            searchDrawerScrim.setVisibility(searchDrawerOpen ? View.VISIBLE : View.GONE);
         }
         float target = searchDrawerOpen ? 0f : panelW;
         if (animate) {
@@ -599,6 +607,12 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
     protected void openSearchDrawerOnSearch() {
         if (layoutSearchDrawer == null) return;
         if (!searchDrawerOpen) setSearchDrawerOpen(true, true);
+    }
+
+    /** 从搜索结果列表起拖时自动收起抽屉（用户规格：拖卡到卡组区前让卡组区整个露出来作为落点） */
+    protected void closeSearchDrawerForDrag() {
+        if (layoutSearchDrawer == null || !searchDrawerOpen) return;
+        setSearchDrawerOpen(false, true);
     }
 
     //副卡组替换完成/取消后退出副卡组模式

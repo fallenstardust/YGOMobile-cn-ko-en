@@ -142,10 +142,12 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
         cardSearcherManager.setupSearchRecyclerView(imageLoader, dragHelper, this);
         cardSearcherManager.setupSpinners();
         cardSearcherManager.setupButtons();
-        // 竖屏搜索结果抽屉：结果面板定宽、右缘把手接线、默认收起（横屏无此容器，setupSearchDrawer
-        // 与回调均为空转）；发起搜索时自动滑出结果抽屉（用户规格）
+        // 竖屏搜索结果抽屉：结果面板定宽、底部按钮行开关接线、默认收起（横屏无此容器，
+        // setupSearchDrawer 与回调均为空转）；发起搜索时自动滑出结果抽屉，
+        // 从结果列表起拖时自动收起让卡组区露出作为落点（用户规格）
         setupSearchDrawer();
         cardSearcherManager.setOnSearchStartedListener(this::openSearchDrawerOnSearch);
+        dragHelper.setOnSearchDragStarted(this::closeSearchDrawerForDrag);
         // 卡组编辑态：卡详描述里高亮词点击直接填入卡组检索词并搜索（结果呈现在 rv_deck_search_results），
         // 不再另弹 KeywordCardListDialog；退出卡组编辑（DeckEditorViewHost.hide）时置空恢复决斗态弹窗行为
         if (cardDetailPanel != null) {

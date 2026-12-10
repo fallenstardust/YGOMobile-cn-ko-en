@@ -44,6 +44,9 @@ public class CardDragHelper {
     private Card dragCard;
     private float grabDX, grabDY;
     private View highlightTarget;
+    /** 从搜索结果起拖回调（卡组编辑竖屏结果抽屉据此自动收起，让卡组区露出作为落点）；
+     *  仅 source==null（搜索结果来源）的起拖触发，卡组网格内部拖动不触发 */
+    private Runnable onSearchDragStarted;
     /** 落点/悬停判定坐标的复用容器（存虚影中心，而非手指位置） */
     private final float[] hit = new float[2];
 
@@ -51,6 +54,10 @@ public class CardDragHelper {
         this.activity = activity;
         this.dropHandler = dropHandler;
         this.soundManager = soundManager;
+    }
+
+    public void setOnSearchDragStarted(Runnable r) {
+        this.onSearchDragStarted = r;
     }
 
     public void addDropTarget(View view) {
@@ -93,6 +100,9 @@ public class CardDragHelper {
         dragSource = source;
         dragIndex = index;
         dragCard = card;
+        // 从搜索结果列表起拖（source==null）：通知宿主立即收起竖屏结果抽屉，
+        // 让卡组区整个露出来作为落点（用户规格）；卡组网格内部拖动不触发
+        if (source == null && onSearchDragStarted != null) onSearchDragStarted.run();
         int[] loc = new int[2];
         shadowView.getLocationOnScreen(loc);
         grabDX = trigger.getRawX() - loc[0];

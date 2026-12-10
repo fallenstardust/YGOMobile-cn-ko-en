@@ -973,10 +973,21 @@
                         app:lines="1" />
                 </LinearLayout>
 
+                <!-- 抽屉展开时的点击遮罩（透明，不改变观感）：点抽屉以外的区域立即自动收起。
+                     位于抽屉之前，展开时铺在卡组区之上、抽屉之下，只吞本次点击 -->
+                <View
+                    android:id="@+id/view_deck_search_drawer_scrim"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#00000000"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:visibility="gone" />
+
                 <!-- 搜索结果抽屉（用户规格：结果数量 / 宫格列表切换 / 排序 + 结果列表整体做成
-                     抽屉自右缘滑出；收起时仅右缘「搜索」把手可见，展开后覆盖在卡组区之上，
-                     不再挤占卡组区宽度。面板宽度由 DeckEditorManagerMid.setupSearchDrawer
-                     按屏宽比例写入，这里先占位 0dp；把手点击展开/收起） -->
+                     抽屉自右缘滑出；展开时覆盖在卡组区之上，不再挤占卡组区宽度。
+                     面板宽度由 DeckEditorManagerMid.setupSearchDrawer 按屏宽比例写入，
+                     这里先占位 0dp；开关按钮在底部按钮行最右侧（btn_deck_search_drawer） -->
                 <LinearLayout
                     android:id="@+id/layout_deck_search_drawer"
                     android:layout_width="wrap_content"
@@ -984,16 +995,6 @@
                     android:layout_gravity="end"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btn_deck_search_drawer_handle"
-                        android:layout_width="18dp"
-                        android:layout_height="72dp"
-                        android:background="@drawable/button3_bg"
-                        android:gravity="center"
-                        android:text="@string/search"
-                        android:textColor="@color/white"
-                        android:textSize="8sp" />
 
                     <LinearLayout
                         android:id="@+id/layout_deck_right_panel"

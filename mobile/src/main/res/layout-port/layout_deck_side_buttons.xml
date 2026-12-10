@@ -90,4 +90,21 @@
             android:src="@drawable/undo"
             android:visibility="invisible" />
     </LinearLayout>
+    <!-- 右组：搜索结果抽屉开关，贴右缘（用户规格：开关不附着在抽屉上挡住卡组区卡片，
+         统一收到本按钮行最右侧，无文字、直接用 listicon 图标） -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="right"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btn_deck_search_drawer"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:padding="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/listicon" />
+    </LinearLayout>
 </FrameLayout>
