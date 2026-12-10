@@ -481,7 +481,7 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
         }
         DeckAdapater.DragInsertResult result = mDeckAdapater.dragInsertAt(card, target.type, target.insertPos);
         if (result == DeckAdapater.DragInsertResult.SUCCESS) {
-            YGOUtil.showTextToast(R.string.add_card_tip_ok);
+            YGOUtil.showTextToast(Gravity.TOP, getString(R.string.add_card_tip_ok));
             addDeckToHistory(mDeckAdapater.getCurrentState());
             updateUndoRedoButtonVisibility();
         } else {
@@ -517,7 +517,7 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
                 msgRes = R.string.add_card_tip_fail;
                 break;
         }
-        YGOUtil.showTextToast(getString(msgRes));
+        YGOUtil.showTextToast(Gravity.TOP, getString(msgRes));
     }
 
     /**
@@ -543,22 +543,22 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
     protected void showBatchMoveFailToast(DeckAdapater.DragInsertResult result) {
         switch (result) {
             case WRONG_PLACE_MAIN:
-                YGOUtil.showTextToast(getString(R.string.tip_drag_extra_in_main));
+                YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_drag_extra_in_main));
                 break;
             case WRONG_PLACE_EXTRA:
-                YGOUtil.showTextToast(getString(R.string.tip_drag_normal_in_extra));
+                YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_drag_normal_in_extra));
                 break;
             case MAIN_FULL:
-                YGOUtil.showTextToast(getString(R.string.tip_drag_main_full, Constants.DECK_MAIN_MAX));
+                YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_drag_main_full, Constants.DECK_MAIN_MAX));
                 break;
             case EXTRA_FULL:
-                YGOUtil.showTextToast(getString(R.string.tip_drag_extra_full, Constants.DECK_EXTRA_MAX));
+                YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_drag_extra_full, Constants.DECK_EXTRA_MAX));
                 break;
             case SIDE_FULL:
-                YGOUtil.showTextToast(getString(R.string.tip_drag_side_full, Constants.DECK_SIDE_MAX));
+                YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_drag_side_full, Constants.DECK_SIDE_MAX));
                 break;
             default:
-                YGOUtil.showTextToast(R.string.add_card_tip_fail);
+                YGOUtil.showTextToast(Gravity.TOP, R.string.add_card_tip_fail);
                 break;
         }
     }
@@ -579,7 +579,7 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
         }
         if (!mDeckAdapater.hasBatchChecked()) {
             //直接点了垃圾桶但还没勾选任何卡：给明确反馈，并保留批量模式让用户继续勾选
-            YGOUtil.showTextToast(getString(R.string.batch_delete_none));
+            YGOUtil.showTextToast(Gravity.TOP, getString(R.string.batch_delete_none));
             return;
         }
         int removed = mDeckAdapater.batchDeleteChecked();
@@ -593,7 +593,7 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
         //删卡计入卡组历史，可用刚出现的 undo 直接回退
         addDeckToHistory(mDeckAdapater.getCurrentState());
         updateUndoRedoButtons();
-        YGOUtil.showTextToast(getString(R.string.batch_delete_done, removed));
+        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.batch_delete_done, removed));
     }
 
     public void askBeforeQuit() {
@@ -651,23 +651,23 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
         }
 
         if (limitList.check(cardInfo, LimitType.Forbidden)) {
-            YGOUtil.showTextToast(getString(R.string.tip_card_max, 0));
+            YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_card_max, 0));
             return false;
         }
 
         if (count != null) {
             if (limitList.check(cardInfo, LimitType.Limit)) {
                 if (count >= 1) {
-                    YGOUtil.showTextToast(getString(R.string.tip_card_max, 1));
+                    YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_card_max, 1));
                     return false;
                 }
             } else if (limitList.check(cardInfo, LimitType.SemiLimit)) {
                 if (count >= 2) {
-                    YGOUtil.showTextToast(getString(R.string.tip_card_max, 2));
+                    YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_card_max, 2));
                     return false;
                 }
             } else if (count >= Constants.CARD_MAX_COUNT) {
-                YGOUtil.showTextToast(getString(R.string.tip_card_max, 3));
+                YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_card_max, 3));
                 return false;
             }
         }
@@ -687,7 +687,7 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
 
                 // 计算该卡片信用分+卡组信用总分的和是否大于上限值，是的话就无法加入卡组，不是就通过，会被加入卡组
                 if (creditLimit != null && totalCredit > creditLimit) {
-                    YGOUtil.showTextToast(getString(R.string.tip_credit_max, creditLimit));
+                    YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_credit_max, creditLimit));
                     return false;
                 }
 
