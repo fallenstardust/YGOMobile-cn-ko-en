@@ -325,8 +325,10 @@ public class GameFieldController extends GameFieldControllerBase {
         // 通讯 show_shuffle 允许时显示，每次主阶命令重新评估
         CardDetailPanel panel = activity.getCardDetailPanel();
         if (panel != null) panel.updateShuffleButton(engine.showShuffle);
-        // 通讯（MSG_SELECT_IDLE_CMD）允许进入结束阶段
-        phaseBar.setEpButtonAllowed(true);
+        // 结束阶段按钮同样依通讯(MSG_SELECT_IDLECMD toEP)显隐：强制攻击(EFFECT_MUST_ATTACK)/
+        // EFFECT_CANNOT_EP 时 core.to_ep=0，此时点亮 EP 的点击应答 7 会被引擎判非法并回 MSG_RETRY，
+        // 频繁点击会耗尽快照重放次数导致指令按钮不再重建（用户反馈的「强制攻击时 EP 仍显示、点击无效、卡掉 BP」）
+        phaseBar.setEpButtonAllowed(engine.showEP);
     }
 
     public void beginBattleCommand() {
@@ -341,8 +343,9 @@ public class GameFieldController extends GameFieldControllerBase {
         // 战斗命令无洗切手卡（gframe 仅 IDLECMD 置可见），离开主阶即隐藏
         CardDetailPanel panel = activity.getCardDetailPanel();
         if (panel != null) panel.updateShuffleButton(false);
-        // 通讯（MSG_SELECT_BATTLE_CMD）允许进入结束阶段
-        phaseBar.setEpButtonAllowed(true);
+        // 结束阶段按钮依通讯(MSG_SELECT_BATTLECMD toEP)显隐：强制攻击(EFFECT_MUST_ATTACK)时
+        // core.to_ep=0，点亮即会发出非法应答 3 并触发 MSG_RETRY（与主阶 EP 同一口径）
+        phaseBar.setEpButtonAllowed(engine.showEP);
     }
 
     /**

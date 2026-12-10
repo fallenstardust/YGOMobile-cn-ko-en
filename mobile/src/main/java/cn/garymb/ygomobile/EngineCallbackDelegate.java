@@ -423,8 +423,12 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
             });
         }
         activity.runOnUiThread(() -> {
-            // 结束阶段按钮仅在通讯允许进入 EP 时有效：空闲指令(11)/战斗指令(10) 路径内会按指令可用性重新启用；其余请求一律隐藏
-            activity.fieldCtl.setEpButtonAllowed(selectType == 10 || selectType == 11);
+            // 结束阶段按钮仅在通讯允许进入 EP 时点亮：空闲指令(11)/战斗指令(10) 且通讯 toEP 字节为真
+            // （强制攻击/禁止EP 时 core.to_ep=0）；其余请求一律隐藏。不按 toEP 收口会使强制攻击时
+            // EP 仍显示，点击发出非法应答并被 MSG_RETRY 重问，频繁点击会耗尽快照重放次数致指令按钮不再重建
+            boolean epAllowed = (selectType == 10 || selectType == 11)
+                    && activity.engine != null && activity.engine.showEP;
+            activity.fieldCtl.setEpButtonAllowed(epAllowed);
             activity.cardDetailPanel.setSelectType(selectType);
             ShowDialogUtil showDialogUtil = activity.getDialogUtil();
             switch (selectType) {

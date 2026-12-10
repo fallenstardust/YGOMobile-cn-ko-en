@@ -1,5 +1,6 @@
 package cn.garymb.ygomobile.game.gamefield;
 
+import cn.garymb.ygomobile.game.engine.GameEngine;
 import cn.garymb.ygomobile.render.gamefieldview.GameFieldView;
 
 import ocgcore.enums.DuelPhase;
@@ -34,19 +35,23 @@ class FieldPhaseBar {
         ctl.viewController.setPhaseButtonListener(new GameFieldView.OnPhaseButtonListener() {
             @Override
             public void onPhaseNextClicked() {
-                if (ctl.activity.getEngine() == null || ctl.activity.getEngine().getClient() == null)
-                    return;
+                GameEngine engine = ctl.activity.getEngine();
+                if (engine == null || engine.getClient() == null) return;
                 if ("BP".equals(phaseNextLabel) && ctl.activity.getCurrentSelectType() == 11) {
-                    ctl.activity.sendResponseInt(6);
+                    // 通讯(MSG_SELECT_IDLECMD btnBP)已不再允许进 BP 时不发应答（防按钮残留/态切换竞态）
+                    if (engine.showBP) ctl.activity.sendResponseInt(6);
                 } else if ("M2".equals(phaseNextLabel) && ctl.activity.getCurrentSelectType() == 10) {
-                    ctl.activity.sendResponseInt(2);
+                    if (engine.showM2) ctl.activity.sendResponseInt(2);
                 }
             }
 
             @Override
             public void onPhaseEpClicked() {
-                if (ctl.activity.getEngine() == null || ctl.activity.getEngine().getClient() == null)
-                    return;
+                GameEngine engine = ctl.activity.getEngine();
+                if (engine == null || engine.getClient() == null) return;
+                // 通讯不允许进入结束阶段时不发应答：强制攻击(EFFECT_MUST_ATTACK)/EFFECT_CANNOT_EP 时
+                // core.to_ep=0，应答 7/3 会被引擎判非法并回 MSG_RETRY（频繁点击会演变成重试风暴）
+                if (!phaseEpVisible || !engine.showEP) return;
                 if (ctl.activity.getCurrentSelectType() == 10) {
                     ctl.activity.sendResponseInt(3);
                 } else if (ctl.activity.getCurrentSelectType() == 11) {
