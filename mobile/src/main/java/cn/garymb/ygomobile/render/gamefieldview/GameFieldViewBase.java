@@ -140,6 +140,9 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
     public volatile int selectedSequence = -1;
     // 动画倍率：1=原速，2=2 倍速（时间驱动，帧率无关）
     protected volatile float animSpeedMultiplier = 1f;
+    // 显示场地魔法背景（设置 chkDrawFieldSpell，对齐 gframe gameConf.draw_field_spell）：
+    // GL 线程逐帧读取；关闭时不画场地魔法背景图、底板切回非透明版（见 FieldBoardRenderer#drawFieldBoard）
+    public volatile boolean showFieldSpell = true;
 
     // === 阶段按钮（场内绘制：主线程写状态，GL 线程读取绘制/命中；由 PhaseButtonRenderer 读取）===
     volatile OnPhaseButtonListener phaseButtonListener;
@@ -247,6 +250,9 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
                 cameraElevationDeg = AppsSettings.get().getIntSettings(PREF_CAMERA_ELEVATION, Math.round(DEFAULT_CAMERA_ELEVATION));
                 cameraElevationDeg = Math.max(MIN_CAMERA_ELEVATION, Math.min(MAX_CAMERA_ELEVATION, cameraElevationDeg));
             }
+            // 显示场地背景开关：旋转重建的新视图按保存值起步，后续设置变更由
+            // GameSettingsApplier 经 GameFieldController#setShowFieldSpell 下发
+            showFieldSpell = AppsSettings.get().getIntSettings("chkDrawFieldSpell", 1) == 1;
         } catch (Throwable ignored) {
         }
     }
@@ -429,6 +435,17 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
      */
     public void setAnimationSpeed(float multiplier) {
         animSpeedMultiplier = Math.max(0.25f, multiplier);
+    }
+
+    /**
+     * 显示场地背景开关（设置 chkDrawFieldSpell，对齐 gframe gameConf.draw_field_spell）：
+     * 关闭后不画场地魔法背景图，底板改回非透明版（field2/field3 网格本就烘焙在贴图上），
+     * 与 C++ DrawBackGround 的 drawField=false 分支同语义
+     */
+    public void setShowFieldSpell(boolean show) {
+        if (showFieldSpell == show) return;
+        showFieldSpell = show;
+        requestRender();
     }
 
     /**

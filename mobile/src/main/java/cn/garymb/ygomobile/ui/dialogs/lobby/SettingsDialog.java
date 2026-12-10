@@ -259,7 +259,9 @@ public class SettingsDialog {
         chkWaitChain.setChecked(appsSettings.getIntSettings("chkWaitChain", 0) == 1);
         chkDefaultShowChain.setChecked(appsSettings.getIntSettings("chkDefaultShowChain", 0) == 1);
         chkHideNickName.setChecked(appsSettings.getIntSettings("chkHideNickName", 0) == 1);
-        chkDrawFieldSpell.setChecked(appsSettings.getIntSettings("chkDrawFieldSpell", 0) == 1);
+        // 默认开启（对齐 gframe gameConf.draw_field_spell 默认值 1 与渲染侧默认显示）：旧默认 0 会让
+        // 首装用户看到「未勾选但场地背景照常显示」，勾选/取消都无法关闭（用户反馈）
+        chkDrawFieldSpell.setChecked(appsSettings.getIntSettings("chkDrawFieldSpell", 1) == 1);
         chkQuickAnimation.setChecked(appsSettings.getIntSettings("chkQuickAnimation", 0) == 1);
         chkDrawSingleChain.setChecked(appsSettings.getIntSettings("draw_single_chain", 0) == 1);
         chkGenesysMode.setChecked(appsSettings.getGenesysMode() == 1);

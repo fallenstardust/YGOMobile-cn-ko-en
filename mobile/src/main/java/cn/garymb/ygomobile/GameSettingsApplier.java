@@ -69,6 +69,12 @@ class GameSettingsApplier {
         if (activity.playerWaitingDialog != null) activity.playerWaitingDialog.refreshLobbyChatIcons();
         if (activity.fieldCtl != null) activity.fieldCtl.refreshChatNicknames();
         if (activity.topInfoManager != null) activity.topInfoManager.refreshPlayerNames();
+        // 显示场地背景随 chkDrawFieldSpell 即时生效（启动初始化与设置对话框变更均经此，
+        // 对齐 gframe gameConf.draw_field_spell；决斗中勾选/取消也直接反映到当前场地）
+        if (activity.fieldCtl != null) {
+            activity.fieldCtl.setShowFieldSpell(
+                    appsSettings.getIntSettings("chkDrawFieldSpell", 1) == 1);
+        }
         // 动画速度随 chkQuickAnimation 即时生效（启动初始化与设置对话框变更均经此）
         applyAnimationSpeed();
         if (activity.deckEditorManager != null) {

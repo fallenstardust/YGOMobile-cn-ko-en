@@ -41,8 +41,10 @@ public final class FieldBoardRenderer {
      */
     public void drawFieldBoard(GameField f) {
         int rule = (f.dInfo.duelRule >= 4) ? 1 : 0;
-        int code1 = fieldSpellCode(f, 0);
-        int code2 = fieldSpellCode(f, 1);
+        // 显示场地背景开关（设置 chkDrawFieldSpell，对齐 gframe gameConf.draw_field_spell）：
+        // 关闭时不取场地魔法卡码——既不画背景图，底板也回退为非透明版（与 C++ drawField=false 分支同语义）
+        int code1 = view.showFieldSpell ? fieldSpellCode(f, 0) : 0;
+        int code2 = view.showFieldSpell ? fieldSpellCode(f, 1) : 0;
         boolean transparent = code1 > 0 || code2 > 0;
         // 场地魔法背景图先于底板绘制（z=-0.01 底板之下），对齐 drawing.cpp DrawBackGround；
         // 矩形范围按需求限制在双方怪兽/魔陷主体区的包围盒内，不外溢到整块 gamefield

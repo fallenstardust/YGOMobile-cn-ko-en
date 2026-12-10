@@ -287,6 +287,15 @@ public class GameFieldController extends GameFieldControllerBase {
     }
 
     /**
+     * 显示场地背景开关（设置 chkDrawFieldSpell，对齐 gframe gameConf.draw_field_spell）：
+     * 转发到渲染视图即时生效（不参与决斗也能在设置对话框勾选/取消后立刻反映到场地）
+     */
+    public void setShowFieldSpell(boolean show) {
+        if (viewController != null && viewController.getView() != null)
+            viewController.getView().setShowFieldSpell(show);
+    }
+
+    /**
      * 回放「上一步」逆向倒放渲染冻结（对齐 {@code GameEngine.EngineListener.onReplayRenderHold}）：
      * hold=true 冻结 GL 渲染（重算 N-1 权威态期间保留当前帧不上屏），hold=false 恢复逐帧驱动逆向补间。
      */
