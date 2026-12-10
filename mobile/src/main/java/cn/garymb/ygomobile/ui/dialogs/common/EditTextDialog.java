@@ -27,7 +27,7 @@ import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
-import cn.garymb.ygomobile.utils.ImePopupAdjuster;
+import cn.garymb.ygomobile.utils.ImeDialogLift;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
 
@@ -66,6 +66,8 @@ public class EditTextDialog {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PopupWindow popupWindow;
     private DraggablePopupHelper draggableHelper;
+    /** 对话框面板（包装层内的内容视图）：点击自身输入框拽起键盘时由 {@link ImeDialogLift} 上移 */
+    private View contentRoot;
     private EditText etInput;
     private TextView tvTitle;
     private OnInputActionListener actionListener;
@@ -151,6 +153,7 @@ public class EditTextDialog {
 
         LinearLayout root = (LinearLayout) LayoutInflater.from(DialogScale.wrap(context))
                 .inflate(R.layout.dialog_edit_text, null);
+        contentRoot = root;
         tvTitle = root.findViewById(R.id.tv_edit_text_title);
         etInput = root.findViewById(R.id.et_edit_text_input);
         Button btnPositive = root.findViewById(R.id.btn_edit_text_positive);
@@ -244,8 +247,11 @@ public class EditTextDialog {
                 } else {
                     popupWindow.showAtLocation(anchor, Gravity.CENTER, 0, 0);
                 }
-                // 输入法抬升联动：抬键盘时本弹窗底边贴聊天输入框上沿，收起后回居中区域
-                ImePopupAdjuster.attach(popupWindow);
+                // 输入法抬升只由本弹窗自己的输入框驱动（ImeDialogLift）：含输入框的弹窗不再
+                // 登记 ImePopupAdjuster——那套的「收缩窗口 + 内容贴底 + 必要时重建窗口」与
+                // 本工具按键盘几何上移叠加会把弹窗停在底部、窗口重建与关闭竞争还会残留窗口，
+                // 且窗口收缩会把输入框压成 0 高（用户反馈）
+                ImeDialogLift.attach(popupWindow, contentRoot);
                 if (popupWindow.isShowing()) sShowing.add(this);
                 playQuestionSound();
                 if (showImeOnShow) {

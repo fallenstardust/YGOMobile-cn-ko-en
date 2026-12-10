@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.util.SparseIntArray;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -33,7 +34,7 @@ import cn.garymb.ygomobile.YGOProActivity;
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
-import cn.garymb.ygomobile.utils.ImePopupAdjuster;
+import cn.garymb.ygomobile.utils.ImeDialogLift;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -147,6 +148,8 @@ public class AnnounceCardDialog {
 
     private PopupWindow popupWindow;
     private DraggablePopupHelper draggableHelper;
+    /** 对话框面板（包装层内的内容视图）：点击自身搜索框拽起键盘时由 {@link ImeDialogLift} 上移 */
+    private View contentRoot;
 
     private String title = "宣言卡片";
     private List<Integer> opcodes = new ArrayList<>();
@@ -193,6 +196,7 @@ public class AnnounceCardDialog {
 
     private void build() {
         View root = LayoutInflater.from(context).inflate(R.layout.dialog_announce_card, null);
+        contentRoot = root;
         tvTitle = root.findViewById(R.id.tv_ancard_title);
         etInput = root.findViewById(R.id.et_ancard_input);
         lvCards = root.findViewById(R.id.lv_ancard);
@@ -229,9 +233,15 @@ public class AnnounceCardDialog {
         btnOk.setOnClickListener(v -> {
             if (selectedIndex < 0 || selectedIndex >= results.size()) return;
             playButtonSound();
-            int code = results.get(selectedIndex).Code;
-            dismiss();
+            Card chosen = results.get(selectedIndex);
+            int code = chosen.Code;
+            // 宣言回执落日志：残局「宣言后未加卡」类反馈可据此区分是应答未发（无本行）
+            // 还是引擎后续处理未生效（有本行但无移动）
+            Log.i("AnnounceCard", "declared code=" + code + " name=" + chosen.Name);
+            // 对齐 event_handler.cpp BUTTON_ANCARD_OK L486-493：先 SetResponseI 再 HideElement，
+            // 应答先于关窗离场，避免关窗触发的一连串 UI 收尾把应答吞在状态切换里
             if (listener != null) listener.onCardDeclared(code);
+            dismiss();
         });
 
         popupWindow = new PopupWindow(root, dp(DIALOG_WIDTH_DP),
@@ -298,6 +308,10 @@ public class AnnounceCardDialog {
             Card cd = cardManager.getAllCards().get(tryCode);
             if (cd != null && isDeclarable(cd)) {
                 results.add(cd);
+                // 单结果自动选中：输入卡号后直接点「确定」即可完成宣言（确定键未选卡时禁用，
+                // 玩家以为已完成而实际卡在询问，即「宣言后无卡加入、连锁图标残留」的一种成因）
+                selectedIndex = 0;
+                btnOk.setEnabled(true);
                 adapter.notifyDataSetChanged();
                 return;
             }
@@ -326,6 +340,11 @@ public class AnnounceCardDialog {
                     results.add(cd);
                 }
             }
+        }
+        // 过滤后只剩一条：自动选中，与卡号单项分支同口径
+        if (results.size() == 1) {
+            selectedIndex = 0;
+            btnOk.setEnabled(true);
         }
         adapter.notifyDataSetChanged();
     }
@@ -582,12 +601,11 @@ public class AnnounceCardDialog {
                 } else {
                     popupWindow.showAtLocation(anchor, Gravity.CENTER, 0, 0);
                 }
-                // 输入法抬升联动（用户规格）：聊天输入框被抬高时本弹窗底边贴其上沿，
-                // 收起后回到 layout_game_right 中央，逻辑统一在 ImePopupAdjuster。
-                // 本弹窗含 EditText（搜索框）：登记时被自动识别，一律不自动最小化/收缩
-                // （收缩成横条会藏起输入框无法打字，用户反馈）；焦点在本弹窗搜索框时
-                // 工具完全不介入，保留原生 ADJUST_RESIZE 输入路径
-                ImePopupAdjuster.attach(popupWindow);
+                // 输入法抬升只由本弹窗自己的搜索框驱动（ImeDialogLift）：含输入框的弹窗不再
+                // 登记 ImePopupAdjuster——那套的「收缩窗口 + 内容贴底 + 必要时重建窗口」与
+                // 本工具按键盘几何上移叠加会把弹窗停在底部、窗口重建与关闭竞争还会残留窗口，
+                // 且窗口收缩会把搜索框压成 0 高（用户反馈）
+                ImeDialogLift.attach(popupWindow, contentRoot);
                 playQuestionSound();   // 宣言窗弹出响 question 音（对齐 PlayDialogSound）
             } catch (Exception e) {
                 // Token expired or window already showing

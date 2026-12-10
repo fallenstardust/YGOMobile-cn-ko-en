@@ -67,6 +67,13 @@ abstract class DragFrameLayoutBase extends FrameLayout {
          *  场上/手卡点击不再响应抬高与卡片详情（用户反馈），拖回原位又恢复 */
         protected float dragTX, dragTY;
         protected float startDragTX, startDragTY;
+        /**
+         * 输入法抬升等外部附加的纵向偏移（屏幕像素，向上为负）：由本层统一叠加到子视图
+         * translationY（见 {@link #applyDragOffsetToChildren()}）。
+         * <p>拖拽只改 {@link #dragTY}、抬升只改本字段，两者由同一写者合成下发——
+         * 避免各写各的 translationY 每轮互相覆盖（拖动回弹、不跟手、幅度跳变）。
+         */
+        protected float extraTranslationY;
         protected boolean dragging;
         /** 拖拽起始阈值（px）覆写；&lt;=0 表示用全局默认 {@code DRAG_THRESHOLD}。
          *  <p>默认值 8 是<b>像素</b>（高密度屏上丕至 3dp），手指按下时的 natural jitter 很容易越过；
@@ -239,8 +246,20 @@ abstract class DragFrameLayoutBase extends FrameLayout {
                 // 钉底子视图（大厅聊天行）不随面板拖动：平移只作用于面板与收缩横条
                 if (child == pinnedChild) continue;
                 child.setTranslationX(dragTX);
-                child.setTranslationY(dragTY);
+                child.setTranslationY(dragTY + extraTranslationY);
             }
+        }
+
+        /** 设置输入法抬升等外部附加的纵向偏移（与拖拽平移由本层统一合成，互不覆盖） */
+        void setExtraTranslationY(float dy) {
+            if (extraTranslationY == dy) return;
+            extraTranslationY = dy;
+            applyDragOffsetToChildren();
+        }
+
+        /** 当前外部附加纵向偏移（供抬升工具读取后做幂等比较） */
+        float getExtraTranslationY() {
+            return extraTranslationY;
         }
 
         /** 拖拽平移彻底归零（含子视图与层自身的历史残留） */
