@@ -232,6 +232,12 @@ public class DeckHandMotionManager {
         // 场上确认卡（对齐 C++ L2527 field_confirm：非卡组/额外的 loc，含手卡/坟地等，但翻开动画
         // 仅对场上里侧卡触发，同 C++ L2581/2591 的 POS_FACEUP 跳过）
         final List<ClientCard> fieldConfirm = new ArrayList<>();
+        // 卡组/额外（l & 0x41）整条确认只有单卡（count==1）时：C++ L2549-2561 不弹面板，
+        // 而是像 DECKTOP 揭示一样把那张卡从堆叠里滑出翻开、停留 45 帧再盖回（用户规格：
+        // 先让双方看见翻开的卡面再弹选择窗）。多卡时走确认面板，不在此动画
+        ClientCard pileSingle = null;
+        float pileSingleShift = -0.15f;
+        boolean pileSingleForget = false;
         for (int i = 0; i < count && data.remaining() >= 7; i++) {
             int code = data.getInt() & 0x7fffffff;
             int ctrl = data.get() & 0xFF;
@@ -262,7 +268,26 @@ public class DeckHandMotionManager {
                     // 收集后统一播「原地翻开确认→停留→盖回」动画（对齐 C++ L2571-2608）
                     fieldConfirm.add(pcard);
                 }
+                // 卡组/额外（l & 0x41）的确认属临时公开（C++ L2549-2566）：
+                // 单卡（count==1）登记翻开动画，动画收尾时遗忘对方卡码；
+                // 多卡走确认面板（面板条目自带通讯卡码，不依赖卡对象身份），此处立即遗忘——
+                // 否则事后点击卡组/额外的查看列表会按卡码持续亮出这些卡，暴露其回到卡组后的位置
+                if ((loc & 0x41) != 0) {
+                    if (count == 1) {
+                        pileSingle = pcard;
+                        // C++ L2550-2552：shift 恒 -0.15，唯我方额外卡组（c==0 && l==0x40）取 +0.15
+                        pileSingleShift = (lp == 0 && (loc & 0x7f) == 0x40) ? 0.15f : -0.15f;
+                        pileSingleForget = lp == 1 && !engine.replayMode;
+                    } else if (lp == 1 && !engine.replayMode) {
+                        forgetRevealedDeckCode(pcard);
+                    }
+                }
             }
+        }
+        // 卡组/额外单卡确认：滑出翻开→停留 45 帧→盖回（同 C++ L2549-2561 逐帧时序）。
+        // 排程同时置统一动画闸门，后续「回到卡组最上面/最下面」的选项窗将等揭示播完才对话
+        if (pileSingle != null && !engine.replaySkip) {
+            scheduleTopReveal(new ClientCard[]{pileSingle}, pileSingleShift, 1, pileSingleForget);
         }
         // 场上里侧确认动画：整批同时翻开、持闸停留、同时盖回（C++ 对 field_confirm 即整批同起同落）
         if (!fieldConfirm.isEmpty()) {
@@ -275,11 +300,13 @@ public class DeckHandMotionManager {
         packed.put((byte) skipPanel);
         packed.put(data);
         packed.flip();
-        // 对齐 duelclient.cpp L2610-2620：将弹确认面板（!skip_panel && panel 卡≥、且非观战/非快进）时，
-        // 在派发链上同步持有消息闸门，使 drainPendingMsgs 处理完本条 MSG_CONFIRM_CARDS 后立即断链，
-        // 后续 msg 挂起直到对话框确认释放（C++ actionSignal.Wait() 的 Java 等价）。
-        // 判定条件与 CardSelectController.showConfirmCardsDialog 的显示条件一致；弹不出时由其释放。
-        if (skipPanel == 0 && panelCount > 1
+        // 对齐 duelclient.cpp L2610-2620：将弹确认面板（!skip_panel && panel_confirm 非空、且整条确认
+        // 非单卡、且非观战/非快进）时，在派发链上同步持有消息闸门，使 drainPendingMsgs 处理完本条
+        // MSG_CONFIRM_CARDS 后立即断链，后续 msg 挂起直到对话框确认释放（C++ actionSignal.Wait() 的
+        // Java 等价）。C++ 只在 count!=1 时把卡组/额外卡放进 panel_confirm（count==1 走单卡翻卡动画），
+        // 故面板判据是 count>1 && panelCount>0；判定与 CardSelectController.showConfirmCardsDialog
+        // 的显示条件一致；弹不出时由其释放。
+        if (skipPanel == 0 && count > 1 && panelCount > 0
                 && !engine.replaySkip && !engine.replayMode && !engine.isSpectator()) {
             engine.holdMsgGateForDialog();
         }

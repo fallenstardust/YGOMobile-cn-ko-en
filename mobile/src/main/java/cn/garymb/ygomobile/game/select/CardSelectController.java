@@ -696,19 +696,23 @@ class CardSelectController {
         }
         int skipPanel = data.get() & 0xFF;
         List<CardDisplayDialog.CardItem> items = new ArrayList<>();
+        int total = 0; // 整条确认的条目数（含非卡组/额外的项）
         while (data.remaining() >= 7) {
             int rawCode = data.getInt();
             int ctrl = data.get() & 0xFF;
             int loc = data.get() & 0xFF;
             int seq = data.get() & 0xFF;
+            total++;
             // duelclient.cpp L2546-2566：仅卡组/额外（l & 0x41）的卡进入面板确认
             if ((loc & 0x41) != 0) {
                 int code = resolveCardCode(rawCode, ctrl, loc, seq, 0);
                 items.add(new CardDisplayDialog.CardItem(code, ctrl, loc, seq, 0));
             }
         }
-        // skip_panel 或面板卡不足 2 张（单张走场上翻卡动画路径）时不弹面板
-        if (skipPanel != 0 || items.size() <= 1) {
+        // skip_panel、整条确认为单卡（count==1，C++ L2549-2561 走卡组/额外单卡翻卡动画、不进
+        // panel_confirm）或无卡组/额外卡时不弹面板；多卡确认时哪怕只有 1 张卡组/额外卡也要列（同 C++
+        // panel_confirm.size() 非零即弹）
+        if (skipPanel != 0 || total <= 1 || items.isEmpty()) {
             util.panel().hideCancelOrFinishButton();
             util.engine().releaseMsgGateForDialog(); // 弹不出：释放 applyConfirmCards 的同步持闸
             return;
