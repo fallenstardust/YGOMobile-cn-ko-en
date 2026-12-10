@@ -219,9 +219,9 @@ public class GameFieldController extends GameFieldControllerBase {
     }
 
     /**
-     * 决斗场是否正被手指按住浏览（长按已命中卡且尚未抬手/取消）：此期间选中链（金色呼吸外框、
-     * 手卡抬升、SetShowMark 对象图标、展示格 overlay）由按住格接管并归决斗场所有，
-     * 外部手势的取消判定据此让位（见 {@link #onOutsideGestureUp}）
+     * 决斗场是否正被手指按住浏览（长按已成立、尚未抬手/取消；起点命中卡片或卡片以外区域
+     * 均可）：此期间选中链（金色呼吸外框、手卡抬升、SetShowMark 对象图标、展示格 overlay）
+     * 由按住格接管并归决斗场所有，外部手势的取消判定据此让位（见 {@link #onOutsideGestureUp}）
      */
     public boolean isHeldBrowsingOnField() {
         GameFieldView view = viewController != null ? viewController.getView() : null;

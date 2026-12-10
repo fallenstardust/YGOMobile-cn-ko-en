@@ -93,8 +93,9 @@ public class GameFieldViewController
             public void onLongPress(MotionEvent e) {
                 // 起点命中卡片时视图已把卡片详情、状态气泡与整条选中链（外框/手卡抬升/
                 // SetShowMark/展示格 overlay）都改随该卡（见 FieldTouchPicker#handleLongPress），
-                // 此后按住移动逐卡跟随；起点落在场上空格时该格同样按点按口径接管（清卡片
-                // 选中态并铺 selfield），但不登记为浏览起点，空白起点滑到卡片仍不冒出卡详
+                // 此后按住移动逐卡跟随；起点落在卡片以外的区域（场上空格/场外）同样登记
+                // 按住浏览——滑过哪张卡就出哪张卡详情，空格起点该格仍按点按口径接管
+                //（清卡片选中态并铺 selfield）
                 fieldView.dispatchLongPress(e.getX(), e.getY());
                 detailHoldActive = true;
             }

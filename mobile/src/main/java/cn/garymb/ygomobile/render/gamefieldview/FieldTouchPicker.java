@@ -24,9 +24,11 @@ final class FieldTouchPicker {
     private final GameFieldView view;
 
     // === 按住浏览（长按成立后手指不抬起，移到别的卡片上逐卡切换卡片详情）===
-    // 本次按住中已下发过详情、并已接管选中链（{@link #applyCardSelection}）的卡三元组；
-    // holdPlayer < 0 表示本次按住尚未进入浏览态
-    //（长按起点没命中卡片，或手指已抬起/重新按下）。
+    // 本次长按是否进入浏览态：起点落在卡片或卡片以外的区域都登记（用户规格：按住非卡片
+    // 区域滑动，滑过哪张卡就显示哪张卡详情）；抬手、重新按下、第二指落下时复位。
+    private boolean holdBrowseActive;
+    // 本次按住中最近一次下发过详情、并已接管选中链（{@link #applyCardSelection}）的卡三元组；
+    // holdPlayer < 0 表示按住后尚未滑到任何卡片。
     // 只记三元组而不记 ClientCard：堆叠区顶卡的 sequence 随张数变化，逐次重新拾取才不会锁死旧卡。
     private int holdPlayer = -1;
     private int holdLocation = -1;
@@ -108,10 +110,11 @@ final class FieldTouchPicker {
      * 一致。区别仅在于长按不发 {@code onCardClick}：不进业务点击分支，因此选卡会话中不会选中卡片、
      * 不会发出应答、不弹命令菜单，也不改任何通讯选择态（field.selectedCards / is_selected）。
      * <p>
-     * 起点落在场上空格（没卡但确实是 MZONE/SZONE）时，同样按点按口径接管该格
-     *（{@link #applyZoneSelection}：清掉卡片选中态并把 selfield 铺在该格），但不登记为按住浏览起点
-     *（空白起点滑到卡片仍不凭空冒出卡详），也不发 {@code onFieldBlankClick}（详情与气泡保持现状）；
-     * 落在场外/阶段按钮等非场上格时不动任何选中态。
+     * 起点落在卡片以外的区域（场上空格/场外/阶段按钮）同样登记按住浏览（用户规格：按住非卡片
+     * 区域滑动，滑过哪张卡就显示哪张卡详情），但起点本身不发 {@code onFieldLongPress}；落在场上
+     * 空格时该格按点按口径接管（{@link #applyZoneSelection}：清掉卡片选中态并把 selfield 铺在该格），
+     * 也不发 {@code onFieldBlankClick}（详情与气泡保持现状）；落在场外/阶段按钮等非场上格时
+     * 不动任何选中态。
      */
     void handleLongPress(float x, float y) {
         GameFieldView.OnCardClickListener listener = view.cardClickListener;
@@ -120,6 +123,7 @@ final class FieldTouchPicker {
         float[] ray = buildRay(x, y);
         if (ray == null) return;
         try {
+            holdBrowseActive = true;
             int[] hit = hitCard(ray, f);
             if (hit != null) {
                 holdPlayer = hit[0];
@@ -137,19 +141,21 @@ final class FieldTouchPicker {
     }
 
     /**
-     * 按住浏览：长按成立后手指不抬起移到另一张卡片上时，按新命中卡再次下发
+     * 按住浏览：长按成立后手指不抬起、滑过另一张卡片时，按新命中卡再次下发
      * {@link GameFieldView.OnCardClickListener#onFieldLongPress} 刷新卡片详情，并把选中链
-     *（{@link #applyCardSelection}）改随新卡。与长按起点完全同规格——只看卡：不触发点按回调、
-     * 不弹命令菜单，选卡会话中也不会发出应答；卡片详情与状态气泡由宿主同步切换
+     *（{@link #applyCardSelection}）改随新卡。长按起点落在卡片以外的区域同样进入浏览
+     *（见 {@link #handleLongPress}），与卡片起点完全同规格——不触发点按回调、不弹命令菜单，
+     * 选卡会话中也不会发出应答；卡片详情与状态气泡由宿主同步切换
      *（见 {@code GameFieldController#onFieldLongPress}）。
-     * <p>去抖/护栏：①长按起点未命中卡片（{@link #holdPlayer} < 0）时整段忽略，空白处按住
-     * 拖动不会凭空冒出卡详（起点落在空格时只接管该格 selfield，同样不开启浏览）；②详情回调只在
-     * 换卡时下发，避免逐事件重跑详情绑定
-     *（含关键词可查的全卡表扫描）拖慢 UI 线程；③移到空白处保持上一张卡详情与选中不变。
-     * 选中链则逐次重申（幂等且代价低），使其它窗口上的并发触摸偶尔抹掉选中态后手指一动即恢复。
+     * <p>去抖/护栏：①详情回调只在换卡时下发，避免逐事件重跑详情绑定
+     *（含关键词可查的全卡表扫描）拖慢 UI 线程；②移到空白处保持上一张卡详情不变；③选中链则
+     * 逐次重申（幂等且代价低），使其它窗口上的并发触摸偶尔抹掉选中态后手指一动即恢复。
+     * <p>手卡抬高是悬停语义（用户规格）：滑过哪张手卡哪张抬高，手指离开该卡即回落原位
+     *（清选中链）；离开判定用该卡未抬高的基准四边形，与进入悬停时的命中区一致，避免卡抬升后
+     * 命中框上移、手指停在卡下缘时抬起/回落反复抖动。场上卡选中外框则保持到换卡或点其它位置。
      */
     void handleLongPressMove(float x, float y) {
-        if (holdPlayer < 0) return;
+        if (!holdBrowseActive) return;
         GameFieldView.OnCardClickListener listener = view.cardClickListener;
         GameField f = view.field;
         if (listener == null || f == null) return;
@@ -157,20 +163,47 @@ final class FieldTouchPicker {
         if (ray == null) return;
         try {
             int[] hit = hitCard(ray, f);
-            // 移到卡片以外（空格子/场外）：不改动当前展示中的卡片详情与选中格
-            boolean changed = hit != null && (hit[0] != holdPlayer || hit[1] != holdLocation
-                    || hit[2] != holdSequence);
+            if (hit == null) {
+                // 移到卡片以外：详情保持；手卡回落原位，场上卡外框重申
+                if (holdPlayer >= 0) {
+                    if (holdLocation == 0x02 && !holdsHandCardAtBaseline(ray, f)) {
+                        applyZoneSelection(null);
+                    } else {
+                        applyCardSelection(f, holdPlayer, holdLocation, holdSequence);
+                    }
+                }
+                return;
+            }
+            boolean changed = hit[0] != holdPlayer || hit[1] != holdLocation
+                    || hit[2] != holdSequence;
             if (changed) {
                 holdPlayer = hit[0];
                 holdLocation = hit[1];
                 holdSequence = hit[2];
             }
-            applyCardSelection(f, holdPlayer, holdLocation, holdSequence);
+            applyCardSelection(f, hit[0], hit[1], hit[2]);
             if (changed) {
-                listener.onFieldLongPress(holdPlayer, holdLocation, holdSequence, x, y);
+                listener.onFieldLongPress(hit[0], hit[1], hit[2], x, y);
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * 悬停中的手卡回落判定：手指是否仍在该卡未抬高时的基准四边形内。与
+     * {@link #hitCard} 的手卡命中同一套 billboard 求交，只是把抬升量固定为 0——手卡翘起后
+     * 命中框整体上移，若直接按当前抬升量判定，手指停在卡下缘会被误判为已离开而回落，
+     * 下一事件又命中原位重新抬起，形成抖动；以基准四边形判定使进入/离开是同一区域。
+     */
+    private boolean holdsHandCardAtBaseline(float[] ray, GameField f) {
+        ClientCard c;
+        try {
+            c = f.getCard(holdPlayer, holdLocation, holdSequence);
+        } catch (Throwable e) {
+            return false;
+        }
+        if (c == null) return false;
+        return handCardHit(c, ray, view.cam.mCamRot, 0f);
     }
 
     /**
@@ -203,19 +236,21 @@ final class FieldTouchPicker {
     }
 
     /**
-     * 是否有手指正在按住浏览（长按已命中卡且尚未抬手/取消）：供外部点击取消选中的归属判定
+     * 是否有手指正在按住浏览（长按已成立、尚未抬手/取消；起点命中卡片或卡片以外区域均可）：
+     * 供外部点击取消选中的归属判定
      *（{@code GameFieldController#onOutsideGestureUp}）识别——手指还按在场上时选中链归决斗场所有
      */
     boolean isHoldBrowseActive() {
-        return holdPlayer >= 0;
+        return holdBrowseActive;
     }
 
     /**
-     * 复位按住浏览登记（新按下 / 抬手、事件取消）：下次长按重新以起点命中卡登记，
-     * 避免上一手势的三元组让空白处长按后的移动误触发详情切换。只清按住登记而不清选中态：
+     * 复位按住浏览登记（新按下 / 抬手、事件取消）：下次长按重新登记，
+     * 避免上一手势的浏览态与三元组让空白处按住的移动误切换详情。只清按住登记而不清选中态：
      * 长按查看过哪张卡（或接管过哪个空格），抬手后该卡/该格就与点击过它一样保持选中，直到点了其它位置
      */
     void resetLongPressHold() {
+        holdBrowseActive = false;
         holdPlayer = -1;
         holdLocation = -1;
         holdSequence = -1;
@@ -363,25 +398,7 @@ final class FieldTouchPicker {
                         continue;
                     }
                     if (c == null) continue;
-                    float lift = view.handLift(c);
-                    // 卡中心（绘制空间，与 buildCardModel 同源：X 镜像、抬高沿相机 up 轴）
-                    float cx = FieldGeometry.mirrorX(c.curX);
-                    float cy = view.handY(c) + cam[5] * lift;
-                    float cz = c.curZ + cam[6] * lift;
-                    float nx = cam[8], ny = cam[9], nz = cam[10];
-                    float denom = nx * ray[3] + ny * ray[4] + nz * ray[5];
-                    if (Math.abs(denom) < 1e-6f) continue;
-                    float t = (nx * (cx - ray[0]) + ny * (cy - ray[1]) + nz * (cz - ray[2])) / denom;
-                    if (t < 0) continue;
-                    float dx = ray[0] + ray[3] * t - cx;
-                    float dy = ray[1] + ray[4] * t - cy;
-                    float dz = ray[2] + ray[5] * t - cz;
-                    // right 轴 cam[0..2] / up 轴 cam[4..6]（billboard 正交归一）：局部坐标归一到 ±0.5
-                    // 我方手卡竖屏按横屏同尺寸放大（handScale），分母同步乘倍率使命中框不缩水
-                    float hs = view.handScale(c);
-                    float u = (dx * cam[0] + dy * cam[1] + dz * cam[2]) / (FieldGeometry.CARD_W * hs);
-                    float v = (dx * cam[4] + dy * cam[5] + dz * cam[6]) / (FieldGeometry.CARD_H * hs);
-                    if (Math.abs(u) <= 0.53f && Math.abs(v) <= 0.53f) {
+                    if (handCardHit(c, ray, cam, view.handLift(c))) {
                         return new int[]{p, 0x02, i};
                     }
                 }
@@ -437,6 +454,31 @@ final class FieldTouchPicker {
             }
         }
         return null;
+    }
+
+    /**
+     * 手卡 billboard 命中：与卡片所在屏幕平行平面（法线=相机后向轴 cam[8..10]）求交，
+     * 再投到 right/up 轴得局部 uv（与绘制同源，lift 为抬升量）。命中返回 true。
+     */
+    private boolean handCardHit(ClientCard c, float[] ray, float[] cam, float lift) {
+        // 卡中心（绘制空间，与 buildCardModel 同源：X 镜像、抬高沿相机 up 轴）
+        float cx = FieldGeometry.mirrorX(c.curX);
+        float cy = view.handY(c) + cam[5] * lift;
+        float cz = c.curZ + cam[6] * lift;
+        float nx = cam[8], ny = cam[9], nz = cam[10];
+        float denom = nx * ray[3] + ny * ray[4] + nz * ray[5];
+        if (Math.abs(denom) < 1e-6f) return false;
+        float t = (nx * (cx - ray[0]) + ny * (cy - ray[1]) + nz * (cz - ray[2])) / denom;
+        if (t < 0) return false;
+        float dx = ray[0] + ray[3] * t - cx;
+        float dy = ray[1] + ray[4] * t - cy;
+        float dz = ray[2] + ray[5] * t - cz;
+        // right 轴 cam[0..2] / up 轴 cam[4..6]（billboard 正交归一）：局部坐标归一到 ±0.5
+        // 我方手卡竖屏按横屏同尺寸放大（handScale），分母同步乘倍率使命中框不缩水
+        float hs = view.handScale(c);
+        float u = (dx * cam[0] + dy * cam[1] + dz * cam[2]) / (FieldGeometry.CARD_W * hs);
+        float v = (dx * cam[4] + dy * cam[5] + dz * cam[6]) / (FieldGeometry.CARD_H * hs);
+        return Math.abs(u) <= 0.53f && Math.abs(v) <= 0.53f;
     }
 
     private static boolean planeHitY(float[] ray, float yPlane, float[] outXZ) {

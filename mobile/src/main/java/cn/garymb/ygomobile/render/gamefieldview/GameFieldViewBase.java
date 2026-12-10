@@ -57,7 +57,8 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
          *  另一张卡时以同一回调再次下发（逐卡切换卡片详情与状态气泡，同样不发应答/不弹命令菜单）。
          *  命中时视图侧会把选中链（金色呼吸外框、手卡抬升、SetShowMark 对象图标与展示格
          *  overlay）同步改随该格，与点击该卡所见完全一致，但不触及任何通讯选择态。
-         *  起点落在场上空格时本回调不发出，但该格仍按点按口径接管（清卡片选中态 + 铺 selfield） */
+         *  长按起点落在卡片以外的区域时本回调不发出，但随后按住滑过卡片同样以本回调下发；
+         *  起点在场上空格时该格仍按点按口径接管（清卡片选中态 + 铺 selfield） */
         void onFieldLongPress(int player, int location, int sequence, float x, float y);
 
         /** 长按手势结束（抬手/取消）：宿主据此隐藏状态悬浮标签 */
@@ -347,8 +348,8 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
     }
 
     /**
-     * 是否有手指正在决斗场上按住浏览（长按已命中卡且尚未抬手/取消）：由
-     * {@link FieldTouchPicker} 的按住登记决定。供外部点击取消选中的归属判定使用——
+     * 是否有手指正在决斗场上按住浏览（长按已成立、尚未抬手/取消；起点命中卡片或卡片以外
+     * 区域均可）：由 {@link FieldTouchPicker} 的按住登记决定。供外部点击取消选中的归属判定使用——
      * 手指还按在场上时，该手势的选中链归决斗场所有，其它窗口（可拖动弹窗、命令菜单等）
      * 上的并发触摸不得把这份选中抹掉
      */
@@ -572,9 +573,11 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
     }
 
     /**
-     * 按住浏览入口（长按成立后同一手势内的 ACTION_MOVE）：手指移到另一张卡时刷新卡片详情，
-     * 与 {@link #dispatchLongPress} 同样不发应答/不弹命令菜单；长按起点未命中卡片时不产生回调。
-     * 两个入口都会把选中链（外框/手卡抬升/SetShowMark/展示格 overlay）改随按住格，
+     * 按住浏览入口（长按成立后同一手势内的 ACTION_MOVE）：手指滑过哪张卡就刷新哪张卡的详情，
+     * 与 {@link #dispatchLongPress} 同样不发应答/不弹命令菜单。长按起点落在卡片以外的区域
+     * 同样进入浏览（滑过卡片即出详情）；滑过的手卡随手抬起，手指离开即回落原位
+     *（见 {@link FieldCardRenderer#handLift} 的手卡悬停语义）。两个入口都会把选中链
+     *（外框/手卡抬升/SetShowMark/展示格 overlay）改随按住格，
      * 与点击该卡完全同口径（见 {@code FieldTouchPicker#applyCardSelection}）
      */
     public void dispatchLongPressMove(float x, float y) {
