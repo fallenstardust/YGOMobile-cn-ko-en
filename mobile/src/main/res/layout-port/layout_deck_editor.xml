@@ -522,19 +522,18 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- ================= 主体区域：卡组网格 + 搜索结果 ================= -->
-            <LinearLayout
+            <!-- ================= 主体区域：卡组网格 + 搜索结果抽屉 ================= -->
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_marginTop="2dp"
-                android:layout_weight="0.75"
-                android:orientation="horizontal">
+                android:layout_weight="0.75">
 
-                <!-- 左侧：卡组网格区域 -->
+                <!-- 卡组网格区域：占满整个主体宽度（用户规格：搜索结果改为右缘抽屉后不再
+                     与卡组分列，卡组区扩展到搜索结果腾出的空间，与换副卡组时同观感） -->
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:layout_weight="0.7"
                     android:orientation="vertical">
 
                     <!-- 主卡组统计行 -->
@@ -974,14 +973,34 @@
                         app:lines="1" />
                 </LinearLayout>
 
-                <!-- 右侧：搜索结果 -->
+                <!-- 搜索结果抽屉（用户规格：结果数量 / 宫格列表切换 / 排序 + 结果列表整体做成
+                     抽屉自右缘滑出；收起时仅右缘「搜索」把手可见，展开后覆盖在卡组区之上，
+                     不再挤占卡组区宽度。面板宽度由 DeckEditorManagerMid.setupSearchDrawer
+                     按屏宽比例写入，这里先占位 0dp；把手点击展开/收起） -->
                 <LinearLayout
-                    android:id="@+id/layout_deck_right_panel"
-                    android:layout_width="0dp"
+                    android:id="@+id/layout_deck_search_drawer"
+                    android:layout_width="wrap_content"
                     android:layout_height="match_parent"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="0.3"
-                    android:orientation="vertical">
+                    android:layout_gravity="end"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btn_deck_search_drawer_handle"
+                        android:layout_width="18dp"
+                        android:layout_height="72dp"
+                        android:background="@drawable/button3_bg"
+                        android:gravity="center"
+                        android:text="@string/search"
+                        android:textColor="@color/white"
+                        android:textSize="8sp" />
+
+                    <LinearLayout
+                        android:id="@+id/layout_deck_right_panel"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:background="@drawable/sdialogl"
+                        android:orientation="vertical">
 
                     <!-- 搜索结果标题 + 展现模式 + 排序（与横屏同名区块逐字一致，改一处要同步另一处） -->
                     <LinearLayout
@@ -1035,15 +1054,17 @@
                             android:background="@drawable/ygopro_spinner" />
                     </LinearLayout>
 
-                    <!-- 搜索结果列表 -->
+                    <!-- 搜索结果列表：抽屉内铺满剩余高度（旧版与副卡组底缘对齐的高度收口
+                         在抽屉形态下不再需要，见 DeckGridLayoutApplier） -->
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rv_deck_search_results"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:layout_marginTop="2dp"
                         android:background="@drawable/ygopro_deck_background" />
+                    </LinearLayout>
                 </LinearLayout>
-            </LinearLayout>
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
 

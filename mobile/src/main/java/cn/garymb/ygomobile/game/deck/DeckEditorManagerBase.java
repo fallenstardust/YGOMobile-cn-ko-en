@@ -141,6 +141,12 @@ abstract class DeckEditorManagerBase {
     View layoutExtraStats, layoutSideStats;
     protected View layoutDeckInfoPanel, layoutFilterPanel;
     protected View llSideController, layoutDeckRightPanel;
+    // 竖屏搜索结果抽屉（layout-port 专用：右缘把手 + 结果面板；横屏为 null，整套抽屉逻辑不启用）。
+    // 用户规格：结果数量/展现模式切换/排序 + 结果列表整体做成右缘抽屉，卡组网格占满全宽
+    protected View layoutSearchDrawer;
+    protected Button btnSearchDrawerHandle;
+    /** 竖屏搜索结果抽屉展开态：收起时仅右缘把手可见，发起搜索时自动滑出 */
+    protected boolean searchDrawerOpen = false;
     protected EditText etDeckName;
     protected Button btnSave, btnSaveAs, btnShuffle, btnSort, btnClear, btnDelete, btnExit;
     protected Button btnDeckManager;

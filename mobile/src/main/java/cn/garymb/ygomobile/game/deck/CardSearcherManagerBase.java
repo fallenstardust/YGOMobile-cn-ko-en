@@ -239,7 +239,23 @@ public abstract class CardSearcherManagerBase {
         if (tvSearchResult != null) tvSearchResult.setText("…");
     }
 
+    /**
+     * 搜索发起回调（卡组编辑竖屏结果抽屉据此自动滑出；卡查页/卡组管理页未注册时为空转）：
+     * 手动搜索（executeFilterAsync）与关联卡列表展示（showRelatedCards）各通知一次，
+     * 清空搜索（clearSearch）不算发起，不通知。
+     */
+    private Runnable onSearchStarted;
+
+    public void setOnSearchStartedListener(Runnable r) {
+        onSearchStarted = r;
+    }
+
+    protected void notifySearchStarted() {
+        if (onSearchStarted != null) onSearchStarted.run();
+    }
+
     protected void executeFilterAsync() {
+        notifySearchStarted();
         showSearchResultSearching();
         int gen = searchGeneration.incrementAndGet();
         List<String> keywordTerms = parseKeywordTerms();

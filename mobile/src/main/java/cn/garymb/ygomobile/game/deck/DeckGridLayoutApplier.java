@@ -157,8 +157,11 @@ class DeckGridLayoutApplier {
         view.setLayoutParams(lp);
     }
 
-    /** 在网格定高触发的下一次布局完成后，把搜索结果列表底边对齐副卡组网格底边（一次性监听） */
+    /** 在网格定高触发的下一次布局完成后，把搜索结果列表底边对齐副卡组网格底边（一次性监听）。
+     *  竖屏搜索结果已改为右缘抽屉（layoutSearchDrawer 非空）：列表在抽屉内铺满高度，
+     *  不再与副卡组底缘对齐（旧对齐是分栏形态下的高度补偿），直接跳过 */
     private void scheduleSearchListSideBottomAlign() {
+        if (owner.layoutSearchDrawer != null) return;
         if (owner.cgvSide == null) return;
         final View rv = owner.cardSearcherManager.getSearchRecyclerView();
         if (rv == null) return;

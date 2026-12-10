@@ -402,6 +402,7 @@ public class CardSearcherManager extends CardSearcherManagerBase {
      * 防抖关键词搜索，并用新搜索代号同步提交，避免与进行中的异步筛选互相覆盖。
      */
     public void showRelatedCards(List<Card> cards) {
+        notifySearchStarted();
         if (pendingKeywordSearch != null) {
             mainHandler.removeCallbacks(pendingKeywordSearch);
             pendingKeywordSearch = null;

@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.SparseArray;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -126,6 +127,9 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         layoutFilterPanel = root.findViewById(R.id.layout_filter_panel);
         llSideController = root.findViewById(R.id.ll_side_controller);
         layoutDeckRightPanel = root.findViewById(R.id.layout_deck_right_panel);
+        // 竖屏搜索结果抽屉（layout-port 专有；横屏 XML 无此二 id，findViewById 为 null，抽屉逻辑空转）
+        layoutSearchDrawer = root.findViewById(R.id.layout_deck_search_drawer);
+        btnSearchDrawerHandle = root.findViewById(R.id.btn_deck_search_drawer_handle);
         ivMainMonsterType = root.findViewById(R.id.iv_main_monster_type);
         ivMainSpellType = root.findViewById(R.id.iv_main_spell_type);
         ivMainTrapType = root.findViewById(R.id.iv_main_trap_type);
@@ -511,26 +515,90 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
      * 副卡组替换态统一施加界面显隐（enterSideMode 与旋转重绑 rebindAfterRotation 共用，
      * 保证切换方向后仍符合换侧态）：
      * - 隐藏卡组信息面板与筛选面板、显示副卡组控制行（完成/打乱/排序/重置）；
-     * - 右侧搜索结果面板（搜索结果标题+排序 + 搜索结果列表）仅竖屏以 GONE 隐藏，
-     *   让副卡组网格扩展占满；横屏保持 INVISIBLE 占位；
+     * - 搜索结果面板：竖屏隐藏整个右缘抽屉（含把手，卡组区本就占满全宽），
+     *   横屏保持 INVISIBLE 占位；
      * - 卡详面板的卡组控制按钮（退出编辑/打乱/排序/清空/删除）以 INVISIBLE 暂时收起。
      */
     protected void applySidingScreenState() {
         if (layoutDeckInfoPanel != null) layoutDeckInfoPanel.setVisibility(View.GONE);
         if (layoutFilterPanel != null) layoutFilterPanel.setVisibility(View.GONE);
         if (llSideController != null) llSideController.setVisibility(View.VISIBLE);
-        if (layoutDeckRightPanel != null)
-            layoutDeckRightPanel.setVisibility(isPortrait() ? View.GONE : View.INVISIBLE);
+        if (layoutSearchDrawer != null) {
+            // 竖屏：搜索结果抽屉整体（含右缘把手）收起；卡组网格本就占满全宽
+            layoutSearchDrawer.setVisibility(View.GONE);
+        } else if (layoutDeckRightPanel != null) {
+            // 横屏：右侧搜索结果仍为分栏布局，保持 INVISIBLE 占位
+            layoutDeckRightPanel.setVisibility(View.INVISIBLE);
+        }
         if (cardDetailPanel != null) cardDetailPanel.hideDeckControl();
         // 换侧把右侧搜索结果面板收起/隐藏改变了网格几何：按新实测重算卡面尺寸，
         // 否则沿用换侧前窄网格算出的小尺寸（竖屏表现为卡组区整片偏小）
         if (gridLayout != null) gridLayout.requestUpdate();
     }
 
-    /** 当前是否竖屏显示（供换侧态右侧搜索结果面板按方向决定 GONE / INVISIBLE） */
-    protected boolean isPortrait() {
-        return activity.getResources().getConfiguration().orientation
-                == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+    // === 竖屏搜索结果抽屉（layout-port 专用；横屏 layoutSearchDrawer 为 null，全部空转） ===
+
+    /** 抽屉宽度占屏宽比例：展开时覆盖在卡组区右侧，不再与卡组分列挤压卡面 */
+    private static final float SEARCH_DRAWER_WIDTH_RATIO = 0.58f;
+    /** 抽屉滑入/滑出时长 */
+    private static final long SEARCH_DRAWER_ANIM_MS = 180L;
+
+    /**
+     * 竖屏搜索结果抽屉初始化：结果面板宽度按屏宽比例定值（XML 占位 0dp）；右缘「搜索」把手
+     * 点击展开/收起；默认收起，卡组网格主区域因此占满全宽（卡面尺寸由
+     * {@link DeckGridLayoutApplier#requestUpdate} 按实测重算而放大）。
+     * 横屏无抽屉容器，本方法直接返回，布局与行为与旧版完全一致。
+     */
+    protected void setupSearchDrawer() {
+        if (layoutSearchDrawer == null || layoutDeckRightPanel == null) return;
+        int screenW = activity.getResources().getDisplayMetrics().widthPixels;
+        int panelW = Math.max(1, Math.round(screenW * SEARCH_DRAWER_WIDTH_RATIO));
+        ViewGroup.LayoutParams lp = layoutDeckRightPanel.getLayoutParams();
+        if (lp != null && lp.width != panelW) {
+            lp.width = panelW;
+            layoutDeckRightPanel.setLayoutParams(lp);
+        }
+        if (btnSearchDrawerHandle != null) {
+            btnSearchDrawerHandle.setOnClickListener(v -> {
+                if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
+                setSearchDrawerOpen(!searchDrawerOpen, true);
+            });
+        }
+        applySearchDrawerTranslation(false);
+    }
+
+    /** 抽屉展开/收起：animate=false 用于重绑/换侧恢复时按现态静默落位 */
+    protected void setSearchDrawerOpen(boolean open, boolean animate) {
+        searchDrawerOpen = open;
+        applySearchDrawerTranslation(animate);
+    }
+
+    /**
+     * 把抽屉整体平移到展开/收起位：收起位 = 面板宽度（面板滑出屏外，仅右缘把手贴边可见）；
+     * 展开位 = 0（把手随面板左缘一同移入）。把手与结果面板同属一个容器，平移一体化。
+     */
+    private void applySearchDrawerTranslation(boolean animate) {
+        if (layoutSearchDrawer == null || layoutDeckRightPanel == null) return;
+        ViewGroup.LayoutParams lp = layoutDeckRightPanel.getLayoutParams();
+        int panelW = lp != null ? lp.width : 0;
+        if (panelW <= 0) return;
+        if (layoutSearchDrawer.getVisibility() != View.VISIBLE) {
+            layoutSearchDrawer.setVisibility(View.VISIBLE);
+        }
+        float target = searchDrawerOpen ? 0f : panelW;
+        if (animate) {
+            layoutSearchDrawer.animate().translationX(target)
+                    .setDuration(SEARCH_DRAWER_ANIM_MS).start();
+        } else {
+            layoutSearchDrawer.animate().cancel();
+            layoutSearchDrawer.setTranslationX(target);
+        }
+    }
+
+    /** 竖屏发起搜索（点搜索/点关键词/关联卡列表）时自动滑出结果抽屉；横屏无抽屉时空转 */
+    protected void openSearchDrawerOnSearch() {
+        if (layoutSearchDrawer == null) return;
+        if (!searchDrawerOpen) setSearchDrawerOpen(true, true);
     }
 
     //副卡组替换完成/取消后退出副卡组模式
@@ -553,7 +621,13 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         if (layoutDeckInfoPanel != null) layoutDeckInfoPanel.setVisibility(View.VISIBLE);
         if (layoutFilterPanel != null) layoutFilterPanel.setVisibility(View.VISIBLE);
         if (llSideController != null) llSideController.setVisibility(View.GONE);
-        if (layoutDeckRightPanel != null) layoutDeckRightPanel.setVisibility(View.VISIBLE);
+        if (layoutSearchDrawer != null) {
+            // 竖屏抽屉：恢复显示并按当前展开态静默落位（不播动画，避免换侧收尾闪动）
+            layoutSearchDrawer.setVisibility(View.VISIBLE);
+            applySearchDrawerTranslation(false);
+        } else if (layoutDeckRightPanel != null) {
+            layoutDeckRightPanel.setVisibility(View.VISIBLE);
+        }
         if (cardDetailPanel != null) cardDetailPanel.showDeckControl();
         // 与进入换侧同一口径：右侧搜索结果面板恢复后网格宽度变小，按新实测重算卡面尺寸
         if (gridLayout != null) gridLayout.requestUpdate();
