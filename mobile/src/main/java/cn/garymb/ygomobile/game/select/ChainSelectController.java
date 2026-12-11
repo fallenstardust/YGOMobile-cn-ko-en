@@ -210,8 +210,11 @@ class ChainSelectController {
         if (missingCard) panelmode = true;
         YesOrNoDialog.setChainForcedMode(chainForced && !panelmode);
 
-        // duelclient.cpp L2164-2170：panelmode → 保留列表对话框（overlay 单元无法在场上单独点击发动）
-        if (panelmode) {
+        // duelclient.cpp L2164-2170：panelmode → 列表对话框（overlay 单元无法在场上单独点击发动）。
+        // 仅强制连锁保留列表（不存在“否”语义，只能从列表选一项）；非强制连锁一律走标准 是/否 询问：
+        // 只展示可发动卡片图片，按「是」进入场上点击发动、按「否」放弃连锁，不再列出效果文本列表
+        // （用户反馈：是否发动的询问窗多出了效果列表，底部也应是 是/否 而非单个按钮）
+        if (panelmode && chainForced) {
             clearChainSelect();
             YesOrNoDialog.showChainListDialog(util.activity, contiExist, selectTrigger, chainForced, chainOptions, chainFlags, chainItems, selectingPlayer);
             return;

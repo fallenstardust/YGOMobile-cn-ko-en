@@ -724,7 +724,9 @@ public class YesOrNoDialog extends YesOrNoDialogBase {
             });
         }
         dialog.setType(TYPE_MESSAGE)
-                .setPositiveButtonText(forced ? "" : sysText(204, "不连锁"))
+                // 旧写法误用 sys204（那是“请取除%d个[%ls]”的取除指示物文案）；本窗仅强制连锁可达
+                // （无“否”语义），非强制连锁已改走 showChainQuery 的 是/否 询问
+                .setPositiveButtonText(forced ? "" : "不连锁")
                 .setPositiveButton(v -> {
                     if (forced) return;
                     panel(activity).hideCancelOrFinishButton();
