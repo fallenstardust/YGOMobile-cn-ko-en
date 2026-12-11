@@ -21,6 +21,7 @@ import android.text.style.ImageSpan;
 import android.text.style.LineBackgroundSpan;
 import android.util.Log;
 import android.util.SparseArray;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -829,14 +830,14 @@ class CardInfoBinder {
         SpannableStringBuilder sb = styled instanceof SpannableStringBuilder
                 ? (SpannableStringBuilder) styled : new SpannableStringBuilder(styled);
         String shown = sb.toString();
-        int painted = paintSpanAt(sb, shown, clause);
+        int painted = paintSpanAt(sb, shown, clause, Gravity.LEFT);
         if (painted == 0) {
             // 一行可能拼了多句（空格为解算器的拼接符）：逐句各自完全匹配后铺设
             for (String part : clause.split("\\s+")) {
                 String sPart = part.trim();
                 // 短于 6 字的片段极易命中描述里同形的零碎词，宁可不铺
                 if (sPart.length() < 6) continue;
-                painted += paintSpanAt(sb, shown, sPart);
+                painted += paintSpanAt(sb, shown, sPart, Gravity.LEFT);
             }
         }
         if (painted == 0) {
@@ -850,13 +851,14 @@ class CardInfoBinder {
     }
 
     /** 把一段原文在文本里的每一处完全匹配都铺上灰底（不做任何模糊/部分匹配） */
-    private static int paintSpanAt(SpannableStringBuilder sb, String shown, String needle) {
+    private static int paintSpanAt(SpannableStringBuilder sb, String shown, String needle,
+                                   int horizontalGravity) {
         int n = needle.length();
         if (n == 0) return 0;
         int painted = 0;
         int from = 0, at;
         while ((at = shown.indexOf(needle, from)) >= 0) {
-            if (paintClauseSpan(sb, at, at + n) == 0) break;
+            if (paintClauseSpan(sb, at, at + n, horizontalGravity) == 0) break;
             painted++;
             from = at + n;
         }
@@ -898,6 +900,13 @@ class CardInfoBinder {
      * 以免坐标落在错位的位置上。
      */
     private static CharSequence paintKeywordMatches(CharSequence src, List<String> terms) {
+        // 卡详描述恒左对齐（tv_card_desc 未设 gravity）
+        return paintKeywordMatches(src, terms, Gravity.LEFT);
+    }
+
+    /** 同上的带对齐版本：居中/靠右的 TextView（卡名 gravity=center）要按行盒内对齐偏移铺色 */
+    private static CharSequence paintKeywordMatches(CharSequence src, List<String> terms,
+                                                    int horizontalGravity) {
         if (src == null || terms == null || terms.isEmpty()) return src;
         String text = src.toString();
         String low = text.toLowerCase(Locale.ROOT);
@@ -906,20 +915,29 @@ class CardInfoBinder {
                 ? (SpannableStringBuilder) src : new SpannableStringBuilder(src);
         int painted = 0;
         for (String term : terms) {
-            painted += paintSpanAt(sb, low, term);
+            painted += paintSpanAt(sb, low, term, horizontalGravity);
         }
         return painted == 0 ? src : sb;
     }
 
     /** 重载：按当时供体取词后铺色（卡名绑定在主线程同步走本路，描述在后台线程用上面的列表版） */
     private CharSequence paintKeywordMatches(CharSequence src) {
-        return paintKeywordMatches(src, keywordTerms());
+        // 卡名 TextView 居中/靠右对齐时，行盒内文本整体右移，高亮要跟着补对齐偏移
+        return paintKeywordMatches(src, keywordTerms(), nameHorizontalGravity());
+    }
+
+    /** 卡名 TextView 的水平对齐（gravity 的 HORIZONTAL_GRAVITY_MASK，缺省按左对齐） */
+    private int nameHorizontalGravity() {
+        if (tvCardName == null) return Gravity.LEFT;
+        int h = tvCardName.getGravity() & Gravity.HORIZONTAL_GRAVITY_MASK;
+        return h == 0 ? Gravity.LEFT : h;
     }
 
     /** 给一段完全匹配区间铺灰底（区间非法、越界或空段时计 0，调用方据此退级） */
-    private static int paintClauseSpan(SpannableStringBuilder sb, int start, int end) {
+    private static int paintClauseSpan(SpannableStringBuilder sb, int start, int end,
+                                       int horizontalGravity) {
         if (start < 0 || end <= start || end > sb.length()) return 0;
-        sb.setSpan(new ClauseBgSpan(COLOR_EXACT_MATCH_BG), start, end,
+        sb.setSpan(new ClauseBgSpan(COLOR_EXACT_MATCH_BG, horizontalGravity), start, end,
                 SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
         return 1;
     }
@@ -982,7 +1000,8 @@ class CardInfoBinder {
 
         private void drawBreath(Canvas c, Paint p, int left, int right, int top, int bottom,
                                 CharSequence text, int start, int end) {
-            float[] seg = lineSpanSegment(this, left, right, text, start, end, p);
+            // 呼吸段只用于卡详描述，恒左对齐
+            float[] seg = lineSpanSegment(this, left, right, text, start, end, p, Gravity.LEFT);
             if (seg == null) return;
             float sx = seg[2], ex = seg[3];
             float p0 = 0.5f + 0.5f * (float) Math.sin(
@@ -1009,7 +1028,7 @@ class CardInfoBinder {
      * @return {@code {s, e, sx, ex}}，与本行无有效交集时 null
      */
     private static float[] lineSpanSegment(Object span, int left, int right, CharSequence text,
-                                           int start, int end, Paint p) {
+                                           int start, int end, Paint p, int horizontalGravity) {
         Layout layout = (text instanceof Layout) ? (Layout) text : null;
         CharSequence buf = layout != null ? layout.getText() : text;
         if (!(buf instanceof android.text.Spanned)) return null;
@@ -1047,11 +1066,17 @@ class CardInfoBinder {
             try {
                 int cap = Math.min(e, buf.length());
                 if (cap > s) {
+                    // 新回调给的 left..right 恒为整个布局 0..width（Layout#drawBackground 明确
+                    // “LineBackgroundSpans know nothing about the alignment”）：居中/靠右的文本
+                    // 实际起点在行盒内整体右移，必须按整行宽度补上对齐偏移，否则卡名这类居中
+                    // 行的关键词底色会整体偏左，与字面位置对不上
+                    float lineWidth = p.measureText(buf, start, Math.min(end, buf.length()));
+                    float alignOffset = horizontalAlignOffset(left, right, lineWidth, horizontalGravity);
                     float offS = s > start ? p.measureText(buf, start, s) : 0f;
                     float offE = p.measureText(buf, start, cap);
                     if (offE > offS) {
-                        sx = left + offS;
-                        ex = Math.min(right, left + offE);
+                        sx = left + alignOffset + offS;
+                        ex = Math.min(right, left + alignOffset + offE);
                     }
                 }
             } catch (RuntimeException bad) {
@@ -1061,6 +1086,21 @@ class CardInfoBinder {
         }
         if (ex <= sx) return null;
         return new float[]{s, e, sx, ex};
+    }
+
+    /**
+     * 行盒内文本起点的水平对齐偏移：Layout 交给 LineBackgroundSpan 的 left..right 是整个布局宽
+     * （0..width），文本按 TextView 的 gravity 在行盒内居中/靠右时整体右移这么多。只有新版回调
+     * （拿不到 Layout）需要它；旧版回调走 {@code Layout#getPrimaryHorizontal} 本身就是对齐后的
+     * 绝对坐标，不得再加。
+     */
+    private static float horizontalAlignOffset(int left, int right, float lineWidth,
+                                               int horizontalGravity) {
+        float extra = (right - left) - lineWidth;
+        if (extra <= 0f) return 0f;
+        if (horizontalGravity == Gravity.CENTER_HORIZONTAL) return extra / 2f;
+        if (horizontalGravity == Gravity.RIGHT) return extra;
+        return 0f;
     }
 
     /**
@@ -1074,8 +1114,13 @@ class CardInfoBinder {
      */
     private static final class ClauseBgSpan implements LineBackgroundSpan {
         private final int argb;
+        /** 宿主 TextView 的水平对齐（gravity 的 HORIZONTAL_GRAVITY_MASK）：居中/靠右时补对齐偏移 */
+        private final int horizontalGravity;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ClauseBgSpan(int argb) { this.argb = argb; }
+        ClauseBgSpan(int argb, int horizontalGravity) {
+            this.argb = argb;
+            this.horizontalGravity = horizontalGravity;
+        }
 
         /** API 35+ 新签名（compileSdk 35 接口中唯一的抽象方法） */
         @Override
@@ -1093,7 +1138,7 @@ class CardInfoBinder {
 
         private void drawFill(Canvas c, Paint p, int left, int right, int top, int bottom,
                               CharSequence text, int start, int end) {
-            float[] seg = lineSpanSegment(this, left, right, text, start, end, p);
+            float[] seg = lineSpanSegment(this, left, right, text, start, end, p, horizontalGravity);
             if (seg == null) return;
             // 上下与左右各外扩一点留白（用户新规格：不再要求胶囊形，灰底直接直角），
             // 仍夹在本行 left..right 内，不得因为留白而盖到同列前后的其它文字上
