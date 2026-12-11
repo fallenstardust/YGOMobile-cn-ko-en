@@ -75,7 +75,7 @@ public class MainActivity extends HomeActivity implements BottomNavigationBar.On
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 //        for(int i=0;i<permissions.length;i++){
 //            if(grantResults[i] == PackageManager.PERMISSION_DENIED){
-//                YGOUtil.showTextToast(getString(R.string.tip_no_permission,permissions[i]));
+//                YGOUtil.show(getString(R.string.tip_no_permission,permissions[i]));
 //                break;
 //            }
 //        }
@@ -169,7 +169,7 @@ public class MainActivity extends HomeActivity implements BottomNavigationBar.On
         if (enableStart) {
             YGOStarter.startGame(this, null);
         } else {
-            YGOUtil.showTextToast(R.string.dont_start_game);
+            YGOUtil.show(R.string.dont_start_game);
         }
     }
 

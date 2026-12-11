@@ -301,10 +301,10 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         }).fail((e) -> {
             dlg.dismiss();
             Log.e(Constants.TAG, "change language failed " + e);
-            YGOUtil.showTextToast(R.string.loading_failed);
+            YGOUtil.show(R.string.loading_failed);
         }).done((rs) -> {
             dlg.dismiss();
-            YGOUtil.showTextToast(R.string.restart_app, Toast.LENGTH_LONG);
+            YGOUtil.show(getString(R.string.restart_app), Toast.LENGTH_LONG);
             DataManager.get().load(true);
             updateLangSelection(mSettings.getDataLanguage());
         });
@@ -548,7 +548,7 @@ abstract class SettingFragmentBase extends BaseFragemnt {
                     FileUtils.copyFile(cachePath, mCurImageInfo.mOutFile);
                     refreshPreviewByKind(mPendingPurpose);
                 } catch (IOException e) {
-                    YGOUtil.showTextToast(e + "", Toast.LENGTH_LONG);
+                    YGOUtil.show(e + "", Toast.LENGTH_LONG);
                 }
             }
             mCurImageInfo = null;
@@ -587,7 +587,7 @@ abstract class SettingFragmentBase extends BaseFragemnt {
             //选择ttf字体：与旧实现一致，写入偏好键并同步字体路径
             putPrefString(PREF_GAME_FONT, file);
             mSettings.setFontPath(file);
-            YGOUtil.showTextToast(R.string.restart_app, Toast.LENGTH_LONG);
+            YGOUtil.show(getString(R.string.restart_app), Toast.LENGTH_LONG);
         }
         mFileChoosePurpose = -1;
     }

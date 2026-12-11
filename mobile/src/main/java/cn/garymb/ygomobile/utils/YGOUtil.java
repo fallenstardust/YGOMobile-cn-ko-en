@@ -39,76 +39,69 @@ public class YGOUtil {
         return app instanceof Context ? (Context) app : null;
     }
 
-    //提示
-    public static void showTextToast(int resId) {
-        showTextToast(s(resId));
+    //==================== Toast 提示：统一入口只有 show ====================
+    // 只保留“内容 + 可选位置 + 可选时长”这一族重载，刻意不提供 (int, int) 两参重载：
+    // show(Gravity.TOP, R.string.xxx) 里的 R.string.xxx 是 int，一旦存在 (int, int) 重载，
+    // 编译器会把 Gravity.TOP(=0x30) 静默绑成 resId、把字符串 id 绑成 duration，
+    // getString(0x30) 直接抛 Resources$NotFoundException（卡组加卡处曾因此崩溃）。
+    // 资源 id + 时长的写法请先在调用点 getString(...)，位置参数一律放在第一个。
+
+    /** 资源文案，底部短提示；取不到文案（Context 未就绪/资源缺失）时跳过本次，不弹空气泡也不影响其它提示 */
+    public static void show(int resId) {
+        VUiKit.post(() -> {
+            String message = str(resId);
+            if (message == null || message.isEmpty()) {
+                Log.w("YGOUtil", "show(): 字符串资源不可用，跳过本次提示 resId=0x" + Integer.toHexString(resId));
+                return;
+            }
+            showNow(Gravity.BOTTOM, message, Toast.LENGTH_SHORT);
+        });
     }
 
-    public static void showTextToast(String message) {
-        showTextToast(Gravity.BOTTOM, message, Toast.LENGTH_SHORT);
+    /** 文本，底部短提示 */
+    public static void show(String message) {
+        VUiKit.post(() -> showNow(Gravity.BOTTOM, message, Toast.LENGTH_SHORT));
     }
 
-    public static void showTextToast(int resId, int duration) {
-        showTextToast(s(resId), duration);
+    /** 文本，指定位置，短提示 */
+    public static void show(int gravity, String message) {
+        VUiKit.post(() -> showNow(gravity, message, Toast.LENGTH_SHORT));
     }
 
-    public static void showTextToast(String message, int duration) {
-        showTextToast(Gravity.BOTTOM, message, duration);
+    /** 文本，指定时长，底部 */
+    public static void show(String message, int duration) {
+        VUiKit.post(() -> showNow(Gravity.BOTTOM, message, duration));
     }
 
-    public static void showTextToast(int gravity, String message) {
-        showTextToast(gravity, message, Toast.LENGTH_SHORT);
+    /** 文本，指定位置与时长 */
+    public static void show(int gravity, String message, int duration) {
+        VUiKit.post(() -> showNow(gravity, message, duration));
     }
 
-    public static void showTextToast(int gravity, int resId, int duration) {
-        showTextToast(gravity, s(resId), duration);
-    }
-
-    public static void showTextToast(int gravity, String message, int duration) {
-        // Toast.makeText 的 Context 形参要求非空（App 未 attach 时 App.get() 为 null），统一经 appCtx() 判空后取值
+    /**
+     * 真正上屏：所有 show 都投递到主线程后经 SafeToast。
+     * 非主线程直接 Toast.makeText 会因 Looper 未 prepare 抛异常；SafeToast 再兜安卓 7.x
+     * SHOW 消息里窗口 token 失效的 BadTokenException（调用点 catch 不到的那种）。
+     */
+    private static void showNow(int gravity, String message, int duration) {
         Context context = appCtx();
         if (context == null) {
-            Log.w("YGOUtil", "showTextToast(): App 未初始化，message=" + message);
+            Log.w("YGOUtil", "show(): App 未初始化，message=" + message);
             return;
         }
-        // 一律经 SafeToast 上屏：安卓 7.0/7.1 的 Toast 是在主线程 Looper 里处理 SHOW 消息时才加窗，
-        // 那一刻窗口 token 已失效就会抛 BadTokenException 直接把进程带走（调用点 catch 不到）
-        mToast = Toast.makeText(context, message, duration);
-        mToast.setGravity(gravity, 0, 0);
-        mToast.setText(message);
-        SafeToast.show(mToast);
-    }
-
-    public static void show(int id, Object... args) {
-        Context context = appCtx();
-        final String str = args.length == 0 ? context.getString(id) : context.getString(id, args);
-        VUiKit.post(() -> {
+        try {
             if (mToast == null) {
-                showTextToast(str);
+                mToast = Toast.makeText(context, message, duration);
             } else {
-                mToast.setText(str);
+                mToast.setText(message);
+                mToast.setDuration(duration);
             }
-            // 上面取不到 Context 时 showTextToast 不会建出 Toast，此处不能再无条件解引用
-            if (mToast != null) SafeToast.show(mToast);
-        });
-    }
-
-    public static void show(String str) {
-        VUiKit.post(() -> {
-            if (mToast == null) {
-                showTextToast(str);
-            } else {
-                mToast.setText(str);
-            }
-            // 同上：showTextToast 可能因 App 未初始化而未建出 Toast
-            if (mToast != null) SafeToast.show(mToast);
-        });
-    }
-
-    public static void show(String str, int gravity) {
-        VUiKit.post(() -> {
-            showTextToast(gravity, str, Toast.LENGTH_SHORT);
-        });
+            mToast.setGravity(gravity, 0, 0);
+            SafeToast.show(mToast);
+        } catch (Throwable t) {
+            // 构造/上屏失败都只丢一次提示，不能把进程带走
+            Log.w("YGOUtil", "show(): toast 显示失败，忽略本次提示", t);
+        }
     }
 
     public static int getScreenWidth() {
@@ -130,13 +123,31 @@ public class YGOUtil {
     }
 
     public static String s(int stringId) {
-        // App.get() 在 Application 尚未 attach（或实例不是 App）时为 null，经 appCtx() 统一判空
+        // 取不到时保持旧契约返回空串（调用方大多是拼接/展示，不需要区分 null），具体原因由 str() 记日志
+        String value = str(stringId);
+        return value != null ? value : "";
+    }
+
+    /**
+     * 字符串资源的安全取用口：Context 未 attach 或资源 id 非法/缺失时返回 null，绝不向上抛异常。
+     * 支持格式化参数供类内复用；不对外提供 show(int, Object...) —— 变参会把
+     * show(R.string.x, Toast.LENGTH_LONG) 这种误写静默吞掉，正是之前 Gravity 被当 resId 的同类陷阱。
+     */
+    private static String str(int resId, Object... args) {
         Context context = appCtx();
         if (context == null) {
-            Log.w("YGOUtil", "s(): App 未初始化，stringId=" + stringId);
-            return "";
+            Log.w("YGOUtil", "str(): App 未初始化，resId=0x" + Integer.toHexString(resId));
+            return null;
         }
-        return context.getResources().getString(stringId);
+        try {
+            return args.length == 0 ? context.getString(resId) : context.getString(resId, args);
+        } catch (Resources.NotFoundException e) {
+            Log.e("YGOUtil", "str(): 找不到字符串资源，resId=0x" + Integer.toHexString(resId), e);
+        } catch (Throwable t) {
+            // 个别 ROM 资源表异常等极端情况：只丢本次文案，不影响提示流程
+            Log.e("YGOUtil", "str(): 取字符串资源失败，resId=0x" + Integer.toHexString(resId), t);
+        }
+        return null;
     }
 
     /**

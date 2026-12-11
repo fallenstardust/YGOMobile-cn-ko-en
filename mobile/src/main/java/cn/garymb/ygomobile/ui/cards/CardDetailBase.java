@@ -131,7 +131,7 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
                     isDownloadCardImage = true;
                     ll_bar.startAnimation(AnimationUtils.loadAnimation(context, R.anim.out_from_bottom));
                     ll_bar.setVisibility(View.GONE);
-                    YGOUtil.showTextToast("error" + msg.obj);
+                    YGOUtil.show("error" + msg.obj);
                     break;
 
             }
@@ -298,7 +298,7 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
                     String clickedText = ((TextView) widget).getText().subSequence(start, end).toString();
                     mListener.onSearchKeyWord(clickedText);
                 } else {
-                    YGOUtil.showTextToast(context.getString(R.string.searchresult) + context.getString(R.string.already_end));
+                    YGOUtil.show(context.getString(R.string.searchresult) + context.getString(R.string.already_end));
                 }
 
             }
@@ -442,7 +442,7 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
                     String clickedText = ((TextView) widget).getText().subSequence(start, end).toString();
                     mListener.onSearchKeyWord(clickedText);
                 } else {
-                    YGOUtil.showTextToast(context.getString(R.string.searchresult) + context.getString(R.string.already_end));
+                    YGOUtil.show(context.getString(R.string.searchresult) + context.getString(R.string.already_end));
                 }
             }
 

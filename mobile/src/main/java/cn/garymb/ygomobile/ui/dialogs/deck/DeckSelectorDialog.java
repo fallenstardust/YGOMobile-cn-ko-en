@@ -270,7 +270,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             if (isSeatSelection()) {
                 if (nextSeat() < seatDeckPaths.size()) {
                     // 仍有席位未指定卡组：沿用单选的提示方式，不关窗以便继续点选
-                    YGOUtil.show("请先选择一个卡组", Gravity.CENTER);
+                    YGOUtil.show(Gravity.CENTER, "请先选择一个卡组");
                     return;
                 }
                 popupWindowDismissOrCloseOverlay();
@@ -281,7 +281,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                 return;
             }
             if (selectedDeckPath[0].isEmpty()) {
-                YGOUtil.show("请先选择一个卡组", Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, "请先选择一个卡组");
                 return;
             }
             String categoryName = "";
@@ -523,22 +523,22 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                     @Override
                     public boolean onConfirm(String name) {
                         if (name.isEmpty()) {
-                            YGOUtil.show("请输入分类名称", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "请输入分类名称");
                             return false;
                         }
                         for (CategoryInfo ci : catInfos) {
                             if (ci.category.categoryName.equals(name)) {
-                                YGOUtil.show("分类已存在", Gravity.CENTER);
+                                YGOUtil.show(Gravity.CENTER, "分类已存在");
                                 return false;
                             }
                         }
                         File folder = new File(localDeckDirPath, name);
                         if (folder.mkdirs()) {
-                            YGOUtil.show("创建成功", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "创建成功");
                             reloadAndRefresh();
                             return true;
                         }
-                        YGOUtil.show("创建失败", Gravity.CENTER);
+                        YGOUtil.show(Gravity.CENTER, "创建失败");
                         return false;
                     }
 
@@ -555,11 +555,11 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         if (activity == null) return;
         CategoryInfo ci = getSelectedCategoryInfo();
         if (ci == null) {
-            YGOUtil.show("请先选择一个分类", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "请先选择一个分类");
             return;
         }
         if (ci.isSystem) {
-            YGOUtil.show("系统分类不可重命名", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "系统分类不可重命名");
             return;
         }
 
@@ -572,20 +572,20 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                     @Override
                     public boolean onConfirm(String newName) {
                         if (newName.isEmpty()) {
-                            YGOUtil.show("请输入新名称", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "请输入新名称");
                             return false;
                         }
                         File oldDir = new File(ci.baseDirPath, ci.category.categoryName);
                         File newDir = new File(ci.baseDirPath, newName);
                         if (newDir.exists()) {
-                            YGOUtil.show("目标分类已存在", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "目标分类已存在");
                             return false;
                         }
                         if (!oldDir.renameTo(newDir)) {
-                            YGOUtil.show("重命名失败", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "重命名失败");
                             return false;
                         }
-                        YGOUtil.show("重命名成功", Gravity.CENTER);
+                        YGOUtil.show(Gravity.CENTER, "重命名成功");
                         //分类重命名会改变其下所有卡组的 deckType，需批量重新上传以覆盖云端记录
                         syncUploadDecks(listYdkFilesRecursive(newDir));
                         reloadAndRefresh();
@@ -609,11 +609,11 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         if (activity == null) return;
         CategoryInfo ci = getSelectedCategoryInfo();
         if (ci == null) {
-            YGOUtil.show("请先选择一个分类", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "请先选择一个分类");
             return;
         }
         if (ci.isSystem) {
-            YGOUtil.show("系统分类不可删除", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "系统分类不可删除");
             return;
         }
 
@@ -630,11 +630,11 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             //分类删除会连带删除其下所有卡组，需先同步删除云端对应记录（必须在删除磁盘文件前构造 DeckFile）
             syncDeleteDecksFromCloud(listYdkFilesRecursive(dir));
             if (deleteFolderRecursive(dir)) {
-                YGOUtil.show(mStringManager.getSystemString(1338, "删除成功"), Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1338, "删除成功"));
                 reloadAndRefresh();
                 selectUncategorizedCategory();
             } else {
-                YGOUtil.show(mStringManager.getSystemString(1476, "删除失败"), Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1476, "删除失败"));
             }
         });
         dialog.show();
@@ -654,7 +654,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                     @Override
                     public boolean onConfirm(String name) {
                         if (name.isEmpty()) {
-                            YGOUtil.show("请输入卡组名称", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "请输入卡组名称");
                             return false;
                         }
                         String dirPath = ci.isSystem ? ci.baseDirPath : ci.baseDirPath + "/" + ci.category.categoryName;
@@ -662,13 +662,13 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                         try {
                             if (deckFile.getParentFile() != null) deckFile.getParentFile().mkdirs();
                             if (!deckFile.createNewFile()) {
-                                YGOUtil.show("创建失败", Gravity.CENTER);
+                                YGOUtil.show(Gravity.CENTER, "创建失败");
                                 return false;
                             }
                             try (FileOutputStream fos = new FileOutputStream(deckFile)) {
                                 fos.write("#created by YGOMobile\n#main\n#extra\n!side\n".getBytes());
                             }
-                            YGOUtil.show("创建成功", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "创建成功");
                             String ydkFileName = deckFile.getName();
                             String catName = ci.category.categoryName;
                             //新建卡组：向云端申请新的 deckId 后上传（萌卡账号已登录时）
@@ -677,7 +677,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                             selectCategoryAndDeck(catName, ydkFileName);
                             return true;
                         } catch (IOException e) {
-                            YGOUtil.show("创建失败: " + e.getMessage(), Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "创建失败: " + e.getMessage());
                             return false;
                         }
                     }
@@ -694,7 +694,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         Activity activity = getActivity();
         if (activity == null) return;
         if (selectedDeckPath[0].isEmpty()) {
-            YGOUtil.show("请先选择一个卡组", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "请先选择一个卡组");
             return;
         }
 
@@ -707,20 +707,20 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                     @Override
                     public boolean onConfirm(String newName) {
                         if (newName.isEmpty()) {
-                            YGOUtil.show("请输入新名称", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "请输入新名称");
                             return false;
                         }
                         File oldFile = new File(selectedDeckPath[0]);
                         File newFile = new File(oldFile.getParent(), newName + ".ydk");
                         if (newFile.exists()) {
-                            YGOUtil.show("目标卡组已存在", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "目标卡组已存在");
                             return false;
                         }
                         if (!oldFile.renameTo(newFile)) {
-                            YGOUtil.show("重命名失败", Gravity.CENTER);
+                            YGOUtil.show(Gravity.CENTER, "重命名失败");
                             return false;
                         }
-                        YGOUtil.show("重命名成功", Gravity.CENTER);
+                        YGOUtil.show(Gravity.CENTER, "重命名成功");
                         CategoryInfo ci = getSelectedCategoryInfo();
                         String catName = ci != null ? ci.category.categoryName : "";
                         String ydkFileName = newFile.getName();
@@ -743,7 +743,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         Activity activity = getActivity();
         if (activity == null) return;
         if (selectedDeckPath[0].isEmpty()) {
-            YGOUtil.show("请先选择一个卡组", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "请先选择一个卡组");
             return;
         }
 
@@ -765,11 +765,11 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             //先同步删除云端卡组（必须在 ydk 从磁盘删除前构造 DeckFile 以读取其中 deckId）
             syncDeleteDeckFromCloud(file);
             if (file.delete()) {
-                YGOUtil.show(mStringManager.getSystemString(1338, "删除成功"), Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1338, "删除成功"));
                 reloadAndRefresh();
                 selectCategoryAndFirstDeck(savedCatPos);
             } else {
-                YGOUtil.show(mStringManager.getSystemString(1476, "删除失败"), Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1476, "删除失败"));
             }
         });
         dialog.show();
@@ -779,7 +779,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         Activity activity = getActivity();
         if (activity == null) return;
         if (selectedDeckPath[0].isEmpty()) {
-            YGOUtil.show("请先选择一个卡组", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "请先选择一个卡组");
             return;
         }
 
@@ -792,7 +792,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             }
         }
         if (otherNames.isEmpty()) {
-            YGOUtil.show("没有其他分类", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "没有其他分类");
             return;
         }
 
@@ -819,19 +819,19 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             String targetCatName = target.category.categoryName;
             File dest = new File(targetDir, ydkFileName);
             if (dest.exists()) {
-                YGOUtil.show(mStringManager.getSystemString(1475, "已存在同名卡组"), Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1475, "已存在同名卡组"));
                 return;
             }
             new File(targetDir).mkdirs();
             if (src.renameTo(dest)) {
-                YGOUtil.show("移动成功", Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, "移动成功");
                 //移动不改变 ydk 中已有的 deckId，只是 deckType（所属分类）发生变化，直接覆盖上传
                 syncUploadSingleDeck(dest, false);
                 dialog.dismiss();
                 reloadAndRefresh();
                 selectCategoryAndDeck(targetCatName, ydkFileName);
             } else {
-                YGOUtil.show("移动失败", Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, "移动失败");
             }
         });
         dialog.show();
@@ -841,7 +841,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         Activity activity = getActivity();
         if (activity == null) return;
         if (selectedDeckPath[0].isEmpty()) {
-            YGOUtil.show("请先选择一个卡组", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "请先选择一个卡组");
             return;
         }
 
@@ -854,7 +854,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             }
         }
         if (otherNames.isEmpty()) {
-            YGOUtil.show("没有其他分类", Gravity.CENTER);
+            YGOUtil.show(Gravity.CENTER, "没有其他分类");
             return;
         }
 
@@ -881,12 +881,12 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             String targetCatName = target.category.categoryName;
             File dest = new File(targetDir, ydkFileName);
             if (dest.exists()) {
-                YGOUtil.show(mStringManager.getSystemString(1475, "已存在同名卡组"), Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1475, "已存在同名卡组"));
                 return;
             }
             new File(targetDir).mkdirs();
             if (copyFile(src, dest)) {
-                YGOUtil.show("复制成功", Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, "复制成功");
                 //复制得到的卡组是全新的卡组：向云端申请新的 deckId 后上传（会覆盖副本 ydk
                 //中从源卡组直接复制过来的旧 deckId）
                 syncUploadSingleDeck(dest, true);
@@ -894,7 +894,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                 reloadAndRefresh();
                 selectCategoryAndDeck(targetCatName, ydkFileName);
             } else {
-                YGOUtil.show("复制失败", Gravity.CENTER);
+                YGOUtil.show(Gravity.CENTER, "复制失败");
             }
         });
         dialog.show();

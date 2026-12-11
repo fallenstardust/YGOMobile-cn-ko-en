@@ -189,18 +189,18 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
                 case DownloadUtil.TYPE_DOWNLOAD_ING:
                     break;
                 case DownloadUtil.TYPE_DOWNLOAD_EXCEPTION:
-                    YGOUtil.showTextToast(getString(R.string.tip_download_failed));
+                    YGOUtil.show(getString(R.string.tip_download_failed));
                     break;
                 case DownloadUtil.TYPE_DOWNLOAD_OK:
                     if (msg.obj.toString().endsWith(Constants.YDK_FILE_EX)) {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.deck_list), Toast.LENGTH_SHORT);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.deck_list), Toast.LENGTH_SHORT);
                     } else if (msg.obj.toString().endsWith(Constants.YRP_FILE_EX)) {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.replay_list), Toast.LENGTH_SHORT);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.replay_list), Toast.LENGTH_SHORT);
                     } else if (msg.obj.toString().endsWith(Constants.YPK_FILE_EX) || msg.obj.toString().endsWith(Constants.CORE_LIMIT_PATH)) {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.ypk_installed) + getString(R.string.restart_app), Toast.LENGTH_SHORT);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.ypk_installed) + getString(R.string.restart_app), Toast.LENGTH_SHORT);
                         DataManager.get().load(true);
                     } else {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_download_OK) + AppsSettings.get().getResourcePath(), Toast.LENGTH_LONG);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.tip_download_OK) + AppsSettings.get().getResourcePath(), Toast.LENGTH_LONG);
                     }
                     break;
                 case QUERY_DUEL_INFO_OK:
@@ -223,7 +223,7 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
                             diffMsg.append("EXP ").append(expDiff > 0 ? "+" : "").append(expDiff);
                         }
                         if (diffMsg.length() > 0) {
-                            YGOUtil.showTextToast(Gravity.TOP, diffMsg.toString(), Toast.LENGTH_LONG);
+                            YGOUtil.show(Gravity.TOP, diffMsg.toString(), Toast.LENGTH_LONG);
                         }
                     }
                     currentMcDuelInfo = newMcDuelInfo;
@@ -404,7 +404,7 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
             SharedPreferenceUtil.setMyCardUserName(result.user.username);
             return result;
         }).fail((e) -> {
-            YGOUtil.showTextToast(R.string.logining_failed);
+            YGOUtil.show(R.string.logining_failed);
             progressBar_login.setVisibility(View.GONE);
             btn_login.setEnabled(true);
         }).done((result) -> {
@@ -430,11 +430,11 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
 
                 GlideCompat.with(getActivity()).load(mcUser.getAvatar_url()).into(mHeadView);
 
-                YGOUtil.showTextToast(R.string.login_succeed);
+                YGOUtil.show(R.string.login_succeed);
 
                 queryDuelInfo();
             } else {
-                YGOUtil.showTextToast(R.string.logining_failed);
+                YGOUtil.show(R.string.logining_failed);
                 progressBar_login.setVisibility(View.GONE);
                 btn_login.setEnabled(true);
             }
@@ -621,7 +621,7 @@ public abstract class MycardFragmentBase extends BaseFragemnt implements View.On
         Log.d("MCFragment", "收到登出回调: " + message);
 
         if (!TextUtils.isEmpty(message)) {
-            YGOUtil.showTextToast(message);
+            YGOUtil.show(message);
         }
 
         performLogout();

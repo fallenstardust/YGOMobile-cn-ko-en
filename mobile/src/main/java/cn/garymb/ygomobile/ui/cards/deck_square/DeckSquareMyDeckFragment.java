@@ -208,7 +208,7 @@ public class DeckSquareMyDeckFragment extends Fragment {
             if (binding == null) {
                 return;
             }
-            YGOUtil.showTextToast(R.string.logining_failed);
+            YGOUtil.show(R.string.logining_failed);
             binding.llMainUi.setVisibility(View.GONE);
             binding.progressBar.setVisibility(View.GONE);
             binding.btnLogin.setEnabled(true);
@@ -240,13 +240,13 @@ public class DeckSquareMyDeckFragment extends Fragment {
                 serviceManagement.start();
                 // 先用服务器现有数据展示在线列表：同步需要网络往返，不能让列表在同步完成前空白
                 deckListAdapter.loadData();
-                YGOUtil.showTextToast(R.string.login_succeed);
+                YGOUtil.show(R.string.login_succeed);
                 // 登录成功、token 已写入后再做双向同步：同步内部读取已保存 token，
                 // 必须等登录请求返回后才启动（旧写法在登录请求发出后即并行同步，
                 // 此时 token 尚未落库，synchronizeDecks 读到 null 直接跳过）
                 syncDecksAfterLogin();
             } else {
-                YGOUtil.showTextToast(R.string.logining_failed);
+                YGOUtil.show(R.string.logining_failed);
                 binding.llMainUi.setVisibility(View.GONE);
                 binding.progressBar.setVisibility(View.GONE);
                 binding.btnLogin.setEnabled(true);

@@ -234,7 +234,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
         } else if (ServerUtil.exCardState == ServerUtil.ExCardState.NEED_UPDATE) {
             ll_new_notice.setVisibility(View.VISIBLE);
         } else if (ServerUtil.exCardState == ServerUtil.ExCardState.ERROR) {
-            YGOUtil.showTextToast(R.string.ex_card_check_toast_message_iii);
+            YGOUtil.show(R.string.ex_card_check_toast_message_iii);
             ll_new_notice.setVisibility(View.GONE);
         } else if (ServerUtil.exCardState == ServerUtil.ExCardState.UNCHECKED) {
             //do nothing
@@ -317,7 +317,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
         builder.setLeftButtonListener((dlg, i) -> {
             dlg.dismiss();
             if (Build.VERSION.SDK_INT >= 23 && YGOStarter.isGameRunning(getActivity())) {
-                YGOUtil.showTextToast(Gravity.CENTER, R.string.tip_return_to_duel);
+                YGOUtil.show(Gravity.CENTER, getString(R.string.tip_return_to_duel));
                 openGame();
             } else {
                 //保存名字
@@ -461,7 +461,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
             String[] tipsList = this.getResources().getStringArray(R.array.tips);
             int x = (int) (Math.random() * tipsList.length);
             String tips = tipsList[x];
-            YGOUtil.showTextToast(tips, Toast.LENGTH_LONG);
+            YGOUtil.show(tips, Toast.LENGTH_LONG);
         }
     }
     public void onJoinRoom(String host, int port, String password, int id) {
@@ -507,7 +507,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
     }
     public void saveDeck(Uri uri, List<Integer> mainList, List<Integer> exList, List<Integer> sideList, boolean isCompleteDeck, String exception, boolean isShowDialog) {
         if (isShowDialog && !TextUtils.isEmpty(exception)) {
-            YGOUtil.showTextToast("卡组解析失败，原因为：" + exception);
+            YGOUtil.show("卡组解析失败，原因为：" + exception);
             return;
         }
         for (Integer id : mainList) {
@@ -576,7 +576,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
         deck.setCompleteDeck(isCompleteDeck);
         File file = deck.saveTemp(AppsSettings.get().getDeckDir());
         if (!deck.isCompleteDeck()) {
-            YGOUtil.showTextToast(activity.getString(R.string.tip_deckInfo_isNot_completeDeck));
+            YGOUtil.show(activity.getString(R.string.tip_deckInfo_isNot_completeDeck));
         }
         if (!file.getAbsolutePath().isEmpty()) {
             mBundle.putString("setDeck", file.getAbsolutePath());
@@ -639,10 +639,10 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 
                 //如果是先行卡服务器，并且未开启先行卡设置，则通过toast提示
                 if (!AppsSettings.get().isReadExpansions()) {
-                    YGOUtil.showTextToast(R.string.ex_card_check_toast_message, Toast.LENGTH_LONG);
+                    YGOUtil.show(getString(R.string.ex_card_check_toast_message), Toast.LENGTH_LONG);
                 } else if (ServerUtil.exCardState != ServerUtil.ExCardState.UPDATED) {
                     //如果是先行卡服务器，并且未开启下载先行卡，则通过toast提示
-                    YGOUtil.showTextToast(R.string.ex_card_check_toast_message_ii, Toast.LENGTH_LONG);
+                    YGOUtil.show(getString(R.string.ex_card_check_toast_message_ii), Toast.LENGTH_LONG);
                 }
             }
             joinRoom(event.position);

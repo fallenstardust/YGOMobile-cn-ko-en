@@ -36,7 +36,7 @@ public class AppSelfUpdateReceiver extends BroadcastReceiver {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm == null) {
                     LogUtil.e(TAG, "安装需要确认，但系统没给确认界面");
-                    YGOUtil.showTextToast(R.string.self_update_install_failed);
+                    YGOUtil.show(R.string.self_update_install_failed);
                     return;
                 }
                 if (!AppsSettings.get().isSelfUpdate()) {
@@ -62,7 +62,7 @@ public class AppSelfUpdateReceiver extends BroadcastReceiver {
                     LogUtil.i(TAG, "已打开系统安装确认界面");
                 } catch (Exception e) {
                     LogUtil.e(TAG, "打不开系统安装确认界面", e);
-                    YGOUtil.showTextToast(R.string.self_update_install_failed);
+                    YGOUtil.show(R.string.self_update_install_failed);
                 }
                 break;
             }
@@ -76,11 +76,11 @@ public class AppSelfUpdateReceiver extends BroadcastReceiver {
                     break;
                 }
                 LogUtil.i(TAG, "用户取消了安装：" + message);
-                YGOUtil.showTextToast(R.string.self_update_install_cancelled);
+                YGOUtil.show(R.string.self_update_install_cancelled);
                 break;
             default:
                 LogUtil.e(TAG, "安装失败，状态 " + status + "：" + message);
-                YGOUtil.showTextToast(R.string.self_update_install_failed);
+                YGOUtil.show(R.string.self_update_install_failed);
                 break;
         }
     }

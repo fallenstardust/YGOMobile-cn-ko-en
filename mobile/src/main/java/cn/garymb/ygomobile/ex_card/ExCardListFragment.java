@@ -164,7 +164,7 @@ public class ExCardListFragment extends Fragment {
         } else if (ServerUtil.exCardState == ServerUtil.ExCardState.ERROR) {
             /* 查询不到版本号时，提示toast */
             textDownload.setText(R.string.Download);
-            YGOUtil.showTextToast("error" + getString(R.string.ex_card_check_toast_message_iii));
+            YGOUtil.show("error" + getString(R.string.ex_card_check_toast_message_iii));
         } else if (ServerUtil.exCardState == ServerUtil.ExCardState.UNCHECKED) {
             //do nothing
             //状态UNCHECKED仅在app启动后调用哦你Create()之前短暂存在，所以该情况进行处理
@@ -222,7 +222,7 @@ public class ExCardListFragment extends Fragment {
 
             @Override
             public void onDownloadStart(int files, long bytes) {
-                onUi(() -> YGOUtil.showTextToast(getString(R.string.superpre_inc_start, files,
+                onUi(() -> YGOUtil.show(getString(R.string.superpre_inc_start, files,
                         Formatter.formatShortFileSize(context, bytes))));
             }
 
@@ -408,14 +408,14 @@ public class ExCardListFragment extends Fragment {
                     downloadState = DownloadState.NO_DOWNLOAD;
                     ++FailedCount;
                     if (FailedCount <= 2) {
-                        YGOUtil.showTextToast(getString(R.string.Ask_to_Change_Other_Way));
+                        YGOUtil.show(getString(R.string.Ask_to_Change_Other_Way));
                         downloadfromWeb(ServerUtil.downloadUrl());
                     }
-                    YGOUtil.showTextToast("error:" + getString(R.string.Download_Precard_Failed));
+                    YGOUtil.show("error:" + getString(R.string.Download_Precard_Failed));
                     break;
                 case TYPE_INSTALL_FAILED:
                     downloadState = DownloadState.NO_DOWNLOAD;
-                    YGOUtil.showTextToast(getString(R.string.Download_Precard_Failed));
+                    YGOUtil.show(getString(R.string.Download_Precard_Failed));
                     break;
 //                case UnzipUtils.ZIP_READY:
 //                    textDownload.setText(R.string.title_use_ex);
@@ -432,7 +432,7 @@ public class ExCardListFragment extends Fragment {
                     DataManager.get().load(true);
 
 
-                    YGOUtil.showTextToast(getString(R.string.ypk_installed));
+                    YGOUtil.show(getString(R.string.ypk_installed));
                     LogUtil.i("webCrawler", "Ex-card package is installed");
 
                     /* 如果未开启先行卡设置，则跳转到设置页面 */
@@ -441,7 +441,7 @@ public class ExCardListFragment extends Fragment {
                         Intent startSetting = new Intent(context, MainActivity.class);
                         startSetting.putExtra("flag", 4);
                         startActivity(startSetting);
-                        YGOUtil.showTextToast(getString(R.string.ypk_go_setting));
+                        YGOUtil.show(getString(R.string.ypk_go_setting));
                     }
 
                     break;

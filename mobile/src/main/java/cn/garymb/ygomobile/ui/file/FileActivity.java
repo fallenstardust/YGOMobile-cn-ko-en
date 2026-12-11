@@ -127,7 +127,7 @@ public class FileActivity extends BaseActivity implements AdapterView.OnItemClic
                         if (!file.isDirectory()) {
                             selectFile(file);
                         } else {
-                            YGOUtil.showTextToast(R.string.the_name_is_folder);
+                            YGOUtil.show(R.string.the_name_is_folder);
                             return;
                         }
                     }

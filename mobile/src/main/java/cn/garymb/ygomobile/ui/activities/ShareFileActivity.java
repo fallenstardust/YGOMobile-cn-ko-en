@@ -57,7 +57,7 @@ public class ShareFileActivity extends Activity {
         try {
             startActivity(Intent.createChooser(shareIntent, getString(R.string.send)));
         } catch (Exception e) {
-            YGOUtil.showTextToast(getString(R.string.sending_failed) + e, Toast.LENGTH_LONG);
+            YGOUtil.show(getString(R.string.sending_failed) + e, Toast.LENGTH_LONG);
         }
         finish();
     }

@@ -192,7 +192,7 @@ public class CrashHandler implements Thread.UncaughtExceptionHandler {
             public void run() {
                 Looper.prepare();
                 try {
-                    YGOUtil.showTextToast(context.getString(R.string.crashed), Toast.LENGTH_LONG);
+                    YGOUtil.show(context.getString(R.string.crashed), Toast.LENGTH_LONG);
                 } catch (Throwable ignored) {
                     // context 可能为空（未在 App 初始化）：Toast 失败不影响日志落盘
                 }

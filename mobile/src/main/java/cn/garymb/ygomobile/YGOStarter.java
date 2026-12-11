@@ -13,7 +13,6 @@ import android.os.Build;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Toast;
 
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
@@ -208,7 +207,7 @@ public class YGOStarter {
         // 检查完成前无法操作的旧行为，已由顶部的进度条浮窗代替
         if (ResCheckTask.isCheckRunning()) {
             Log.w(TAG, "startGame 被拒：资源检查尚未完成");
-            YGOUtil.showTextToast(R.string.dont_start_game, Toast.LENGTH_SHORT);
+            YGOUtil.show(R.string.dont_start_game);
             return;
         }
         //如果距离上次加入游戏的时间大于1秒才处理

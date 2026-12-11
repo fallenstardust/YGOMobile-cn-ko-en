@@ -317,7 +317,7 @@ public class BaseActivity extends AppCompatActivity {
             }
         } else {
             // 按需申请被拒：只放弃本次动作，不关闭当前页面（用户可稍后在系统设置里授权）
-            YGOUtil.showTextToast("喵不给我权限让我怎么运行？！");
+            YGOUtil.show("喵不给我权限让我怎么运行？！");
         }
     }
 }

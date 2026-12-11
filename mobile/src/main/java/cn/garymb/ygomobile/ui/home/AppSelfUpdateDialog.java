@@ -131,7 +131,7 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
             String version = AppSelfUpdate.pendingInstallVersion();
             AppSelfUpdate.clearPendingInstall();
             if (!AppSelfUpdate.canInstall(home)) {
-                YGOUtil.showTextToast(R.string.self_update_permission_denied);
+                YGOUtil.show(R.string.self_update_permission_denied);
             } else if (version != null) {
                 // 授权已给：立刻把已校验的安装包交给系统（系统会紧接着弹安装确认）
                 LogUtil.i(TAG, "安装未知应用已授权，继续安装 " + version);
@@ -143,7 +143,7 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
             AppSelfUpdate.Offer optIn = AppSelfUpdate.pendingOptIn();
             AppSelfUpdate.clearPendingOptIn();
             if (!AppSelfUpdate.canInstall(home)) {
-                YGOUtil.showTextToast(R.string.self_update_permission_denied);
+                YGOUtil.show(R.string.self_update_permission_denied);
             } else if (optIn != null) {
                 enableAndStart(home, optIn);
             } else {
@@ -300,7 +300,7 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
         dialog.setLeftButtonListener((dlg, s) -> {
             dialog.dismiss();
             if (!goToInstallPermissionForInstall(context, version)) {
-                YGOUtil.showTextToast(R.string.self_update_permission_denied);
+                YGOUtil.show(R.string.self_update_permission_denied);
             }
         });
         dialog.setRightButtonText(R.string.Cancel);
@@ -392,7 +392,7 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
         progress.setIndeterminate(true);
         dialog.setLeftButtonText(R.string.self_update_background);
         dialog.setLeftButtonListener((dlg, s) -> {
-            YGOUtil.showTextToast(R.string.self_update_background_tip);
+            YGOUtil.show(R.string.self_update_background_tip);
             dialog.dismiss();
         });
         dialog.setRightButtonText(R.string.Cancel);
@@ -495,7 +495,7 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
     public void onCancelled(long keptBytes) {
         if (AppsSettings.get().isSelfUpdate()) {
             //关掉开关时也会走到这里，那时缓存已删，不说"已下载的部分会保留"
-            YGOUtil.showTextToast(R.string.self_update_cancelled);
+            YGOUtil.show(R.string.self_update_cancelled);
         }
         dialog.dismiss();
     }

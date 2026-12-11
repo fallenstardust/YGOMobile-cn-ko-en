@@ -530,7 +530,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
         } else {
             exitLasttime = System.currentTimeMillis();
             if (fragment_home.isVisible() || fragment_settings.isVisible())
-                YGOUtil.showTextToast(R.string.back_tip);
+                YGOUtil.show(R.string.back_tip);
         }
     }
 

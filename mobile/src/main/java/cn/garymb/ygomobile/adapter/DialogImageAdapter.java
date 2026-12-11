@@ -145,7 +145,7 @@ public class DialogImageAdapter extends BaseAdapter {
                     try {
                         FileUtils.copyFile(imgFile.getPath(), mFilename);
                     } catch (IOException e) {
-                        YGOUtil.showTextToast(e + "");
+                        YGOUtil.show(e + "");
                     }
                     mDialogPlus.dismiss();
                     mSettings.setImage(mFilename, itemWidth, itemHeight, mImageView);
@@ -161,7 +161,7 @@ public class DialogImageAdapter extends BaseAdapter {
         if (mListener != null) {
             mListener.onImageSelected(outFilePath, title, width, height);
         } else {
-            YGOUtil.showTextToast("no such listener");
+            YGOUtil.show("no such listener");
         }
     }
 

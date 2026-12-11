@@ -147,7 +147,7 @@ public class HomeFragment extends HomeFragmentBase {
             
             // 检查URL是否有效
             if (newsUrl == null || newsUrl.isEmpty()) {
-                YGOUtil.showTextToast(R.string.loading_failed);
+                YGOUtil.show(R.string.loading_failed);
                 return;
             }
             
@@ -161,7 +161,7 @@ public class HomeFragment extends HomeFragmentBase {
                 if (intent.resolveActivity(getContext().getPackageManager()) != null) {
                     startActivity(intent);
                 } else {
-                    YGOUtil.showTextToast(R.string.loading_failed);
+                    YGOUtil.show(R.string.loading_failed);
                 }
             }
 
@@ -271,7 +271,7 @@ public class HomeFragment extends HomeFragmentBase {
             case R.id.nav_webpage: {
                 Intent intent = new Intent(Intent.ACTION_VIEW);
                 intent.setData(Uri.parse(Constants.URL_DONATE));
-                YGOUtil.showTextToast(R.string.donatefor, Toast.LENGTH_LONG);
+                YGOUtil.show(getString(R.string.donatefor), Toast.LENGTH_LONG);
                 startActivity(intent);
             }
             break;

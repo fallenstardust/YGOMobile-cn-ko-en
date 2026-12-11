@@ -497,7 +497,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
                     return DeckSquareApiUtil.likeDeck(mDeckId);
                 }).fail(e -> {
                     LogUtil.i(TAG, "Like deck fail" + e.getMessage());
-                    YGOUtil.showTextToast("点赞失败");
+                    YGOUtil.show("点赞失败");
                 }).done(data -> {
                     if (data != null && data.getMessage() != null && data.getMessage().equals("true")) {
                         // 显示点赞动画效果
@@ -505,7 +505,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
                         ll_click_like.startAnimation(AnimationUtils.loadAnimation(getContext(), R.anim.fade_out));
                         ll_click_like.setVisibility(View.GONE);
                     } else {
-                        YGOUtil.showTextToast(data != null ? data.getMessage() : "点赞失败");
+                        YGOUtil.show(data != null ? data.getMessage() : "点赞失败");
                     }
                     mDeckId = null;
                 });
@@ -564,7 +564,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
             }).fail((e) -> {
                 // 同步失败时记录错误日志
                 LogUtil.e(TAG, "Sync decks failed: " + e);
-                //YGOUtil.showTextToast("Sync decks failed: " + e);
+                //YGOUtil.show("Sync decks failed: " + e);
             }).done((result) -> {
                 // 同步成功后的处理逻辑（目前为空）
             });
@@ -948,7 +948,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
         if (isDeckEditable()) {
             return false;
         }
-        YGOUtil.showTextToast(R.string.donot_edit_Deck);
+        YGOUtil.show(R.string.donot_edit_Deck);
         return true;
     }
 

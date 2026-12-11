@@ -314,7 +314,7 @@ public class DeckManagerFragment extends DeckManagerFragmentMenu {
             }
         }
         DeckSquareApiUtil.deleteDecks(deckFileList);
-        YGOUtil.showTextToast(R.string.done);
+        YGOUtil.show(R.string.done);
     }
 
     @Override

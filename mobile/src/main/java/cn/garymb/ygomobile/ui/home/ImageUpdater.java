@@ -329,9 +329,9 @@ public class ImageUpdater implements DialogInterface.OnCancelListener {
         }
         VUiKit.post(() -> {
             if (mError == 0) {
-                YGOUtil.showTextToast(R.string.downloading_images_ok, Toast.LENGTH_SHORT);
+                YGOUtil.show(R.string.downloading_images_ok);
             } else {
-                YGOUtil.showTextToast(mContext.getString(R.string.download_image_error, mError), Toast.LENGTH_SHORT);
+                YGOUtil.show(mContext.getString(R.string.download_image_error, mError), Toast.LENGTH_SHORT);
             }
         });
     }

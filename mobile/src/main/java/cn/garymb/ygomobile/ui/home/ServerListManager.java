@@ -134,7 +134,7 @@ public class ServerListManager {
             if (TextUtils.isEmpty(info.getName())
                     || TextUtils.isEmpty(info.getServerAddr())
                     || TextUtils.isEmpty(editViewHolder.serverPort.getText())) {
-                YGOUtil.showTextToast(R.string.server_is_exist);
+                YGOUtil.show(R.string.server_is_exist);
                 return;
             }
             if (isAdd) {

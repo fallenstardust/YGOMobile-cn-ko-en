@@ -55,7 +55,7 @@ public class McNewsAdapter extends BaseQuickAdapter<McNews, BaseViewHolder> {
             String newsUrl = item.getNews_url();
             
             if (TextUtils.isEmpty(newsUrl)) {
-                YGOUtil.showTextToast(R.string.loading_failed);
+                YGOUtil.show(R.string.loading_failed);
                 return;
             }
             
@@ -70,7 +70,7 @@ public class McNewsAdapter extends BaseQuickAdapter<McNews, BaseViewHolder> {
                 if (intent.resolveActivity(v.getContext().getPackageManager()) != null) {
                     v.getContext().startActivity(intent);
                 } else {
-                    YGOUtil.showTextToast(R.string.loading_failed);
+                    YGOUtil.show(R.string.loading_failed);
                 }
             }
         });

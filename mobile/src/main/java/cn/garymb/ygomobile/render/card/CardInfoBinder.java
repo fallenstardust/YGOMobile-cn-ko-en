@@ -1332,7 +1332,7 @@ class CardInfoBinder {
                 if (color != Color.WHITE) {
                     openKeywordList(keyword);
                 } else if (context != null) {
-                    YGOUtil.showTextToast(context.getString(R.string.searchresult) + context.getString(R.string.already_end));
+                    YGOUtil.show(context.getString(R.string.searchresult) + context.getString(R.string.already_end));
                 }
             }
 
@@ -1452,7 +1452,7 @@ class CardInfoBinder {
         if (lastRelatedCards.isEmpty()) {
             // 无关联卡：与描述里不可查高亮词点击保持一致的提示，不硬编码文案
             if (context != null) {
-                YGOUtil.showTextToast(context.getString(R.string.searchresult)
+                YGOUtil.show(context.getString(R.string.searchresult)
                         + context.getString(R.string.already_end));
             }
             return;

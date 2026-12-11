@@ -205,7 +205,7 @@ public abstract class MycardFragmentNavigation extends MycardFragmentAccount {
                     if (mMcUser.getUsername() != null && mMcUser.getPassword() != null) {
                         serviceManagement.start();
                     } else {
-                        YGOUtil.showTextToast(R.string.login_mycard);
+                        YGOUtil.show(R.string.login_mycard);
                     }
                 }
                 break;

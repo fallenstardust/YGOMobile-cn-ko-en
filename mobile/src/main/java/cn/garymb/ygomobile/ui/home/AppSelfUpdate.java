@@ -643,7 +643,7 @@ public final class AppSelfUpdate {
         if (!canInstall(app)) {
             // 系统里撤销了"安装未知应用"（或在授权页又关了）：不提交注定被系统取消的会话
             LogUtil.i(TAG, "没有安装未知应用权限，不提交安装：" + apk);
-            MAIN.post(() -> YGOUtil.showTextToast(R.string.self_update_permission_denied));
+            MAIN.post(() -> YGOUtil.show(R.string.self_update_permission_denied));
             return;
         }
         new Thread(() -> {
@@ -652,7 +652,7 @@ public final class AppSelfUpdate {
             } catch (Exception e) {
                 //点"安装"时对话框已经关了：直接提示，不依赖对话框
                 LogUtil.e(TAG, "提交安装失败：" + apk, e);
-                MAIN.post(() -> YGOUtil.showTextToast(R.string.self_update_install_failed));
+                MAIN.post(() -> YGOUtil.show(R.string.self_update_install_failed));
             }
         }, TAG).start();
     }

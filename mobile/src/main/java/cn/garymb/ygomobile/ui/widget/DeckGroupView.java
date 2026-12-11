@@ -501,13 +501,13 @@ public class DeckGroupView extends FrameLayout implements View.OnClickListener {
             if (EditMode.None != getEditMode()) {
                 if (getEditMode() == EditMode.Main2Side) {
                     if (type == Type.Side) {
-                        YGOUtil.showTextToast("不能选择side的");
+                        YGOUtil.show("不能选择side的");
                         return;
                     }
                 }
                 if (getEditMode() == EditMode.Side2Main) {
                     if (type == Type.Main || type == Type.Extra) {
-                        YGOUtil.showTextToast("只能选择side的");
+                        YGOUtil.show("只能选择side的");
                         return;
                     }
                 }

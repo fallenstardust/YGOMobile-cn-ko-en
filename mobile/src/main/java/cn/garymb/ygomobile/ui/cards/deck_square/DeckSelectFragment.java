@@ -126,7 +126,7 @@ public class DeckSelectFragment extends Fragment {
                                 deckList.addAll(0, DeckUtil.getExpansionsDeckList());
                             }
                         } catch (IOException e) {
-                            YGOUtil.showTextToast("额外卡库加载失败,原因为" + e);
+                            YGOUtil.show("额外卡库加载失败,原因为" + e);
                         }
                     }
                 }
@@ -264,7 +264,7 @@ public class DeckSelectFragment extends Fragment {
                             builder.setLeftButtonListener((dlg, s) -> {
                                 CharSequence catename = editText.getText();
                                 if (TextUtils.isEmpty(catename)) {
-                                    YGOUtil.showTextToast(getContext().getString(R.string.invalid_category_name));
+                                    YGOUtil.show(getContext().getString(R.string.invalid_category_name));
                                     return;
                                 }
                                 File file = new File(AppsSettings.get().getDeckDir(), catename.toString());
@@ -275,7 +275,7 @@ public class DeckSelectFragment extends Fragment {
                                     typeAdp.notifyItemInserted(typeList.size() - 1);
                                     dlg.dismiss();
                                 } else {
-                                    YGOUtil.showTextToast(getContext().getString(R.string.create_new_failed));
+                                    YGOUtil.show(getContext().getString(R.string.create_new_failed));
                                 }
                             });
                             builder.show();
@@ -326,7 +326,7 @@ public class DeckSelectFragment extends Fragment {
                     }
                     deckList.remove(deckFile);
                 }
-                YGOUtil.showTextToast(getContext().getString(R.string.done));
+                YGOUtil.show(getContext().getString(R.string.done));
                 onDeckMenuListener.onDeckMove(deckAdp.getSelectList(), toType);
                 //卡组换了分类，移出与移入的两个分类数量都要回到磁盘现状
                 refreshTypeDeckCounts();
@@ -390,7 +390,7 @@ public class DeckSelectFragment extends Fragment {
                         e.printStackTrace();
                     }
                 }
-                YGOUtil.showTextToast(getContext().getString(R.string.done));
+                YGOUtil.show(getContext().getString(R.string.done));
                 onDeckMenuListener.onDeckCopy(deckAdp.getSelectList(), toType);
                 //副本落入目标分类，各分类数量回到磁盘现状
                 refreshTypeDeckCounts();
@@ -404,7 +404,7 @@ public class DeckSelectFragment extends Fragment {
             @Override
             public void onClick(View v) {
                 if (deckAdp.getSelectList().size() == 0) {
-                    YGOUtil.showTextToast(getContext().getString(R.string.no_deck_is_selected));
+                    YGOUtil.show(getContext().getString(R.string.no_deck_is_selected));
                     return;
                 }
                 DialogPlus dialogPlus = new DialogPlus(getContext());
@@ -551,7 +551,7 @@ public class DeckSelectFragment extends Fragment {
                 try {
                     deckList.addAll(0, DeckUtil.getExpansionsDeckList());//置顶卡包档案（zip/ypk）里的先行 ydk（就地读，不再解压到 cacheDeck）
                 } catch (IOException e) {
-                    YGOUtil.showTextToast("额外卡库加载失败,原因为" + e);
+                    YGOUtil.show("额外卡库加载失败,原因为" + e);
                 }
             }
         }

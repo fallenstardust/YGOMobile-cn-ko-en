@@ -46,7 +46,7 @@ public class LogoActivity extends Activity {
                 }
             };
             handler.postDelayed(runnable, 1000);
-            YGOUtil.showTextToast(LogoActivity.this.getString(R.string.logo_text), Toast.LENGTH_SHORT);
+            YGOUtil.show(LogoActivity.this.getString(R.string.logo_text), Toast.LENGTH_SHORT);
         }
         if (!isTaskRoot()) {
             finish();

@@ -15,7 +15,6 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -432,7 +431,7 @@ public class CardSearchFragment extends BaseFragemnt implements CardLoader.CallB
                 return false;
             } else {
                 exitLasttime = System.currentTimeMillis();
-                YGOUtil.showTextToast(R.string.back_tip, Toast.LENGTH_SHORT);
+                YGOUtil.show(R.string.back_tip);
             }
         }
         return true;

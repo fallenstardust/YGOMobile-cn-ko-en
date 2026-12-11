@@ -52,10 +52,10 @@ public class FileLogActivity extends BaseActivity {
                     public void onClick(DialogInterface dialog, int which) {
                         try {
                             FileLogUtil.clear();
-                            YGOUtil.showTextToast("清空完毕");
+                            YGOUtil.show("清空完毕");
                             tv_log.setText("");
                         } catch (IOException e) {
-                            YGOUtil.showTextToast("清空失败，原因为"+e.getMessage());
+                            YGOUtil.show("清空失败，原因为"+e.getMessage());
                         }
                         dialog.dismiss();
                     }

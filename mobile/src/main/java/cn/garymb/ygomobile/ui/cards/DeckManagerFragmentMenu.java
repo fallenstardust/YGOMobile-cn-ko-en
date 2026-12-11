@@ -182,7 +182,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             case R.id.action_share_deck:
                 // 分享当前卡组
                 if (mDeckAdapater.getYdkFile() == null) {
-                    YGOUtil.showTextToast(R.string.unable_to_edit_empty_deck);
+                    YGOUtil.show(R.string.unable_to_edit_empty_deck);
                     return true;
                 }
                 shareDeck();
@@ -199,7 +199,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                     } else {
                         // 只读分类（人机/AI 与卡包展示、在线缓存）不得落盘改写，口径与本页加卡/拖拽/删除统一
                         if (!isDeckEditable()) {
-                            YGOUtil.showTextToast(R.string.donot_edit_Deck);
+                            YGOUtil.show(R.string.donot_edit_Deck);
                         } else {
                             save(curYdk, false); // 保存卡组文件
                             if (SharedPreferenceUtil.getServerToken() != null) {
@@ -234,11 +234,11 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             case R.id.action_rename:
                 // 重命名卡组
                 if (mDeckAdapater.getYdkFile() == null) {
-                    YGOUtil.showTextToast(R.string.unable_to_edit_empty_deck);
+                    YGOUtil.show(R.string.unable_to_edit_empty_deck);
                     return true;
                 }
                 if (!isDeckEditable()) {
-                    YGOUtil.showTextToast(R.string.donot_edit_Deck);
+                    YGOUtil.show(R.string.donot_edit_Deck);
                 } else {
                     inputDeckName(mDeckAdapater.getYdkFile(), mDeckAdapater.getYdkFile().getParent(), false);
                 }
@@ -266,11 +266,11 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             case R.id.action_delete_deck: {
                 // 删除当前卡组
                 if (mDeckAdapater.getYdkFile() == null) {
-                    YGOUtil.showTextToast(R.string.unable_to_edit_empty_deck);
+                    YGOUtil.show(R.string.unable_to_edit_empty_deck);
                     return true;
                 }
                 if (!isDeckEditable()) {
-                    YGOUtil.showTextToast(R.string.donot_edit_Deck);
+                    YGOUtil.show(R.string.donot_edit_Deck);
                 } else {
                     builder.setTitle(R.string.question);
                     builder.setMessage(R.string.question_delete_deck);
@@ -287,7 +287,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
 
                             // 再删除本地文件
                             FileUtils.deleteFile(mDeckAdapater.getYdkFile());
-                            YGOUtil.showTextToast(R.string.done);
+                            YGOUtil.show(R.string.done);
                             dlg.dismiss();
 
                             // 优先加载被删除卡组所属分类的第一个卡组，保持分类一致；
@@ -430,7 +430,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
         Deck deck = mDeckAdapater.toDeck(mDeckAdapater.getYdkFile());
         if (deck.getDeckCount() == 0) {
             builderShareLoading.dismiss();
-            YGOUtil.showTextToast("卡组中没有卡片");
+            YGOUtil.show("卡组中没有卡片");
             return;
         }
 
@@ -475,7 +475,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             du.dis();
             YGOUtil.copyMessage(getContext(), tv_code.getText().toString().trim());
             DuelAssistantManagement.getInstance().setLastMessage(tv_code.getText().toString().trim());
-            YGOUtil.showTextToast(R.string.deck_text_copyed);
+            YGOUtil.show(R.string.deck_text_copyed);
         });
 
         bt_image_share.setOnClickListener(v -> {
@@ -495,7 +495,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             try {
                 startActivity(intent);
             } catch (Throwable e) {
-                YGOUtil.showTextToast("dev error:not found activity." + e);
+                YGOUtil.show("dev error:not found activity." + e);
             }
         });
 
@@ -518,7 +518,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
         } else {
             clipboardManager.setText(uri);
         }
-        YGOUtil.showTextToast(R.string.copy_to_clipbroad);
+        YGOUtil.show(R.string.copy_to_clipbroad);
     }
 
     protected File getSelectDeck(Spinner spinner) {
@@ -669,7 +669,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                 else
                     ydk = new File(savePath, filename);
                 if (ydk.exists()) {
-                    YGOUtil.showTextToast(R.string.file_exist);
+                    YGOUtil.show(R.string.file_exist);
                     return;
                 }
                 if (!keepOld && oldYdk != null && oldYdk.exists()) {
@@ -731,7 +731,7 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
     }
 
     protected void save(File ydk, boolean withoutId) {
-        YGOUtil.showTextToast(mDeckAdapater.save(ydk, withoutId) ? R.string.save_tip_ok : R.string.save_tip_fail);
+        YGOUtil.show(mDeckAdapater.save(ydk, withoutId) ? R.string.save_tip_ok : R.string.save_tip_fail);
     }
 
     protected void save(File ydk) {
@@ -749,18 +749,18 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                     files.delete();
             }
         } catch (Throwable e) {
-            YGOUtil.showTextToast(e + "");
+            YGOUtil.show(e + "");
         }
-        YGOUtil.showTextToast(R.string.done);
+        YGOUtil.show(R.string.done);
     }
 
     protected void doRestoreDeck() {
         try {
             FileUtils.copyDir(ORI_DECK, mSettings.getDeckDir(), false);
         } catch (Throwable e) {
-            YGOUtil.showTextToast(e + "");
+            YGOUtil.show(e + "");
         }
-        YGOUtil.showTextToast(R.string.done);
+        YGOUtil.show(R.string.done);
     }
 
 }

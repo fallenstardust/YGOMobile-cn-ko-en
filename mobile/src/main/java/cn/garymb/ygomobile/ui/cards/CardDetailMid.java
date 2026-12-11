@@ -343,7 +343,7 @@ abstract class CardDetailMid extends CardDetailBase {
                     try {
                         context.startActivity(Intent.createChooser(intent, context.getString(R.string.screenshoot)));
                     } catch (Throwable e) {
-                        YGOUtil.showTextToast("dev error:" + e, Toast.LENGTH_LONG);
+                        YGOUtil.show("dev error:" + e, Toast.LENGTH_LONG);
                     }
                 });
 
@@ -362,7 +362,7 @@ abstract class CardDetailMid extends CardDetailBase {
     }
     protected void downloadCardImage(int code, boolean force) {
         if (String.valueOf(Math.abs(code)).length() >= 9) {
-            YGOUtil.showTextToast(context.getString(R.string.tip_expansions_image));
+            YGOUtil.show(context.getString(R.string.tip_expansions_image));
             return;
         }
         File imgFile = new File(AppsSettings.get().getCardExpansionsImagePath(code));

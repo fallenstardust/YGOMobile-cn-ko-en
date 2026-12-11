@@ -28,7 +28,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.content.FileProvider;
@@ -190,7 +189,7 @@ public class CardDetail extends CardDetailMid {
         Log.w("cc onPreCard", position + "/" + cardsCount);
         // 如果已经在顶部，显示提示并返回
         if (position <= 0) {
-            YGOUtil.showTextToast(R.string.already_top, Toast.LENGTH_SHORT);
+            YGOUtil.show(R.string.already_top);
             return;
         }
         // 向前查找有效卡片
@@ -207,7 +206,7 @@ public class CardDetail extends CardDetailMid {
             }
         }
         // 如果没有找到合适的前一张卡片（所有卡片名称相同或为null），显示提示
-        YGOUtil.showTextToast(R.string.already_top, Toast.LENGTH_SHORT);
+        YGOUtil.show(R.string.already_top);
     }
 
     public void onNextCard() {
@@ -216,7 +215,7 @@ public class CardDetail extends CardDetailMid {
         int cardsCount = provider.getCardsCount();
         // 如果已经在底部，显示提示并返回
         if (position >= cardsCount - 1) {
-            YGOUtil.showTextToast(R.string.already_end, Toast.LENGTH_SHORT);
+            YGOUtil.show(R.string.already_end);
             return;
         }
         // 向后查找有效卡片
@@ -228,6 +227,6 @@ public class CardDetail extends CardDetailMid {
             }
         }
         // 如果没有找到合适的下一张卡片（所有卡片名称相同或为null），显示提示
-        YGOUtil.showTextToast(R.string.already_end, Toast.LENGTH_SHORT);
+        YGOUtil.show(R.string.already_end);
     }
 }

@@ -218,7 +218,7 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
                 // 从外部点播下一个录像仍正常接管（见 isDuelSessionBusy）
                 if (isDuelSessionBusy()) {
                     Log.i(TAG, "external replay open ignored: duel in progress");
-                    YGOUtil.showTextToast(R.string.replay_blocked_in_duel, Toast.LENGTH_LONG);
+                    YGOUtil.show(getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
                     return false;
                 }
                 exitOnReturn = !keepOnReturn;
@@ -243,7 +243,7 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
                 // {@code YGOProActivityBase.isDuelOrReplayBusy}）。被拦时同样只提示不动界面。
                 if (isDuelSessionBusy() || isReplaySessionActive()) {
                     Log.i(TAG, "external single-mode open ignored: session in progress");
-                    YGOUtil.showTextToast(R.string.single_blocked_in_duel, Toast.LENGTH_LONG);
+                    YGOUtil.show(getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
                     return false;
                 }
                 exitOnReturn = !keepOnReturn;

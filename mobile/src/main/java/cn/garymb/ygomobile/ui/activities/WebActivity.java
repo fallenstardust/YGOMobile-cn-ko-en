@@ -79,18 +79,18 @@ public class WebActivity extends BaseActivity implements View.OnClickListener, O
                 case DownloadUtil.TYPE_DOWNLOAD_ING:
                     break;
                 case DownloadUtil.TYPE_DOWNLOAD_EXCEPTION:
-                    YGOUtil.showTextToast(getString(R.string.tip_download_failed));
+                    YGOUtil.show(getString(R.string.tip_download_failed));
                     break;
                 case DownloadUtil.TYPE_DOWNLOAD_OK:
                     if (msg.obj.toString().endsWith(Constants.YDK_FILE_EX)) {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.deck_list), Toast.LENGTH_SHORT);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.deck_list), Toast.LENGTH_SHORT);
                     } else if (msg.obj.toString().endsWith(Constants.YRP_FILE_EX)) {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.replay_list), Toast.LENGTH_SHORT);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.tip_download_OK) + getString(R.string.replay_list), Toast.LENGTH_SHORT);
                     } else if (msg.obj.toString().endsWith(Constants.YPK_FILE_EX) || msg.obj.toString().endsWith(Constants.CORE_LIMIT_PATH)) {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.ypk_installed) + getString(R.string.restart_app), Toast.LENGTH_SHORT);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.ypk_installed) + getString(R.string.restart_app), Toast.LENGTH_SHORT);
                         DataManager.get().load(true);
                     } else {
-                        YGOUtil.showTextToast(Gravity.TOP, getString(R.string.tip_download_OK) + AppsSettings.get().getResourcePath(), Toast.LENGTH_LONG);
+                        YGOUtil.show(Gravity.TOP, getString(R.string.tip_download_OK) + AppsSettings.get().getResourcePath(), Toast.LENGTH_LONG);
                     }
                     break;
 
@@ -382,7 +382,7 @@ public class WebActivity extends BaseActivity implements View.OnClickListener, O
     @Override
     public void onSaveDeck(Uri uri, List<Integer> mainList, List<Integer> exList, List<Integer> sideList, boolean isCompleteDeck, String exception, int id) {
         if (!TextUtils.isEmpty(exception)) {
-            YGOUtil.showTextToast("卡组解析失败，原因为：" + exception);
+            YGOUtil.show("卡组解析失败，原因为：" + exception);
             return;
         }
         DialogPlus dialog = new DialogPlus(getContext());

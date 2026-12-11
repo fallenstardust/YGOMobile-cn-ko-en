@@ -156,7 +156,7 @@ public class MycardFragment extends MycardFragmentNavigation {
                 DuelRoom duelRoom = waitingRoomAdapter.getItem(position);
 
                 if (mMcUser == null || !isUserLoggedIn()) {
-                    YGOUtil.showTextToast(R.string.login_mycard);
+                    YGOUtil.show(R.string.login_mycard);
                     return;
                 }
 
@@ -251,7 +251,7 @@ public class MycardFragment extends MycardFragmentNavigation {
 
     protected void showCreateRoomDialog() {
         if (!isUserLoggedIn()) {
-            YGOUtil.showTextToast(R.string.login_mycard);
+            YGOUtil.show(R.string.login_mycard);
             return;
         }
 
@@ -550,7 +550,7 @@ public class MycardFragment extends MycardFragmentNavigation {
 
     protected void joinPrivateCustomRoom(YGOServer server, String privatePassword) {
         if (!isUserLoggedIn()) {
-            YGOUtil.showTextToast(R.string.login_mycard);
+            YGOUtil.show(R.string.login_mycard);
             return;
         }
 

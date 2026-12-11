@@ -33,7 +33,7 @@ public class ShareUtil {
                 }
             }
             if (!ok) {
-                YGOUtil.showTextToast(context.getString(R.string.no_share_app));
+                YGOUtil.show(context.getString(R.string.no_share_app));
             }
             return ok;
         }
@@ -70,7 +70,7 @@ public class ShareUtil {
                 }
             }
             if (!ok) {
-                YGOUtil.showTextToast(R.string.no_share_app);
+                YGOUtil.show(R.string.no_share_app);
             }
             return ok;
         }

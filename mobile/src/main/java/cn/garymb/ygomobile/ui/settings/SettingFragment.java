@@ -410,7 +410,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 simpleListAdapter.notifyDataSetChanged();
                 FileUtils.delFile(mSettings.getExpansionsPath().getAbsolutePath() + "/" + name);
                 DataManager.get().load(true);
-                YGOUtil.showTextToast(R.string.done, Toast.LENGTH_LONG);
+                YGOUtil.show(getString(R.string.done), Toast.LENGTH_LONG);
                 if (name.contains(Constants.officialExCardPackageName)) {//如果删除的是官方先行卡ypk，则更新其相关UI状态
                     SharedPreferenceUtil.setExpansionDataVer(null);//删除先行卡后，更新版本状态
                     ServerUtil.exCardState = ServerUtil.ExCardState.NEED_UPDATE;
@@ -652,7 +652,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
             hideResBanner();
         }).done((rs) -> {
             hideResBanner();
-            YGOUtil.showTextToast(R.string.done);
+            YGOUtil.show(R.string.done);
             if (isAdded()) {
                 refreshSkinPreviews();
             }
@@ -726,7 +726,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
             }
         } catch (JSONException e) {
             Log.e(Constants.TAG, "parse version json error: " + e);
-            YGOUtil.showTextToast(R.string.Checking_Update_Failed);
+            YGOUtil.show(R.string.Checking_Update_Failed);
         }
     }
 

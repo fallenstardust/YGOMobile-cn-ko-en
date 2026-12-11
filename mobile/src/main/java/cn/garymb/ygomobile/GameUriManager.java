@@ -107,7 +107,7 @@ public class GameUriManager {
                 options.mRoomName = intent.getStringExtra(Constants.QUERY_ROOM);
                 YGOStarter.startGame(getActivity(), options);
             } catch (Exception e) {
-                YGOUtil.showTextToast(activity.getString(R.string.start_game_error));
+                YGOUtil.show(activity.getString(R.string.start_game_error));
                 activity.finish();
             }
         } else if (ACTION_SHARE_RESOURCE.equals(intent.getAction())) {
@@ -293,7 +293,7 @@ public class GameUriManager {
         if ("file".equals(uri.getScheme()) || "content".equals(uri.getScheme())) {
             File file = toLocalFile(uri);
             if (file == null || !file.exists()) {
-                YGOUtil.showTextToast("open file error", Toast.LENGTH_LONG);
+                YGOUtil.show("open file error", Toast.LENGTH_LONG);
                 return;
             }
             boolean isYdk = file.getName().toLowerCase(Locale.US).endsWith(YDK_FILE_EX);
@@ -309,10 +309,10 @@ public class GameUriManager {
                 if (!AppsSettings.get().isReadExpansions()) {
                     startSetting.putExtra("flag", 4);
                     activity.startActivity(startSetting);//todo ??再次打开MainActivity?
-                    YGOUtil.showTextToast(activity.getString(R.string.start_game_error), Toast.LENGTH_LONG);
+                    YGOUtil.show(activity.getString(R.string.start_game_error), Toast.LENGTH_LONG);
                 } else {
                     DataManager.get().load(true);
-                    YGOUtil.showTextToast(activity.getString(R.string.ypk_installed), Toast.LENGTH_LONG);
+                    YGOUtil.show(activity.getString(R.string.ypk_installed), Toast.LENGTH_LONG);
                     loadServerInfoFromZipOrYpk(getActivity(), file);
                   //ypk不与excard机制相干涉
 
@@ -323,16 +323,16 @@ public class GameUriManager {
                 // 录像已导入 replay 目录，退出对局后可在录像列表里看
                 if (YGOProActivityBase.isGameDuelBusy()) {
                     Log.w(Constants.TAG, "replay open ignored, duel in progress: " + file.getName());
-                    YGOUtil.showTextToast(activity.getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
+                    YGOUtil.show(activity.getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
                     YGOStarter.bringDuelToFront(activity);
                 } else if (!YGOStarter.isGameRunning(getActivity())) {
                     // 经典界面对局页（:game 进程）未开：照常起播
                     YGOStarter.startGame(getActivity(), null, "-r", file.getName());
-                    YGOUtil.showTextToast(activity.getString(R.string.file_installed), Toast.LENGTH_LONG);
+                    YGOUtil.show(activity.getString(R.string.file_installed), Toast.LENGTH_LONG);
                 } else {
                     // 经典界面正在对局：同样不接管，只提示（那个界面不走新 UI 的带回前台，避免误重建）
                     Log.w(Constants.TAG, "classic game is running, replay open ignored");
-                    YGOUtil.showTextToast(activity.getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
+                    YGOUtil.show(activity.getString(R.string.replay_blocked_in_duel), Toast.LENGTH_LONG);
                 }
             } else if (isLua) {
                 // 与上面的 .yrp 同一闸门（外部起残局不得抓走当前会话）：新 UI 正在对局或正在
@@ -340,19 +340,19 @@ public class GameUriManager {
                 // GameField，不能并行（判据差异见 YGOProActivityBase.isDuelOrReplayBusy）
                 if (YGOProActivityBase.isDuelOrReplayBusy()) {
                     Log.w(Constants.TAG, "single open ignored, session in progress: " + file.getName());
-                    YGOUtil.showTextToast(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
+                    YGOUtil.show(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
                     YGOStarter.bringDuelToFront(activity);
                 } else if (!YGOStarter.isGameRunning(getActivity())) {
                     YGOStarter.startGame(getActivity(), null, "-s", file.getName());
-                    YGOUtil.showTextToast("load single lua file", Toast.LENGTH_LONG);
+                    YGOUtil.show("load single lua file", Toast.LENGTH_LONG);
                 } else {
                     // 经典界面正在对局：同样不接管，只提示（不走新 UI 的带回前台，避免误重建）
                     Log.w(Constants.TAG, "classic game is running, single open ignored");
-                    YGOUtil.showTextToast(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
+                    YGOUtil.show(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
                 }
             } else if (isConf) {
                 DataManager.get().load(true);
-                YGOUtil.showTextToast(activity.getString(R.string.restart_app), Toast.LENGTH_LONG);
+                YGOUtil.show(activity.getString(R.string.restart_app), Toast.LENGTH_LONG);
             }
         } else {
             String host = uri.getHost();
@@ -366,13 +366,13 @@ public class GameUriManager {
                 } else {
                     YGODAUtil.deDeckListener(uri, (uri1, mainList, exList, sideList, isCompleteDeck, exception) -> {
                         if (!TextUtils.isEmpty(exception)) {
-                            YGOUtil.showTextToast("卡组解析失败，原因为：" + exception);
+                            YGOUtil.show("卡组解析失败，原因为：" + exception);
                             return;
                         }
                         Deck deckInfo = new Deck(uri, mainList, exList, sideList);
                         File file = deckInfo.saveTemp(AppsSettings.get().getDeckDir());
                         if (!deckInfo.isCompleteDeck()) {
-                            YGOUtil.showTextToast(activity.getString(R.string.tip_deckInfo_isNot_completeDeck));
+                            YGOUtil.show(activity.getString(R.string.tip_deckInfo_isNot_completeDeck));
                         }
                         startSetting.putExtra(Intent.EXTRA_TEXT, file.getAbsolutePath());
                         activity.startActivity(startSetting);
@@ -384,7 +384,7 @@ public class GameUriManager {
                         if (activity instanceof MainActivity) {
                             ((HomeActivity) activity).fragment_home.quickjoinRoom(host1, port, password);
                         } else {
-                            YGOUtil.showTextToast(exception);
+                            YGOUtil.show(exception);
                         }
                 });
             }

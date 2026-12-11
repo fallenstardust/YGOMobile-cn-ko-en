@@ -182,7 +182,7 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
                 DuelRoom duelRoom = duelRoomBQAdapter.getItem(position);
 
                 if (mMcUser == null || !isUserLoggedIn()) {
-                    YGOUtil.showTextToast(R.string.login_mycard);
+                    YGOUtil.show(R.string.login_mycard);
                     return;
                 }
 
@@ -290,13 +290,13 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
 
     protected void showUserDuelDetailDialog() {
         if (currentMcDuelInfo == null || mMcUser == null) {
-            YGOUtil.showTextToast(R.string.loading);
+            YGOUtil.show(R.string.loading);
             return;
         }
 
         String username = mMcUser.getUsername();
         if (TextUtils.isEmpty(username)) {
-            YGOUtil.showTextToast(R.string.login_mycard);
+            YGOUtil.show(R.string.login_mycard);
             return;
         }
 
@@ -392,7 +392,7 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
 
     protected void matchAthletic() {
         if (!isUserLoggedIn()) {
-            YGOUtil.showTextToast(R.string.login_mycard);
+            YGOUtil.show(R.string.login_mycard);
             return;
         }
         DialogPlus dlg = new DialogPlus(getActivity());
@@ -418,7 +418,7 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
 
     protected void matchEntertain() {
         if (!isUserLoggedIn()) {
-            YGOUtil.showTextToast(R.string.login_mycard);
+            YGOUtil.show(R.string.login_mycard);
             return;
         }
 
@@ -612,7 +612,7 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
         mNameView.setText(R.string.login_mycard);
         GlideCompat.with(getActivity()).load(R.drawable.avatar).into(mHeadView);
 
-        YGOUtil.showTextToast(R.string.logout_mycard);
+        YGOUtil.show(R.string.logout_mycard);
 
         Log.d("MCFragment", "退出登录完成，已显示登录界面");
     }
@@ -653,11 +653,11 @@ public abstract class MycardFragmentAccount extends MycardFragmentBase {
             HandlerUtil.sendMessage(handler, TYPE_MC_LOGIN_FAILED, exception);
             serviceManagement.setIsListener(false);
             if (exception.endsWith("not-authorized")) {
-                YGOUtil.showTextToast(getString(R.string.notice_verify_email));
+                YGOUtil.show(getString(R.string.notice_verify_email));
             } else if (exception.endsWith("No address associated with hostname")) {
-                YGOUtil.showTextToast(getString(R.string.tip_no_netwrok));
+                YGOUtil.show(getString(R.string.tip_no_netwrok));
             } else {
-                YGOUtil.showTextToast(getString(R.string.mc_chat) + getString(R.string.failed_reason) + exception);
+                YGOUtil.show(getString(R.string.mc_chat) + getString(R.string.failed_reason) + exception);
             }
         }
     }

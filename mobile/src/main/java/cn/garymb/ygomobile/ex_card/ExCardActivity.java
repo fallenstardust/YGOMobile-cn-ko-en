@@ -57,7 +57,7 @@ public class ExCardActivity extends BaseActivity {
         if (ExCardListFragment.downloadState == ExCardListFragment.DownloadState.DOWNLOAD_ING) {
             if (backCounter < 1) {
                 backCounter++;
-                YGOUtil.showTextToast("下载中，建议不要退出页面，再次按返回键可以退出页面");
+                YGOUtil.show("下载中，建议不要退出页面，再次按返回键可以退出页面");
                 return;
             }
         }

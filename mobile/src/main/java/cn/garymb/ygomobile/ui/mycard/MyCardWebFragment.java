@@ -83,7 +83,7 @@ public class MyCardWebFragment extends BaseFragemnt {
         mProgressBar = view.findViewById(R.id.progressBar);
 
         if (TextUtils.isEmpty(mUrl)) {
-            YGOUtil.showTextToast("URL不能为空");
+            YGOUtil.show("URL不能为空");
             if (homeActivity != null) {
                 homeActivity.onBackPressed();
             }
@@ -207,7 +207,7 @@ public class MyCardWebFragment extends BaseFragemnt {
 
         // 显示开始下载的提示
         String message = getSaveMessage(extension, fileName);
-        YGOUtil.showTextToast(message);
+        YGOUtil.show(message);
 
         // 使用DownloadUtil进行下载
         DownloadUtil.get().download(url, saveDir, fileName, new DownloadUtil.OnDownloadListener() {
@@ -219,7 +219,7 @@ public class MyCardWebFragment extends BaseFragemnt {
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() -> {
                         String successMsg = getSuccessMessage(extension, fileName);
-                        YGOUtil.showTextToast(successMsg);
+                        YGOUtil.show(successMsg);
                     });
                 }
             }
@@ -236,7 +236,7 @@ public class MyCardWebFragment extends BaseFragemnt {
 
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() -> {
-                        YGOUtil.showTextToast("下载失败: " + e.getMessage());
+                        YGOUtil.show("下载失败: " + e.getMessage());
                     });
                 }
             }

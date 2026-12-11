@@ -599,7 +599,7 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
         // 用户规格：批量删除完立即退出批量勾选模式
         reset();
         // 删除结果提示统一走屏幕顶部：底部会被搜索输入框的输入法挡住（用户规格）
-        YGOUtil.showTextToast(Gravity.TOP, owner.activity.getString(R.string.batch_delete_done, selection.size()));
+        YGOUtil.show(Gravity.TOP, owner.activity.getString(R.string.batch_delete_done, selection.size()));
     }
 
     /**
@@ -640,7 +640,7 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
         }
         if (movable.isEmpty()) {
             // 整组都是与落点卡区互斥的卡：没有任何卡可动，直接提示原因
-            YGOUtil.showTextToast(Gravity.TOP, owner.activity.getString(
+            YGOUtil.show(Gravity.TOP, owner.activity.getString(
                     targetType == DeckInfo.Type.Main ? R.string.tip_drag_extra_in_main
                             : R.string.tip_drag_normal_in_extra));
             return;
@@ -692,15 +692,15 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
         int newSide = owner.currentDeck.sideCards.size() - count(movedOut, DeckInfo.Type.Side)
                 + (targetType == DeckInfo.Type.Side ? movable.size() : 0);
         if (!owner.isPackMode && newMain > maxMain) {
-            YGOUtil.showTextToast(Gravity.TOP, owner.activity.getString(R.string.tip_drag_main_full, maxMain));
+            YGOUtil.show(Gravity.TOP, owner.activity.getString(R.string.tip_drag_main_full, maxMain));
             return false;
         }
         if (newExtra > maxExtra) {
-            YGOUtil.showTextToast(Gravity.TOP, owner.activity.getString(R.string.tip_drag_extra_full, maxExtra));
+            YGOUtil.show(Gravity.TOP, owner.activity.getString(R.string.tip_drag_extra_full, maxExtra));
             return false;
         }
         if (newSide > maxSide) {
-            YGOUtil.showTextToast(Gravity.TOP, owner.activity.getString(R.string.tip_drag_side_full, maxSide));
+            YGOUtil.show(Gravity.TOP, owner.activity.getString(R.string.tip_drag_side_full, maxSide));
             return false;
         }
         return true;
