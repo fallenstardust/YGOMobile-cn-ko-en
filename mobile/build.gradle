@@ -111,10 +111,6 @@ repositories {
 dependencies {
     implementation 'junit:junit:4.12'
     implementation project(':libcore')
-    //support-annotations，support-vector-drawable
-//    implementation 'com.android.support:appcompat-v7:' + rootProject.ext.supportVersion
-//    implementation 'com.android.support:recyclerview-v7:' + rootProject.ext.supportVersion
-//    implementation 'com.android.support:design:' + rootProject.ext.supportVersion
     implementation 'cn.hutool:hutool-core:5.8.48'
     implementation 'org.jdeferred:jdeferred-android-aar:1.2.4'
     implementation 'com.github.bumptech.glide:glide:4.12.0'

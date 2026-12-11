@@ -37,7 +37,7 @@ def ndkBuildCmd = org.gradle.internal.os.OperatingSystem.current().windows ? "nd
 
 // 编译ygo内核: 在 jni 目录执行 ndk-build -j, 一次产出 libYGOMobile.so 与 libygoengine.so 到 libs/<abi>/
 // 使用: ./gradlew :libcore:buildYgoCore  或在 Android Studio Gradle 面板双击
-task buildYgoCore(type: Exec) {
+tasks.register('buildYgoCore', Exec) {
     group = 'ygo'
     description = '使用 ndk-build 编译 libYGOMobile.so 与 libygoengine.so'
     workingDir file('jni')
@@ -45,7 +45,7 @@ task buildYgoCore(type: Exec) {
 }
 
 // 清理内核构建产物: ndk-build clean
-task cleanYgoCore(type: Exec) {
+tasks.register('cleanYgoCore', Exec) {
     group = 'ygo'
     description = '清理 ndk-build 产物 (obj/ 和 libs/)'
     workingDir file('jni')
@@ -58,7 +58,7 @@ def windbotMakeOs = org.gradle.internal.os.OperatingSystem.current()
 def windbotMakeHostTag = windbotMakeOs.windows ? 'windows-x86_64' : (windbotMakeOs.macOsX ? 'darwin-x86_64' : 'linux-x86_64')
 def windbotMakeCmd = "${android.ndkDirectory}/prebuilt/${windbotMakeHostTag}/bin/make" + (windbotMakeOs.windows ? '.exe' : '')
 
-task buildWindbotNative(type: Exec) {
+tasks.register('buildWindbotNative', Exec) {
     group = 'ygo'
     description = '使用 Makefile 编译 libwindbot.so 与 libsqlite3.so'
     workingDir rootProject.rootDir
