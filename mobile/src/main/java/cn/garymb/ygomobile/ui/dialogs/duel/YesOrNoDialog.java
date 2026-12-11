@@ -691,56 +691,26 @@ public class YesOrNoDialog extends YesOrNoDialogBase {
     }
 
     /**
-     * panelmode（含 LOCATION_OVERLAY 连锁项）兜底：overlay 单元无法在场上单独点击，
-     * 仍按列表对话框呈现全部可连锁项，点击项直接应答其索引（对齐 gframe ShowChainCard）。
+     * 强制连锁提示窗（对齐 gframe：强制连锁不弹询问窗、直接进入场上点击，也不允许取消/放弃）：
+     * 不再罗列可发动效果列表——候选卡已在场上以黄色蚂蚁线高亮，本窗只显示
+     * 「请选择要发动的效果」与一个「确定」键；点确定收起本窗并进入场上点击模式。
+     * panelmode（含超量素材连锁项/场上定位失败的兜底）同样走本窗，与普通强制连锁一致。
      */
-    public static void showChainListDialog(YGOProActivity activity, boolean contiExist, boolean selectTrigger,
-                                           boolean chainForced, List<String> chainOptions, List<Integer> chainFlags,
-                                           List<CardChainItem> chainItems, int selectingPlayer) {
-        // 单窗询问：弹列表窗前关闭仍在显示的旧询问窗，避免与上一条询问的残留窗叠加
+    public static void showChainForcedQuery(YGOProActivity activity, boolean contiExist, int selectingPlayer) {
+        // 单窗询问：先关闭仍在显示的旧询问窗，避免与上一条询问的残留窗叠加
         dismissShowingDialogs();
-        String title;
-        if (chainForced) {
-            title = sysText(contiExist ? 556 : 550,
-                    contiExist ? "请选择要发动/处理的效果" : "请选择要发动的效果");
-        } else if (selectTrigger) {
-            title = prependChainEvent(activity,
-                    sysText(222, "是否要发动诱发类效果？") + "\n" + sysText(223, "稍后将询问其他可以发动的效果。"));
-        } else {
-            title = prependChainEvent(activity, sysText(203, "是否要进行连锁？"));
-        }
-        final boolean forced = chainForced;
         YesOrNoDialog dialog = new YesOrNoDialog(activity);
         panel(activity).setCurrentDialog(dialog);
-        dialog.setTitle(title).setOptionsContentView()
-                .setChainCards(chainItems); // Add horizontal card list
-        for (int i = 0; i < chainOptions.size(); i++) {
-            final int idx = i;
-            int bg = (chainFlags.get(i) & 0x100) != 0 ? YGOUtil.c(R.color.option_bg_red) : YGOUtil.c(R.color.option_bg_blue);
-            dialog.addOption(chainOptions.get(i), bg, () -> {
-                activity.getDialogUtil().clearChainSelect();
-                panel(activity).setSelectType(-1);
-                activity.sendResponseInt(idx);
-            });
-        }
-        dialog.setType(TYPE_MESSAGE)
-                // 旧写法误用 sys204（那是“请取除%d个[%ls]”的取除指示物文案）；本窗仅强制连锁可达
-                // （无“否”语义），非强制连锁已改走 showChainQuery 的 是/否 询问
-                .setPositiveButtonText(forced ? "" : "不连锁")
-                .setPositiveButton(v -> {
-                    if (forced) return;
-                    panel(activity).hideCancelOrFinishButton();
-                    activity.getDialogUtil().clearChainSelect();
-                    panel(activity).setSelectType(-1);
-                    activity.sendResponseInt(-1);
-                })
+        // 强制连锁不允许取消/放弃：残留的旧「取消操作」按钮一并收起
+        panel(activity).hideCancelOrFinishButton();
+        dialog.setTitle(sysText(contiExist ? 556 : 550,
+                        contiExist ? "请选择要发动/处理的效果" : "请选择要发动的效果"))
+                .setType(TYPE_MESSAGE)
+                .setPositiveButtonText(sysText(1211, "确定"))
+                .setPositiveButton(v -> activity.getDialogUtil().enterChainFieldMode(false))
                 .setCancelable(false)
                 .setCenterInView(gameDialogRegion(activity))
-                .setOnDismissListener(() -> {
-                    panel(activity).hideCancelOrFinishButton();
-                    panel(activity).setCurrentDialog(null);
-                });
-        if (!forced) panel(activity).showCancelOrFinishButton(sysText(1295, "取消操作"));
+                .setOnDismissListener(() -> panel(activity).setCurrentDialog(null));
         applySoloAskHint(activity, dialog, selectingPlayer);
         dialog.show();
     }
