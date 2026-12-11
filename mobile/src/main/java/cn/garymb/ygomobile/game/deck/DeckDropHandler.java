@@ -118,8 +118,10 @@ class DeckDropHandler {
     /**
      * 落点（虚影中心）是否仍在卡组区：取三个可见网格的外接矩形，网格之间夹着的主/额外/副
      * 统计行也包含在内——这些细行不是落点目标，但不应被误判为「离开卡组区」而删卡。
+     * 包级可见：多选模式的整组拖动（{@link DeckBatchSelectionManager}）拖到卡组区外松手
+     * 也按同一口径判定删卡，两处不得各自维护一套边界。
      */
-    private boolean insideDeckArea(float rawX, float rawY) {
+    boolean insideDeckArea(float rawX, float rawY) {
         int[] loc = new int[2];
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;

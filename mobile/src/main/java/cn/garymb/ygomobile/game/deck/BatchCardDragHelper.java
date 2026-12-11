@@ -248,9 +248,9 @@ public class BatchCardDragHelper {
         float dropY = hit[1];
         View target = findTarget(dropX, dropY);
         cancelDrag();
-        if (target != null) {
-            dropHandler.onBatchDrop(target, dropX, dropY);
-        }
+        //与单卡拖拽同口径：落空也要回调，由 DeckBatchSelectionManager 按落点决定
+        //（多选模式下拖到卡组区外松手即整组删除，网格之间的统计行夹缝仍算卡组区）
+        dropHandler.onBatchDrop(target, dropX, dropY);
     }
 
     private void removeLayers() {

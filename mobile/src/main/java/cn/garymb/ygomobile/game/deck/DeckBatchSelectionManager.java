@@ -606,7 +606,15 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
             return;
         }
         CardGroupView group = groupViewOfTarget(target);
-        if (group == null) return;
+        if (group == null) {
+            // 用户规格：多选模式下把按住的卡拖到卡组区（三个网格的外接范围）之外松手，
+            // 和该卡一起被勾选的卡一并从卡组删除；网格之间的统计行夹缝仍属卡组区，
+            // 不删（边界与单卡「拖离卡组区即删」同一口径，见 DeckDropHandler#insideDeckArea）
+            if (target == null && !owner.dropHandler.insideDeckArea(rawX, rawY)) {
+                deleteSelection();
+            }
+            return;
+        }
         DeckInfo.Type targetType = target == owner.cgvMain ? DeckInfo.Type.Main
                 : target == owner.cgvExtra ? DeckInfo.Type.Extra : DeckInfo.Type.Side;
         int[] loc = new int[2];
