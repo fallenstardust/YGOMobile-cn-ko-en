@@ -37,6 +37,7 @@ import cn.garymb.ygodata.YGOGameOptions;
 import cn.garymb.ygomobile.bean.Deck;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.activities.ResourceShareActivity;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdateDialog;
 import cn.garymb.ygomobile.ui.home.HomeActivity;
 import cn.garymb.ygomobile.ui.home.MainActivity;
 import cn.garymb.ygomobile.utils.FileUtils;
@@ -171,14 +172,14 @@ public class GameUriManager {
         return TextUtils.equals(deck, file.getParentFile().getAbsolutePath());
     }
 
-    /** 文件名是否带本应用可识别的资源扩展名（yrp/ydk/ypk/lua/conf） */
+    /** 文件名是否带本应用可识别的资源扩展名（yrp/ydk/ypk/lua/conf/ymp） */
     private static boolean hasKnownExt(String name) {
         if (TextUtils.isEmpty(name)) {
             return false;
         }
         String n = name.toLowerCase(Locale.US);
         return n.endsWith(YDK_FILE_EX) || n.endsWith(YPK_FILE_EX) || n.endsWith(YRP_FILE_EX)
-                || n.endsWith(".lua") || n.endsWith(".conf");
+                || n.endsWith(Constants.YMP_FILE_EX) || n.endsWith(".lua") || n.endsWith(".conf");
     }
 
     /** content:// 的 uri.getPath() 常不含真实文件名/扩展名（QQ、微信等分享时落到 temp 分支
@@ -291,6 +292,11 @@ public class GameUriManager {
     private void doUri(Uri uri) {
         Intent startSetting = new Intent(activity, MainActivity.class);
         if ("file".equals(uri.getScheme()) || "content".equals(uri.getScheme())) {
+            //增量升级包：交给应用内更新导入，不往资源目录落
+            if (isYmp(uri)) {
+                AppSelfUpdateDialog.importPatch(activity, uri);
+                return;
+            }
             File file = toLocalFile(uri);
             if (file == null || !file.exists()) {
                 YGOUtil.show("open file error", Toast.LENGTH_LONG);
@@ -402,6 +408,19 @@ public class GameUriManager {
 //                }
 //            }
         }
+    }
+
+    /** 增量升级包（.ymp）：content uri 的 path 常不含文件名，改查 DISPLAY_NAME */
+    private boolean isYmp(Uri uri) {
+        String name = getPathName(uri.getPath(), false);
+        if (name.toLowerCase(Locale.US).endsWith(Constants.YMP_FILE_EX)) {
+            return true;
+        }
+        if ("content".equals(uri.getScheme())) {
+            String display = queryDisplayName(uri);
+            return display != null && display.toLowerCase(Locale.US).endsWith(Constants.YMP_FILE_EX);
+        }
+        return false;
     }
 
     private void doOpenPath(String name) {

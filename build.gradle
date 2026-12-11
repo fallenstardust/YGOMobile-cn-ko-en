@@ -41,3 +41,86 @@ allprojects {
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
+
+// 生成 APK 增量补丁（.ymp）。新旧包目录在 local.properties 里配置（本机文件，不提交，换电脑各自配）：
+//   incremental.newApkDir=...  新编译/发布包所在目录，默认 mobile/cn/release
+//   incremental.oldApkDir=...  上一版发布包所在目录，默认项目根 previous
+// 目录里各放一个 APK（新包会与 mobile/build/outputs/apk/cn/release 的最新构建比对，取较新者），然后：
+//   ./gradlew makeIncrementalPatch
+// 工具类 cn.garymb.ygomobile.utils.IncrementalPatchTool 由 JavaExec 直接执行，不再依赖 PowerShell。
+// 构建 assembleCnRelease 完成后会自动执行本任务，生成 YGOMobile_<旧版本>_to_<新版本>.ymp 到 incremental.newApkDir。
+// 客户端按 ymp 文件名里的旧版本与当前 versionName 比对，一致才走增量。
+// 也可以 -PnewApk / -PoldApk 直接指定文件；其余可选参数：patchUrl、from、fromSha256、out、json
+tasks.register('makeIncrementalPatch', JavaExec) {
+    group = 'ygo'
+    description = '生成 APK 增量补丁（JavaExec 执行 IncrementalPatchTool；新旧包目录可用 local.properties 配置）'
+    workingDir rootDir
+
+    def localProps = new Properties()
+    def localPropsFile = rootProject.file('local.properties')
+    if (localPropsFile.exists()) {
+        localPropsFile.withInputStream { stream -> localProps.load(stream) }
+    }
+    def newApkDirProp = localProps.getProperty('incremental.newApkDir', '').trim()
+    def oldApkDirProp = localProps.getProperty('incremental.oldApkDir', '').trim()
+    def newApkDir = file(newApkDirProp ? newApkDirProp : 'mobile/cn/release')
+    def oldApkDir = file(oldApkDirProp ? oldApkDirProp : 'previous')
+    def bundleDir = file('mobile/build/outputs/apk/cn/release')
+    def newApk = providers.gradleProperty('newApk').orNull
+    def oldApk = providers.gradleProperty('oldApk').orNull
+    def patchUrl = providers.gradleProperty('patchUrl').orNull
+    def from = providers.gradleProperty('from').orNull
+    def fromSha256 = providers.gradleProperty('fromSha256').orNull
+    def out = providers.gradleProperty('out').orNull
+    def json = providers.gradleProperty('json').orNull
+
+    //工具类在 mobile 的 Java 源码里：先编译，再用编译输出作为 classpath 运行
+    dependsOn ':mobile:compileCnReleaseJavaWithJavac'
+    classpath = files(project(':mobile').layout.buildDirectory.dir(
+            'intermediates/javac/cnRelease/compileCnReleaseJavaWithJavac/classes'))
+    mainClass = 'cn.garymb.ygomobile.utils.IncrementalPatchTool'
+    //工具的中文日志按 UTF-8 输出，Android Studio 的 Gradle 控制台按 UTF-8 解码，不会乱码
+    jvmArgs '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
+
+    doFirst {
+        def newFile = newApk
+        if (!newFile) {
+            //新包：配置目录与 assemble 输出都看一眼，取最后修改的（构建自动触发时用刚构建的那个）
+            def apks = []
+            apks += newApkDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []
+            apks += bundleDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []
+            if (!apks) {
+                throw new GradleException("没有 -PnewApk，且 ${newApkDir} 与 ${bundleDir} 里都没有 APK：把新编译的 APK 放进去，或在 local.properties 配置 incremental.newApkDir")
+            }
+            newFile = apks.max { it.lastModified() }.absolutePath
+            println "使用新包：${newFile}"
+        }
+        def oldFile = oldApk
+        if (!oldFile) {
+            def olds = oldApkDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') }
+            if (!olds) {
+                throw new GradleException("没有 -PoldApk，且旧包目录 ${oldApkDir} 里没有 APK：把上一版发布包放进去，或在 local.properties 配置 incremental.oldApkDir")
+            }
+            if (olds.size() > 1) {
+                throw new GradleException("${oldApkDir} 里有多个 APK，请用 -PoldApk=路径 指定：${olds*.name}")
+            }
+            oldFile = olds[0].absolutePath
+            println "使用旧包：${oldFile}"
+        }
+        //工具类按文件名解析版本、生成 YGOMobile_<旧版本>_to_<新版本>.ymp，并写同名 .json
+        def toolArgs = ['--old', oldFile, '--new', newFile, '--out-dir', newApkDir.absolutePath]
+        if (out) toolArgs += ['--out', file(out).absolutePath]
+        if (json) toolArgs += ['--json', file(json).absolutePath]
+        if (patchUrl) toolArgs += ['--patch-url', patchUrl]
+        if (from) toolArgs += ['--from', from]
+        if (fromSha256) toolArgs += ['--from-sha256', fromSha256]
+        setArgs(toolArgs)
+    }
+}
+
+// 构建 cn release 完成后自动生成 .ymp（不需要时单独运行 makeIncrementalPatch 即可）
+gradle.projectsEvaluated {
+    project(':mobile').tasks.matching { it.name == 'assembleCnRelease' }.configureEach { task ->
+        task.finalizedBy rootProject.tasks.named('makeIncrementalPatch')
+    }
+}

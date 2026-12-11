@@ -309,6 +309,10 @@
     <string name="self_update_retrying">ネットワークが不安定です。再接続中...</string>
     <string name="self_update_verifying">パッケージを検証中...</string>
     <string name="self_update_merging">パッケージを合成中...</string>
+    <string name="patch_importing">アップデートパッケージをインポート中...</string>
+    <string name="patch_import_ready">アップデートパッケージの準備ができました。今すぐインストールしますか？</string>
+    <string name="patch_import_failed">インポートに失敗しました：%1$s</string>
+    <string name="patch_import_no_space">ストレージ容量が不足しています。空きを確保してから再試行してください</string>
     <string name="self_update_background">バックグラウンド</string>
     <string name="self_update_background_tip">ダウンロードはバックグラウンドで続き、デュエル中は自動で一時停止します。完了後は通知か「更新チェック」からインストールできます</string>
     <string name="self_update_network_failed">ネットワークに接続できません。ダウンロード済みの %1$s は保持されます。ネットワーク回復後に再試行をタップしてください</string>

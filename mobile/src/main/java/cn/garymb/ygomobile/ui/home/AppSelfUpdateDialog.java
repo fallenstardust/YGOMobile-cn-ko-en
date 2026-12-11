@@ -1,5 +1,6 @@
 package cn.garymb.ygomobile.ui.home;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -216,6 +217,92 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
             //再走一遍：已下的部分接着用，检查到流量就问用户
             d.startUpdate(false);
         }
+    }
+
+    // ---------------------------------------------------------------- 导入 .ymp
+
+    /**
+     * 从外部打开 .ymp（QQ/微信/文件管理器）：复制并用本机安装包合成，成功后问用户是否安装。
+     * 校验全部在 {@link AppSelfUpdate#importPatch} 里做（旧包哈希、新包哈希、包名、版本、签名）。
+     */
+    public static void importPatch(Activity activity, Uri uri) {
+        DialogPlus progress = new DialogPlus(activity);
+        progress.setMessage(R.string.patch_importing);
+        progress.hideButton(true);
+        progress.setCancelable(false);
+        progress.show();
+        AppSelfUpdate.importPatch(activity, uri, new AppSelfUpdate.ImportListener() {
+            @Override
+            public void onMerging() {
+                progress.setMessage(R.string.patch_importing);
+            }
+
+            @Override
+            public void onVerifying() {
+                progress.setMessage(R.string.self_update_verifying);
+            }
+
+            @Override
+            public void onReady(String version) {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                progress.dismiss();
+                showImportReady(activity, version);
+            }
+
+            @Override
+            public void onNoSpace() {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                progress.dismiss();
+                showImportFailed(activity, activity.getString(R.string.patch_import_no_space));
+            }
+
+            @Override
+            public void onFailed(String reason) {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                progress.dismiss();
+                showImportFailed(activity, activity.getString(R.string.patch_import_failed, reason));
+            }
+        });
+    }
+
+    private static void showImportReady(Activity activity, String version) {
+        DialogPlus dialog = new DialogPlus(activity);
+        dialog.setMessage(R.string.patch_import_ready);
+        dialog.setLeftButtonText(R.string.self_update_install);
+        dialog.setLeftButtonListener((dlg, i) -> {
+            dlg.dismiss();
+            if (AppSelfUpdate.canInstall(activity)) {
+                AppSelfUpdate.install(activity, version);
+                return;
+            }
+            //去系统设置授权；回来由 onHomeResumed 用 pendingInstall 接着安装
+            AppSelfUpdate.setPendingInstall(version);
+            try {
+                activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.getPackageName())));
+            } catch (Exception e) {
+                AppSelfUpdate.clearPendingInstall();
+                LogUtil.e(TAG, "打不开安装未知应用设置", e);
+                YGOUtil.show(R.string.self_update_permission_denied);
+            }
+        });
+        dialog.setRightButtonText(R.string.self_update_later);
+        dialog.setRightButtonListener((dlg, i) -> dlg.dismiss());
+        dialog.show();
+    }
+
+    private static void showImportFailed(Activity activity, CharSequence message) {
+        DialogPlus dialog = new DialogPlus(activity);
+        dialog.setMessage(message);
+        dialog.setLeftButtonText(R.string.OK);
+        dialog.setLeftButtonListener((dlg, i) -> dlg.dismiss());
+        dialog.show();
     }
 
     // ---------------------------------------------------------------- 开关与授权

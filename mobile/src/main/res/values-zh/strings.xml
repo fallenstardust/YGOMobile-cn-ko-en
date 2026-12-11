@@ -336,6 +336,10 @@
     <string name="self_update_retrying">网络不稳定，正在重连...</string>
     <string name="self_update_verifying">正在校验安装包...</string>
     <string name="self_update_merging">正在合成安装包...</string>
+    <string name="patch_importing">正在导入升级包...</string>
+    <string name="patch_import_ready">升级包已准备好，是否立即安装？</string>
+    <string name="patch_import_failed">导入失败：%1$s</string>
+    <string name="patch_import_no_space">存储空间不足，请清理后重试</string>
     <string name="self_update_background">后台下载</string>
     <string name="self_update_background_tip">下载在后台继续，对局中自动暂停；下完后点通知或「检查更新」安装</string>
     <string name="self_update_network_failed">网络连接失败，已下载的 %1$s 会保留，网络恢复后点重试继续</string>

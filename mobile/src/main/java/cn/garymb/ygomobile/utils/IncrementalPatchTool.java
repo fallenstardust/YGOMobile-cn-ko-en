@@ -1,3 +1,5 @@
+package cn.garymb.ygomobile.utils;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -16,19 +18,19 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
  * APK 增量补丁生成工具：把两个已签名 APK（旧包、新包）压成一个小补丁，客户端用本机已安装的旧包
  * 加上补丁即可还原出与新包逐字节相同的完整 APK（签名不变，不需要重新签名）。
  *
- * <p>用法（JDK 11+，不需要 Android SDK）：
+ * <p>构建端由根目录 build.gradle 的 {@code makeIncrementalPatch}（JavaExec）调用，
+ * 构建 assembleCnRelease 完成后自动执行；也可以直接运行：
  * <pre>
- * javac -encoding UTF-8 -d build IncrementalPatchTool.java
- * java -cp build IncrementalPatchTool --old 旧.apk --new 新.apk --out 补丁.patch \
- *      [--from 旧版本名] [--version 新版本名] [--patch-url 补丁下载地址] [--json 输出.json]
+ * java -cp mobile/build/intermediates/javac/cnRelease/compileCnReleaseJavaWithJavac/classes \
+ *      cn.garymb.ygomobile.utils.IncrementalPatchTool --old 旧.apk --new 新.apk [选项]
  * </pre>
- * 或直接用项目里的一键脚本 {@code tools/make-patch.ps1}。
  *
  * <p>补丁格式（大端，YGOPATCH v1）：
  * <pre>
@@ -108,23 +110,46 @@ public final class IncrementalPatchTool {
         if (!newApk.isFile()) {
             throw new IllegalArgumentException("新 APK 不存在：" + newApk);
         }
+        String from = opts.getOrDefault("--from", "").trim();
+        if (from.isEmpty()) {
+            from = versionFromName(oldApk);
+        }
+        String version = opts.getOrDefault("--version", "").trim();
+        if (version.isEmpty()) {
+            version = versionFromName(newApk);
+        }
+        //旧包对错了版本，客户端会拒绝增量：提前在这里拦住
+        String expectFromSha = opts.getOrDefault("--from-sha256", "").trim().toLowerCase(Locale.ROOT);
+        if (!expectFromSha.isEmpty()) {
+            String actual = sha256(oldApk);
+            if (!expectFromSha.equals(actual)) {
+                throw new IllegalArgumentException("旧包 sha256 是 " + actual + "，与 --from-sha256 给的 "
+                        + expectFromSha + " 不一致：这不是要升级的那一版，客户端会拒绝增量");
+            }
+            System.out.println("旧包 sha256 校验通过");
+        }
         File out = opts.containsKey("--out") ? new File(opts.get("--out"))
-                : new File(newApk.getParentFile(), newApk.getName() + ".patch");
+                : defaultOut(newApk, from, version, opts.getOrDefault("--out-dir", ""));
+        File parent = out.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IllegalArgumentException("建不了输出目录 " + parent);
+        }
         int block = Integer.parseInt(opts.getOrDefault("--block", String.valueOf(DEFAULT_BLOCK)));
         if (block < 1024 || block > 1024 * 1024) {
             throw new IllegalArgumentException("--block 允许 1024..1048576，收到 " + block);
         }
         boolean verify = !opts.containsKey("--no-verify");
-        String from = opts.getOrDefault("--from", "");
-        String version = opts.getOrDefault("--version", "");
         String patchUrl = opts.getOrDefault("--patch-url", "");
-        File json = opts.containsKey("--json") ? new File(opts.get("--json")) : null;
+        File json = opts.containsKey("--json") ? new File(opts.get("--json"))
+                : new File(out.getAbsolutePath() + ".json");
 
         long start = System.currentTimeMillis();
         Report r = make(oldApk, newApk, out, block);
         System.out.println();
-        System.out.println("旧包：" + oldApk.getName() + "，" + r.oldSize + " 字节，sha256 " + r.oldSha256);
-        System.out.println("新包：" + newApk.getName() + "，" + r.newSize + " 字节，sha256 " + r.newSha256);
+        System.out.println("旧包：" + oldApk.getName() + "（versionName " + (from.isEmpty() ? "未知" : from)
+                + "），" + r.oldSize + " 字节，sha256 " + r.oldSha256);
+        System.out.println("新包：" + newApk.getName() + "（versionName " + (version.isEmpty() ? "未知" : version)
+                + "），" + r.newSize + " 字节，sha256 " + r.newSha256);
         System.out.println("补丁：" + out + "，" + r.patchSize + " 字节（新包的 "
                 + percent(r.patchSize, r.newSize) + "），sha256 " + r.patchSha256);
         System.out.println("复用旧数据 " + r.copyBytes + " 字节（" + r.copyOps + " 段），新数据 "
@@ -133,7 +158,7 @@ public final class IncrementalPatchTool {
             verifyPatch(oldApk, out, r);
             System.out.println("自检通过：补丁还原出的包与新包逐字节一致");
         }
-        if (json != null && writeJson(json, from, version, patchUrl, out, r)) {
+        if (writeJson(json, from, version, patchUrl, out, r)) {
             System.out.println("incremental JSON 已写入 " + json);
         }
         System.out.println("完成，用时 " + (System.currentTimeMillis() - start) + " ms");
@@ -143,15 +168,17 @@ public final class IncrementalPatchTool {
     }
 
     private static void printUsage() {
-        System.out.println("用法：IncrementalPatchTool --old <旧APK> --new <新APK> [--out <补丁>] [选项]");
+        System.out.println("用法：IncrementalPatchTool --old <旧APK> --new <新APK> [选项]");
         System.out.println("  --old <文件>        旧 APK（客户端已安装的那一版，发布包必须完全一致）");
         System.out.println("  --new <文件>        新 APK（要发布的那一版）");
-        System.out.println("  --out <文件>        补丁输出路径，默认 <新APK>.patch");
+        System.out.println("  --out <文件>        补丁输出路径，默认 <输出目录>/YGOMobile_<旧版本>_to_<新版本>.ymp");
+        System.out.println("  --out-dir <目录>    --out 没给时的输出目录，默认新包所在目录");
         System.out.println("  --block <字节>      匹配块大小，默认 8192；调小补丁更细但更慢");
-        System.out.println("  --from <版本名>     旧版本名，写进 JSON，如 3.14.0fix2");
-        System.out.println("  --version <版本名>  新版本名，写进 JSON，如 3.14.1");
+        System.out.println("  --from <版本名>     旧版本名，默认从旧包文件名解析（YGOMobile_<版本>.apk）");
+        System.out.println("  --version <版本名>  新版本名，默认从新包文件名解析");
+        System.out.println("  --from-sha256 <哈希> 预期旧包 sha256，不一致直接报错");
         System.out.println("  --patch-url <地址>  补丁上传后的下载地址，写进 JSON");
-        System.out.println("  --json <文件>       额外写出 ver_code.json 的 incremental 片段");
+        System.out.println("  --json <文件>       incremental JSON，默认 <补丁>.json");
         System.out.println("  --no-verify         生成后不做还原自检（默认做）");
     }
 
@@ -520,6 +547,30 @@ public final class IncrementalPatchTool {
 
     private static String percent(long part, long total) {
         return total <= 0 ? "0%" : String.format("%.2f%%", part * 100.0 / total);
+    }
+
+    /** 从 YGOMobile_<版本>.apk 文件名解析版本名；不符合命名时用去掉扩展名的文件名 */
+    private static String versionFromName(File apk) {
+        String name = apk.getName();
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        if (base.toLowerCase(Locale.ROOT).startsWith("ygomobile_")) {
+            base = base.substring("ygomobile_".length());
+        }
+        return base;
+    }
+
+    /** 默认输出：YGOMobile_<旧版本>_to_<新版本>.ymp，放在 --out-dir（默认新包目录） */
+    private static File defaultOut(File newApk, String from, String version, String outDir) {
+        String name;
+        if (!from.isEmpty() && !version.isEmpty()) {
+            name = "YGOMobile_" + from + "_to_" + version + ".ymp";
+        } else {
+            name = versionFromName(newApk) + ".ymp";
+        }
+        String dir = outDir.trim();
+        File parent = dir.isEmpty() ? newApk.getParentFile() : new File(dir);
+        return new File(parent, name);
     }
 
     private static String sha256(File file) throws IOException {
