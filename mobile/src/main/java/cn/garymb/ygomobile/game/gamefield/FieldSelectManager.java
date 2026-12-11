@@ -369,9 +369,9 @@ class FieldSelectManager extends FieldSelectManagerBase {
     }
 
     /** 回放态堆叠区查看：取该区首张已知卡（实况卡码或前卡码 chain_code）作视角侧样本
-     *  （controler/location 与 players[] 同索引），交由列表弹窗展开全部卡片；
-     *  卡组/额外整区无已知卡码时仍问录像头部权威卡码（ReplayPlayer.getReplayZoneCodes）：
-     *  头部有数据即弹窗展开全部，不再回落「无卡可看」（修复回填时序竞争导致的时灵时不灵） */
+     *  （controler/location 与 players[] 同索引），交由列表弹窗展开该区**当前剩余**卡片；
+     *  卡组/额外整区无已知卡码时仍问录像头部卡码（ReplayPlayer.getReplayZoneCodes）判断
+     *  是否允许弹窗（头部有数据即弹，列表内容仍取场地当前剩余卡，与顶部张数同步） */
     protected boolean showReplayPileView(GameField field, int player, int location) {
         List<ClientCard> list = field.players[player].getLocationList(location);
         if (list == null || list.isEmpty()) return false;

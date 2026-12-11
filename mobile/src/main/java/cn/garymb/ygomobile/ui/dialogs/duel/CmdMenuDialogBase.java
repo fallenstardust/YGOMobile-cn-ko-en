@@ -438,10 +438,11 @@ abstract class CmdMenuDialogBase {
         }
         return out;
     }
-    /** 查看列表：超量怪兽 → 其素材；堆叠区 → 该区全部卡片。
-     *  回放态卡组/额外直接从录像头部（ReplayReader 解出的双方全部卡片 code）构造列表，
-     *  不依赖实况 ClientCard 是否已回填；墓地/除外等动态区实况卡码为 0（里侧移动）时用
-     *  前卡码 chain_code 兜底。实时决斗/观战不受影响（getReplayZoneCodes 非回放态返回 null）。 */
+    /** 查看列表：超量怪兽 → 其素材；堆叠区 → 该区当前剩余卡片。
+     *  卡组/额外在回放态同样按实况列表取当前剩余卡（录像头部卡码已由 ReplayZoneCounter 在建场/
+     *  重启时回填进场地卡对象，随抽取/归堆逐个离开列表）：旧写法优先用头部分卡表（getReplayZoneCodes）
+     *  构造，导致列表恒为开局全卡组且不随张数变动（用户反馈）；墓地/除外等实况卡码为 0
+     *  （里侧移动）时用前卡码 chain_code 兜底，实时决斗/观战不兜底保持原行为。 */
     protected void showViewList(ClientCard card, GameEngine engine) {
         GameField field = engine.getField();
         List<CardDisplayDialog.CardItem> items = new ArrayList<>();
@@ -459,24 +460,15 @@ abstract class CmdMenuDialogBase {
             }
             title = sidePrefix(card.controler) + "超量素材";
         } else if (field != null) {
-            List<Integer> auth = eng.getReplayZoneCodes(obsCtrl, obsLoc);
-            if (auth != null && !auth.isEmpty()) {
-                for (int i = 0; i < auth.size(); i++) {
-                    Integer code = auth.get(i);
-                    items.add(new CardDisplayDialog.CardItem(code == null ? 0 : code,
-                            obsCtrl, obsLoc, i, 0));
-                }
-            } else {
-                List<ClientCard> list = field.players[card.controler].getLocationList(card.location);
-                if (list != null) {
-                    for (ClientCard c : list) {
-                        if (c == null) continue;
-                        // 回放态里侧移动实况卡码可为 0：用前卡码 chain_code 兜底；实况不兜底保持原行为
-                        int code = c.code != 0 ? c.code : (eng.replayMode ? c.chain_code : 0);
-                        // 除外区里侧表示的卡携带半部呼吸卡背标记（见 CardDisplayDialog.markFacedown）
-                        items.add(new CardDisplayDialog.CardItem(code, card.controler, card.location, c.sequence, 0,
-                                card.location == 0x20 && !c.isFaceUp()));
-                    }
+            List<ClientCard> list = field.players[card.controler].getLocationList(card.location);
+            if (list != null) {
+                for (ClientCard c : list) {
+                    if (c == null) continue;
+                    // 回放态里侧移动实况卡码可为 0：用前卡码 chain_code 兜底；实况不兜底保持原行为
+                    int code = c.code != 0 ? c.code : (eng.replayMode ? c.chain_code : 0);
+                    // 除外区里侧表示的卡携带半部呼吸卡背标记（见 CardDisplayDialog.markFacedown）
+                    items.add(new CardDisplayDialog.CardItem(code, card.controler, card.location, c.sequence, 0,
+                            card.location == 0x20 && !c.isFaceUp()));
                 }
             }
             title = sidePrefix(card.controler) + pileName(card.location);
@@ -503,15 +495,6 @@ abstract class CmdMenuDialogBase {
                         }
                     }
                 } else {
-                    List<Integer> auth = eng.getReplayZoneCodes(obsCtrl, obsLoc);
-                    if (auth != null && !auth.isEmpty()) {
-                        for (int i = 0; i < auth.size(); i++) {
-                            Integer code = auth.get(i);
-                            fresh.add(new CardDisplayDialog.CardItem(code == null ? 0 : code,
-                                    obsCtrl, obsLoc, i, 0));
-                        }
-                        return fresh;
-                    }
                     List<ClientCard> list = liveField.players[obsCtrl & 1].getLocationList(obsLoc);
                     if (list != null) {
                         for (ClientCard c : list) {

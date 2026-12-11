@@ -40,7 +40,10 @@ class ReplayZoneCounter {
     /**
      * 录像头部卡组/额外卡码回填：MSG_START 与 {@code field.initial} 只按数量建背面卡
      * （code=0），此处把已归一的卡码按索引同序写进 ClientCard，使双方卡组/额外可直接点开
-     * 查看正面（修复手卡/卡组 unknown）；初始场建立后及每次快进落点后均需调用（重排会重建卡对象）
+     * 查看正面（修复手卡/卡组 unknown）；初始场建立后需调用（重排会重建卡对象）。
+     * <p>仅在整堆未消耗时（实际张数等于头部列表）按原序回填：快进落点等时机堆区已抽走若干卡，
+     * 剩余卡对象已携带建场时写入的卡码，再按原序覆盖会把剩余卡改写成错误的卡码（表现为
+     * 快进后点开卡组看到错卡）；此时只重刷卡面，不动卡码。
      */
     void applyReplayDeckCodes() {
         if (player.replayData == null) return;
@@ -58,6 +61,12 @@ class ReplayZoneCounter {
 
     private void writeZoneCodes(List<ClientCard> list, List<Integer> codes) {
         if (list == null || codes == null) return;
+        int actual = 0;
+        for (ClientCard c : list) {
+            if (c != null) actual++;
+        }
+        // 堆区已消耗（抽卡/归堆离场）时不得按原序重写：剩余卡对象自带建场时写入的卡码
+        if (actual != codes.size()) return;
         int n = Math.min(list.size(), codes.size());
         for (int i = 0; i < n; i++) {
             ClientCard card = list.get(i);
