@@ -95,8 +95,17 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
      * 现态重新渲染。绝不可走 initialize 的 loadLastDeck 路径：那会用持久化设置里的
      * 旧卡组覆盖内存中已编辑的 currentDeck（丢修改）、并因未持久化 lastdeckpath
      * 而加载到另一个卡组/卡包（丢卡包展示）。
+     *
+     * @param restoreUserInput 是否把旧视图树上的用户输入（检索面板条件与另存卡组名
+     *                         草稿）带到新视图树：旋转传 true；换副卡组是全新会话，
+     *                         传 false（不要把上一次编辑的检索条件/草稿带进去）
      */
-    public void rebindAfterRotation(View rootView) {
+    public void rebindAfterRotation(View rootView, boolean restoreUserInput) {
+        // 旋转前旧视图树仍挂在字段引用上：先把用户输入快照下来，bindAndSetupViews 会换上新控件
+        CardSearcherManager.FilterPanelState filterState =
+                restoreUserInput ? cardSearcherManager.captureFilterPanelState() : null;
+        String deckNameDraft = restoreUserInput && etDeckName != null
+                ? etDeckName.getText().toString() : null;
         // 旋转后卡片视图已全部重建，批量勾选的旧下标与旧视图引用失效：先退出批量模式，
         // 再绑新视图树，避免 bindAndSetupViews 期间的刷新把旧勾选施加到新网格上
         batchSelection.reset();
@@ -112,6 +121,13 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
         notifyDeckChanged();
         // 搜索结果列表：setupSearchRecyclerView 新建了空适配器，把旧列表回填
         cardSearcherManager.rebindResultsToNewAdapter();
+        // 用户规格：横竖屏切换保持原本输入——检索词/攻守星刻度文本、种族/属性/类型/禁限/排序
+        // 等下拉选择、连接标记与效果分类选择，以及另存卡组名输入框的草稿
+        cardSearcherManager.restoreFilterPanelState(filterState);
+        if (deckNameDraft != null && etDeckName != null) {
+            etDeckName.setText(deckNameDraft);
+            etDeckName.setSelection(deckNameDraft.length());
+        }
         refreshReadonly();
         // 副卡组替换（side）模式：旋转经 setContentView 重 inflate activity_ygo_game（layout_deck_editor
         // 为其 include），卡组信息面板/右侧搜索结果面板在新树里回到 XML 默认 VISIBLE，会把换侧态下

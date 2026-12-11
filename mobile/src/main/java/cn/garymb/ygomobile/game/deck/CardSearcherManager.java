@@ -110,6 +110,80 @@ public class CardSearcherManager extends CardSearcherManagerBase {
         showSearchResultCount(searchResults.size());
     }
 
+    /**
+     * 检索面板的用户输入快照（横竖屏切换时把旧视图树上的条件带到新视图树）。
+     * 下拉一律记选中位序：两个方向的布局由同一 setupSpinners 装配，项表与位序完全一致；
+     * 数值/检索词输入框记原文——攻击/守备/星数/刻度支持 {@code >=8} 这类写法，
+     * 按字段里解析后的值还原会把玩家的写法丢掉。
+     */
+    static final class FilterPanelState {
+        int type, type2, attribute, race, limit, sort;
+        String attack, defense, star, scale, keyword;
+    }
+
+    /** 从当前（旋转前的旧视图树）控件上采集检索条件；视图尚未绑定时返回 null */
+    FilterPanelState captureFilterPanelState() {
+        if (spinnerFilterType == null && etKeyword == null) return null;
+        FilterPanelState s = new FilterPanelState();
+        s.type = selectedPositionOf(spinnerFilterType);
+        s.type2 = selectedPositionOf(spinnerFilterType2);
+        s.attribute = selectedPositionOf(spinnerFilterAttribute);
+        s.race = selectedPositionOf(spinnerFilterRace);
+        s.limit = selectedPositionOf(spinnerFilterLimit);
+        s.sort = selectedPositionOf(spinnerSortType);
+        s.attack = textOf(etAttack);
+        s.defense = textOf(etDefense);
+        s.star = textOf(etStar);
+        s.scale = textOf(etScale);
+        s.keyword = textOf(etKeyword);
+        return s;
+    }
+
+    /**
+     * 把快照回灌到新视图树（setupSpinners / setupButtons 之后调用）。顺序固定为
+     * 类型 → 子类型 → 其余下拉 → 数值输入框 → 检索词，最后补效果分类/连接标记按钮的选中显示：
+     * 类型切换会重建子类型项表、并把当前类型不适用的下拉与输入框强制归零，
+     * 先灌它才不会被后续回调覆盖。
+     */
+    void restoreFilterPanelState(FilterPanelState s) {
+        if (s == null) return;
+        // 旋转前若还有待发的防抖搜索：随旧视图树作废，不让它在重建后突然拉出结果抽屉
+        if (pendingKeywordSearch != null) {
+            mainHandler.removeCallbacks(pendingKeywordSearch);
+            pendingKeywordSearch = null;
+        }
+        if (spinnerFilterType != null) spinnerFilterType.setSelection(s.type);
+        // 类型监听已同步重建子类型项表并按类型施加可编辑态，再还原子类型（会刷新守备框禁用态）
+        if (spinnerFilterType2 != null) spinnerFilterType2.setSelection(s.type2);
+        if (spinnerFilterAttribute != null) spinnerFilterAttribute.setSelection(s.attribute);
+        if (spinnerFilterRace != null) spinnerFilterRace.setSelection(s.race);
+        if (spinnerFilterLimit != null) spinnerFilterLimit.setSelection(s.limit);
+        if (spinnerSortType != null) spinnerSortType.setSelection(s.sort);
+        if (etAttack != null) etAttack.setText(s.attack);
+        if (etDefense != null) etDefense.setText(s.defense);
+        if (etStar != null) etStar.setText(s.star);
+        if (etScale != null) etScale.setText(s.scale);
+        if (etKeyword != null) {
+            // 检索词最后灌，且临时摘掉监听：setText 触发防抖搜索会重跑一次筛选并自动拉出结果抽屉
+            if (keywordTextWatcher != null) etKeyword.removeTextChangedListener(keywordTextWatcher);
+            etKeyword.setText(s.keyword);
+            etKeyword.setSelection(etKeyword.getText().length());
+            if (keywordTextWatcher != null) etKeyword.addTextChangedListener(keywordTextWatcher);
+        }
+        // 效果分类与连接标记存在字段里（随实例常驻），但 setupLabels 已把按钮文案复位成默认标签，
+        // 这里按当前选中值重画一次
+        updateFilterEffectDisplay();
+        updateFilterMarksDisplay();
+    }
+
+    private static int selectedPositionOf(Spinner spinner) {
+        return spinner != null ? Math.max(0, spinner.getSelectedItemPosition()) : 0;
+    }
+
+    private static String textOf(EditText et) {
+        return et != null ? et.getText().toString() : "";
+    }
+
     public void setupSpinners() {
         int dropBg = YGOUtil.c(R.color.ygopro_list_background);
         List<SimpleSpinnerItem> typeItems = new ArrayList<>();

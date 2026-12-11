@@ -161,10 +161,12 @@ class DeckEditorViewHost {
                 activity.deckEditorManager.beginSideSwapSession();
             }
             if (rebind) {
-                activity.deckEditorManager.rebindAfterRotation(activity.layoutDeckEditor);
+                // 旋转重绑：把旧视图树上的检索条件与另存草稿带回新视图树（用户规格：旋转保持输入）
+                activity.deckEditorManager.rebindAfterRotation(activity.layoutDeckEditor, true);
             } else if (siding) {
-                // 换侧不重载 lastdeck：保留当前内存卡组（由 applySidingScreen 按席位快照覆盖）
-                activity.deckEditorManager.rebindAfterRotation(activity.layoutDeckEditor);
+                // 换侧不重载 lastdeck：保留当前内存卡组（由 applySidingScreen 按席位快照覆盖）；
+                // 换侧是全新会话，不回灌上一次编辑的检索条件/另存草稿
+                activity.deckEditorManager.rebindAfterRotation(activity.layoutDeckEditor, false);
             } else {
                 activity.deckEditorManager.initialize(activity.layoutDeckEditor);
             }
