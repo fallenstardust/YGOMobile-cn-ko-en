@@ -40,6 +40,9 @@ import ocgcore.data.Card;
  * 退出本模式的专用入口是侧边按钮列上的退出多选键（{@code btn_deck_batch_exit}，只在模式内点亮，
  * 取代以前每次进模式弹一次、挡住卡片的操作提示 toast）与返回键；按用户规格取消掉最后一张勾
  * 也直接退出，批量删除与整组搬运落定后同样自动退出。
+ * <p>
+ * 长按与拖动互斥：按住期间位移超 slop 即作废长按计时；本次手势刚进多选、手指随即真拖起来的，
+ * 当场退出多选并接回单卡拖拽（与卡组管理页同一仲裁口径），拖动半途不会再变成多选。
  */
 class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler {
 
@@ -48,8 +51,8 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
             {DeckInfo.Type.Main, DeckInfo.Type.Extra, DeckInfo.Type.Side};
 
     /** 长按门槛：与卡组管理页同一口径（调手感只改 {@link Constants#LONG_PRESS_DRAG}）。
-     *  不再取 ViewConfiguration 的 500ms：按住想拖动时手指往往还没动到位就进了多选，
-     *  随后的拖动就成了整组搬运 */
+     *  门槛沿用旧版 500ms 的手感，不再靠拉长门槛迁就「按住拖动」；那一类手势改由起拖仲裁否决
+     *  （见 {@link #enteredBatchByCurrentGesture}） */
     private static final long HOLD_LONG_PRESS_MS = Constants.LONG_PRESS_DRAG;
 
     private final DeckEditorManager owner;
@@ -68,6 +71,12 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
      */
     private View deleteTargetView;
     private boolean batchMode;
+    /**
+     * 本次手势刚把批量模式从「关」开到（长按当场进模式）。手指随后真的移动起来，说明本次手势其实
+     * 是要拖这张卡：与卡组管理页 DeckBatchEditController 同口径，当场退出多选并接回单卡拖拽，
+     * 而不是把这次拖动变成整组搬运。手势结束（UP/CANCEL/新 DOWN）即复位。
+     */
+    private boolean enteredBatchByCurrentGesture;
 
     /** 一个勾选条目：所属卡区 + 区内下标 + 卡片 */
     private static final class Entry {
@@ -112,6 +121,7 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
     /** 退出批量模式：收起在飞浮层、清空勾选与打勾图标（切卡组 / 旋转重绑 / 退出编辑器 / 返回键共用） */
     void reset() {
         boolean wasBatch = batchMode;
+        enteredBatchByCurrentGesture = false;
         //旋转或退出时可能正处于整组拖动中：先把浮层收掉，否则卡图快照会残留在界面上
         if (batchDragHelper != null && batchDragHelper.isDragging()) {
             batchDragHelper.cancelDrag();
@@ -212,6 +222,7 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
         holdDownEventTime = event.getEventTime();
         holdMoved = false;
         holdSettled = false;
+        enteredBatchByCurrentGesture = false;
         owner.mainHandler.removeCallbacks(enterBatchHold);
         long remaining = HOLD_LONG_PRESS_MS - (SystemClock.uptimeMillis() - holdDownEventTime);
         owner.mainHandler.postDelayed(enterBatchHold, Math.max(0L, remaining));
@@ -328,6 +339,12 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
                             && Math.abs(event.getY() - downY) <= owner.touchSlop) {
                         return false;
                     }
+                    //长按刚当场把这次手势判成多选、手指随即真的移动：本次手势是要「拖这张卡」，
+                    //当场退出多选并接回单卡拖拽，不让拖动半途变成整组搬运
+                    if (enteredBatchByCurrentGesture) {
+                        v.cancelLongPress();
+                        return switchToSingleDrag(cardView, type, index, event);
+                    }
                     //接管本事件后 View.onTouchEvent 不再跑，需自己取消长按，保证“按住=拖动”
                     v.cancelLongPress();
                     //按住未勾选的卡也先把它勾上，整组包含它
@@ -362,14 +379,13 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
      */
     private boolean onLongPress(DeckInfo.Type type, int index) {
         if (!canEdit()) return false;
-        // 手指先小幅移动就会由单卡拖拽助手抢起手（View 的长按计时不会被跳过），此时换上
-        // 触摸监听会让旧的 CardDragHelper 再也收不到 MOVE/UP，卡图阴影永久停在按下点：
-        // 进模式前先把在飞单卡拖拽就地取消，阴影随本帧消失
-        if (owner.dragHelper != null && owner.dragHelper.isDragging()) {
-            owner.dragHelper.cancelDrag();
-        }
+        // 单卡拖拽已经在跟着手指：本次手势的语义是「拖卡」，不是「按住不动」，一律不进多选；
+        // 不在此取消在飞拖拽（那正好就是“拖到一半变成多选”），阴影仍归 CardDragHelper 直到抬手
+        if (owner.dragHelper != null && owner.dragHelper.isDragging()) return false;
         if (!batchMode) {
             batchMode = true;
+            //长按当场进模式：记下「本次手势刚进模式」，手指随即起拖时据此退回单卡拖拽
+            enteredBatchByCurrentGesture = true;
             clearChecks();
             // 模式切换后卡片触摸语义也要立刻切换（不重建视图，否则手指还按着的
             // 这次手势会被取消，无法“长按后直接拖动”）
@@ -411,6 +427,23 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
                 cardView.setBatchChecked(isChecked(zone, i));
             }
         }
+    }
+
+    /**
+     * 本次手势刚被长按判成多选、手指随即真的移动：按「拖这张卡」处理——退出刚进入的批量模式
+     * （进入分支先清空勾选再勾这一张，故退出不丢任何勾选），触摸监听按单卡语义重挂，
+     * 并就地起单卡拖拽。与卡组管理页 DeckBatchEditController#rollbackGestureBatchMode 同一口径。
+     */
+    private boolean switchToSingleDrag(CardView cardView, DeckInfo.Type type, int index, MotionEvent event) {
+        Card card = cardView.getCard();
+        if (card == null || owner.dragHelper == null) return false;
+        reset();
+        if (cardView.getParent() != null) {
+            //与单卡拖拽同口径：拖动期间禁止父级拦截后续事件，保证持续收到 MOVE/UP
+            cardView.getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        owner.dragHelper.startDrag(cardView, type, index, card, event);
+        return owner.dragHelper.isDragging();
     }
 
     private boolean canEdit() {

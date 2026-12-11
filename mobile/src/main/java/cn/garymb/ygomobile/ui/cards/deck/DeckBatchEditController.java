@@ -227,9 +227,9 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
         }
         //同一手势可能被两条长按链路先后回调，短窗口内只认第一次
         long now = android.os.SystemClock.uptimeMillis();
-        // 长按门槛闸门：GestureDetector 那条固定在系统 500ms 到点，不拦就会抢在门槛之前进多选，
-        // 把「按住—看清—再拖动」打断成整组搬运；未达门槛一律不认，到点由 ItemTouchHelperPlus
-        // 那条（按 Constants.LONG_PRESS_DRAG 计时）统一触发
+        // 长按门槛闸门：GestureDetector 那条按系统长按超时到点（默认 500ms，无障碍设置可调短），
+        // 未达门槛一律不认，保证生效门槛恒为 Constants.LONG_PRESS_DRAG；门槛内起拖的手势由下面的
+        // isDeckCardDragging / enteredBatchByCurrentGesture 撤销，不会留在多选里
         if (downEventTime <= 0L || now - downEventTime < Constants.LONG_PRESS_DRAG) return false;
         if (now - lastLongPressHandledAt < LONG_PRESS_DEBOUNCE_MS) return false;
         if (!deckAdapater.isBatchMode()) {
