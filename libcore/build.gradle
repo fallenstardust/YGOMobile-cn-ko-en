@@ -58,16 +58,43 @@ def windbotMakeOs = org.gradle.internal.os.OperatingSystem.current()
 def windbotMakeHostTag = windbotMakeOs.windows ? 'windows-x86_64' : (windbotMakeOs.macOsX ? 'darwin-x86_64' : 'linux-x86_64')
 def windbotMakeCmd = "${android.ndkDirectory}/prebuilt/${windbotMakeHostTag}/bin/make" + (windbotMakeOs.windows ? '.exe' : '')
 
+// windbot 标准库源码目录：在 local.properties 的 windbot.dir 自定义（本机文件，不提交，换电脑各自配）：
+//   windbot.dir=D:/windbot
+// 反斜杠在 properties 里是转义符，请写正斜杠；-Pwindbot.dir=路径 可临时覆盖。
+// 两者都没有时 WINDBOT_DIR 交给 Makefile 决定（默认与项目同级的 windbot 目录）。
+def windbotLocalProps = new Properties()
+def windbotLocalPropsFile = rootProject.file('local.properties')
+if (windbotLocalPropsFile.exists()) {
+    windbotLocalPropsFile.withInputStream { stream -> windbotLocalProps.load(stream) }
+}
+def windbotDirRaw = (project.findProperty('windbot.dir') ?: windbotLocalProps.getProperty('windbot.dir', '')).toString().trim()
+def windbotDir = windbotDirRaw ? rootProject.file(windbotDirRaw) : null
+
 tasks.register('buildWindbotNative', Exec) {
     group = 'ygo'
-    description = '使用 Makefile 编译 libwindbot.so 与 libsqlite3.so'
+    description = '使用 Makefile 编译 libwindbot.so 与 libsqlite3.so（源码目录取 local.properties 的 windbot.dir）'
     workingDir rootProject.rootDir
     environment 'ANDROID_NDK_HOME', "${android.ndkDirectory}"
-    def windbotDirProp = project.findProperty('windbot.dir')
-    if (windbotDirProp) {
-        environment 'WINDBOT_DIR', rootProject.file(windbotDirProp).absolutePath
+    if (windbotDir != null) {
+        // 统一成正斜杠：make 与 MSBuild 都认，也避开命令行里的反斜杠转义
+        environment 'WINDBOT_DIR', windbotDir.absolutePath.replace('\\', '/')
     }
     commandLine windbotMakeCmd, '-f', 'libcore/windbot/Makefile'
+
+    doFirst {
+        if (windbotDir == null) {
+            println "未配置 windbot.dir，WINDBOT_DIR 交给 Makefile 决定（默认：${rootProject.rootDir.parentFile}/windbot）"
+            return
+        }
+        // local.properties 里写单个反斜杠会被 Properties 当转义符吞掉（D:\windbot 读出来是 D:windbot）
+        if (windbotDirRaw ==~ /[A-Za-z]:[^\\\/].*/) {
+            throw new GradleException("windbot.dir=${windbotDirRaw} 中的反斜杠被当成了转义符，请改用正斜杠：windbot.dir=D:/windbot")
+        }
+        if (!new File(windbotDir, 'Program.cs').isFile()) {
+            throw new GradleException("windbot.dir 指向的不是 windbot 标准库：${windbotDir}（缺少 Program.cs）。请修正 local.properties 的 windbot.dir，或 -Pwindbot.dir=路径 覆盖")
+        }
+        println "使用 windbot 源码目录：${windbotDir}"
+    }
 }
 
 // 一键：编译 windbot 原生库后再跑 ndk-build

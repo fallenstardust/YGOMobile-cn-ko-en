@@ -45,7 +45,8 @@ ndk编译环境(请用迅雷，旋风，或者翻墙vpn下载)
     再执行 ndk-build 编译 libYGOMobile.so、libygoengine.so
 
     windbot 简要说明（已移除 libWindBot.aar 依赖）：
-    - 源码：默认 ../windbot（与 YGOMobile 同级），可用 -Pwindbot.dir=路径 指定；
+    - 源码：默认 ../windbot（与 YGOMobile 同级）；在 local.properties 写 windbot.dir=D:/windbot
+      自定义（本机文件，不提交，路径用正斜杠），也可 -Pwindbot.dir=路径 临时覆盖；
       需要 .NET SDK 10；windbot 标准库保持零改动，Android 适配在 libcore/windbot/glue
     - 产物：mobile/libs/arm64-v8a、mobile/libs/x86_64 下的 libwindbot.so、libsqlite3.so
     - 单独编译：./gradlew :libcore:buildWindbotNative

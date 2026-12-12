@@ -9,6 +9,7 @@
 #   - libsqlite3.so 等价于 Android.mk 的 BUILD_SHARED_LIBRARY；
 #   - libwindbot.so 由 C# 源码经 .NET NativeAOT 交叉编译，ndk-build 无法编译 C#，
 #     因此两者统一用 GNU make 描述命令，由开发者/CI 直接调用：
+#       ./gradlew :libcore:buildWindbotNative      # 推荐：windbot 目录取 local.properties 的 windbot.dir
 #       make -f libcore/windbot/Makefile            # 全部
 #       make -f libcore/windbot/Makefile sqlite      # 仅 libsqlite3.so
 #       make -f libcore/windbot/Makefile windbot     # 仅 libwindbot.so
@@ -22,7 +23,8 @@
 #
 # 变量（一般无需指定，均已自动推导或从环境变量读取）：
 #   NDK          Android NDK 根目录（默认取 ANDROID_NDK_HOME）
-#   WINDBOT_DIR  windbot 标准库源码目录（默认 ../../../windbot，CI 可用 windbot 克隆目录覆盖）
+#   WINDBOT_DIR  windbot 标准库源码目录（默认 ../../../windbot；CI 用 windbot 克隆目录传入，
+#                Gradle 任务 buildWindbotNative 从 local.properties 的 windbot.dir 读取）
 #   OUT_DIR      产物目录（默认 ../../mobile/libs）
 #   SQLITE_SRC   sqlite3.c 路径（默认 ../../Classes/sqlite3/sqlite3.c）
 #   DOTNET       dotnet 可执行文件（默认 dotnet）
