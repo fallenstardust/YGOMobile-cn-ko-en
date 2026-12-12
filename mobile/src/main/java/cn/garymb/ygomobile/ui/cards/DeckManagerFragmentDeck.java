@@ -553,6 +553,11 @@ public abstract class DeckManagerFragmentDeck extends DeckManagerFragmentBase {
      * 更新撤销/重做按钮的状态和可见性
      */
     protected void updateUndoRedoButtons() {
+        // 人机卡组（只读）与卡包展示分类不提供模拟起手，与保存/清空/拖拽编辑同口径整体收起
+        // （用户规格：这两类卡组显示时不显示该按钮）
+        if (navOpeningHand != null) {
+            navOpeningHand.setVisibility(isDeckEditable() ? View.VISIBLE : View.GONE);
+        }
         //垃圾桶与退出键同批量模式互斥于 undo/redo
         applyBatchButtonsVisibility();
         boolean batchMode = mDeckBatchController != null && mDeckBatchController.isBatchMode();

@@ -626,4 +626,12 @@
     <string name="section_title_year">%1$d年</string>
     <string name="section_title_unknown">不明</string>
     <string name="section_title_with_count">%1$s · %2$d枚</string>
+    <!-- 初手シミュレーション（デッキ編集画面下部）とワンタップBOTテスト -->
+    <string name="simulate_opening_hand">初手シミュ</string>
+    <string name="opening_hand_draw_one">後攻で1枚ドロー</string>
+    <string name="redraw">引き直し</string>
+    <string name="bot_test">BOTテスト</string>
+    <string name="opening_hand_too_few">メインデッキのカードが5枚未満のため、初手をシミュレートできません。</string>
+    <string name="opening_hand_enable_new_ui">BOTテストには「実験室：新ゲームUI」が必要です。有効にしますか？</string>
+    <string name="enable">有効にする</string>
 </resources>

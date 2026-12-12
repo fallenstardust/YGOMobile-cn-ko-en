@@ -31,6 +31,7 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import cn.garymb.ygodata.YGOGameOptions;
@@ -175,6 +176,12 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
             return handleArgs(args);
         }
 
+        // 模拟起手页的“人机测试”：不洗牌、不检查卡组、悠悠锁剪刀的一键人机局
+        if (intent.getBooleanExtra(YGOStarter.EXTRA_OPENING_HAND_BOT_DUEL, false)) {
+            startOpeningHandBotDuel(intent);
+            return true;
+        }
+
         String host = intent.getStringExtra("host");
         if (!TextUtils.isEmpty(host)) {
             int port = intent.getIntExtra("port", 7911);
@@ -198,6 +205,58 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
         }
 
         return false;
+    }
+
+    /**
+     * 模拟起手 → 人机测试（仅新游戏 UI）：按 SingleModeDialog 人机建主的同一套参数直接开本地人机局——
+     * 无禁限(lflist=0) / 放开卡池(rule=5) / 单局 / 大师规则2020，不检查卡组、不洗牌，
+     * 初始 5 张起手、每回合抽 1，保证“不洗牌”下开局手牌就是玩家刚确认的 5（或 6）张；
+     * 拉起悠悠（命令行已带 Hand=1，只出剪刀），等待界面自动准备、人机入座后自动开局。
+     */
+    private void startOpeningHandBotDuel(Intent intent) {
+        startOpeningHandBotDuel(
+                intent.getStringExtra(YGOStarter.EXTRA_OPENING_HAND_BOT_COMMAND),
+                intent.getStringExtra(YGOStarter.EXTRA_OPENING_HAND_DECK_PATH));
+    }
+
+    /**
+     * 一键人机建主（新开一局）：等待界面自动准备、人机入座后自动开局。
+     * 外部直达（Intent 分支）与对局内卡组编辑器的“人机测试”（restartAsOpeningHandBotDuel）共用。
+     */
+    public void startOpeningHandBotDuel(String botCommand, String deckPath) {
+        final GameEngine engine = this.engine;
+        if (engine == null || TextUtils.isEmpty(botCommand)) return;
+        engine.setBotMode(true);
+        engine.setPlayerName(Constants.PlayerName);
+        // 本局由模拟起手页开启：对局结束/退出等待回单人页（与 SingleModeDialog 入口同口径）
+        singleModeSession = true;
+        // 1. 建立局域网主机：参数对齐 SingleModeDialog 人机建主（lflist=0 无禁限 / rule=5 放开卡池 /
+        //    单局 / duel_rule=5 大师规则2020 / 不检查卡组 / 不洗牌 / 8000 LP / 5 张起手 / 每回合抽 1）
+        engine.startLocalServerWithSettings(0, 5, 0, 5,
+                true, true,
+                8000, 5, 1, 0,
+                false,
+                "Bot Game", "");
+        // 房主已掌握全部房间设置：预写入引擎缓存并置 hasJoinRoomInfoCache，
+        // 使等待界面就绪即刷新房间信息（与 SingleModeDialog 人机分支同口径）
+        engine.gameLflist = 0;
+        engine.gameRule = 5;
+        engine.gameMode = 0;
+        // 走 setDuelRule 而非直写 dInfo：场地底图与卡片落点按 duel_rule 分流
+        engine.field.setDuelRule(5);
+        engine.gameNoCheckDeck = 1;
+        engine.gameNoShuffleDeck = 1;
+        engine.gameStartLp = 8000;
+        engine.gameStartHand = 5;
+        engine.gameDrawCount = 1;
+        engine.gameTimeLimit = 0;
+        engine.hasJoinRoomInfoCache = true;
+        // 2. 进入玩家等待界面（作为主机，开自动准备 + 人机就绪后自动开局）
+        PlayerWaitingDialog.showPlayerWaitingForBotHost((YGOProActivity) this, true, deckPath);
+        // 3. 启动 WindBot 连接本地主机并入座（第二参数空串 = 用悠悠命令行里的内置卡组）
+        engine.launchWindBot("127.0.0.1", 7911,
+                Collections.singletonList(botCommand), Collections.singletonList(""));
+        getMainMenuDialog().hideMainMenu();
     }
 
     protected boolean handleArgs(String[] args) {

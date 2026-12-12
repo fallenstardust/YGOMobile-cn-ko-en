@@ -632,4 +632,12 @@
     <string name="section_title_year">%1$d年</string>
     <string name="section_title_unknown">未知</string>
     <string name="section_title_with_count">%1$s · %2$d张</string>
+    <!-- 模拟起手（卡组编辑页底部）与一键人机测试 -->
+    <string name="simulate_opening_hand">模拟起手</string>
+    <string name="opening_hand_draw_one">后攻抽1张卡</string>
+    <string name="redraw">重抽起手</string>
+    <string name="bot_test">人机测试</string>
+    <string name="opening_hand_too_few">主卡组卡片不足5张，无法模拟起手</string>
+    <string name="opening_hand_enable_new_ui">人机测试需要开启“实验室：新游戏UI”，是否开启？</string>
+    <string name="enable">开启</string>
 </resources>

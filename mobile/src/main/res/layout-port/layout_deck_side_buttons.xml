@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?><!-- 卡组编辑器侧边按钮列·竖屏变体 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/layout_deck_side_buttons"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="bottom|center_horizontal"
-    android:visibility="gone">
+    android:visibility="visible">
 
     <!-- 左组：设置/音乐靠左贴边 -->
     <LinearLayout
@@ -33,6 +34,19 @@
             android:padding="3dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_volume_on" />
+
+        <!-- 模拟起手：与设置/音乐同一行，只显示图标；图标统一用 ic_related 并同色 holo_blue_bright -->
+        <ImageButton
+            android:id="@+id/btn_deck_opening_hand"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:contentDescription="@string/simulate_opening_hand"
+            android:padding="3dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_related"
+            app:tint="@color/holo_blue_bright" />
     </LinearLayout>
 
     <!-- 中组：退出多选 + 撤销/重做整组在屏幕底部居中 -->
@@ -41,30 +55,6 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:orientation="horizontal">
-
-        <!-- 批量勾选模式的退出键：常驻占位，只在长按进入批量多选模式时点亮（非模式内走
-             INVISIBLE 而非 GONE，避开进出模式时本键的插入把整行按钮顶位），
-             点击即清空全部勾选并退出多选模式；按用户规格与横屏同款上勾下文 -->
-        <Button
-            android:id="@+id/btn_deck_batch_exit"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:layout_marginEnd="5dp"
-            android:background="@drawable/button_radius_black_transparents"
-            android:clickable="true"
-            android:drawableTop="@drawable/ic_effect_used_check"
-            android:drawablePadding="1dp"
-            android:gravity="center"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:paddingLeft="2dp"
-            android:paddingTop="1dp"
-            android:paddingRight="2dp"
-            android:paddingBottom="1dp"
-            android:text="@string/batch_mode_exit"
-            android:textColor="@color/white"
-            android:textSize="9sp"
-            android:visibility="invisible" />
 
         <!-- 撤销/重做：由 DeckEditorHistoryPanel 按共享卡组历史点亮，重做键 scaleX=-1 镜像 -->
         <ImageButton
@@ -75,8 +65,7 @@
             android:background="@drawable/rotate"
             android:padding="8dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/undo"
-            android:visibility="invisible" />
+            android:src="@drawable/undo" />
 
         <ImageButton
             android:id="@+id/btn_deck_redo"
@@ -87,8 +76,24 @@
             android:padding="8dp"
             android:scaleType="fitCenter"
             android:scaleX="-1"
-            android:src="@drawable/undo"
-            android:visibility="invisible" />
+            android:src="@drawable/undo" />
+
+        <!-- 批量勾选模式的退出键 -->
+        <Button
+            android:id="@+id/btn_deck_batch_exit"
+            android:layout_width="30dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="5dp"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:clickable="true"
+            android:drawableTop="@drawable/ic_effect_used_check"
+            android:drawablePadding="1dp"
+            android:gravity="center"
+            android:padding="2dp"
+            android:text="@string/batch_mode_exit"
+            android:textColor="@color/white"
+            android:textSize="7sp"
+            android:visibility="visible" />
     </LinearLayout>
     <!-- 右组：搜索结果抽屉开关，贴右缘（用户规格：开关不附着在抽屉上挡住卡组区卡片，
          统一收到本按钮行最右侧，无文字、直接用 listicon 图标） -->
@@ -103,7 +108,7 @@
             android:layout_width="30dp"
             android:layout_height="30dp"
             android:background="@drawable/btn_sci_fi_bg"
-            android:padding="3dp"
+            android:padding="4dp"
             android:scaleType="fitCenter"
             android:src="@drawable/listicon" />
     </LinearLayout>

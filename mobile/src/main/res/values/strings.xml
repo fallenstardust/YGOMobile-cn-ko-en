@@ -726,4 +726,12 @@
     <string name="section_title_year">%1$d</string>
     <string name="section_title_unknown">Unknown</string>
     <string name="section_title_with_count">%1$s · %2$d cards</string>
+    <!-- 模拟起手（卡组编辑页底部）与一键人机测试 -->
+    <string name="simulate_opening_hand">Opening Hand</string>
+    <string name="opening_hand_draw_one">Draw 1 (going second)</string>
+    <string name="redraw">Redraw</string>
+    <string name="bot_test">Bot Test</string>
+    <string name="opening_hand_too_few">The Main Deck needs at least 5 cards to simulate an opening hand.</string>
+    <string name="opening_hand_enable_new_ui">Bot Test requires \"Lab: New Game UI\". Enable it?</string>
+    <string name="enable">Enable</string>
 </resources>

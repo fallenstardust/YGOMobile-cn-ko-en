@@ -40,6 +40,7 @@ import cn.garymb.ygomobile.YGOProActivity;
 import cn.garymb.ygomobile.bean.events.DeckFile;
 import cn.garymb.ygomobile.engine.NativeScriptBootstrap;
 import cn.garymb.ygomobile.engine.ScriptLoadStatus;
+import cn.garymb.ygomobile.game.engine.GameEngine;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.network.YGOProtocol;
 import cn.garymb.ygomobile.render.field.TextureLoader;
@@ -143,6 +144,17 @@ abstract class PlayerWaitingDialogBase {
     protected boolean isSelfReady = false;
     protected boolean isHost = false;
     protected boolean isTagMode = false;
+    /**
+     * 一键人机（模拟起手 → 人机测试）标记：进窗后自动上传当前卡组并准备，
+     * 人机席位就绪、开始键首次点亮时自动开局，玩家点一次“人机测试”即可进对局。
+     */
+    protected boolean autoStartBotDuel = false;
+    /** 自动开局只触发一次：开始键会在多条 STOC 回包上反复重估 */
+    protected boolean autoStartTriggered = false;
+    /** 自动准备的轮询计数（100ms/次，最多 10 秒）：等入房回执落地 */
+    private int autoReadyAttempt = 0;
+    /** 本局指定我方卡组（一键人机传入）：非空且文件存在时，loadLastDeckInfo 直接采用 */
+    protected String preferredDeckPath = "";
     /** 当前房间禁卡表哈希（STOC_JOIN_GAME 的 lflist，0=N/A 无禁限）：供 /ai 人机列表过滤 */
     protected int roomLflist = 0;
     protected int watchCount = 0;
@@ -196,6 +208,66 @@ abstract class PlayerWaitingDialogBase {
         if (popupWindow != null) {
             popupWindow.setOnDismissListener(internalDismissListener);
         }
+    }
+
+    /** 一键人机：进窗后自动准备并在人机就绪后自动开局（见 autoStartIfReady / autoReadyForBotDuel） */
+    public void setAutoStartBotDuel(boolean autoStart) {
+        this.autoStartBotDuel = autoStart;
+    }
+
+    /** 一键人机：指定我方本局卡组，须在 show() 前设置（loadLastDeckInfo 读取） */
+    public void setPreferredDeckPath(String deckPath) {
+        this.preferredDeckPath = deckPath == null ? "" : deckPath;
+    }
+
+    /**
+     * 一键人机：进窗后模拟点击自己的“准备”（上传卡组 + 置准备态）。
+     * 直点勾选框与按钮同一条入口（updateSelfCheckboxInteractivity 里 sendDeckIfLoaded），
+     * 不另写一套发卡逻辑；卡组无效时勾选框会被回退并提示，与手动操作一致。
+     * <p>入房回执（STOC_JOIN_GAME → 引擎进 LOBBY）未到前不发卡：连上但房间未建好时
+     * 服务端会丢掉 CTOS_UPDATE_DECK，本地却已置准备态，开始键就永远等不到对端就绪。
+     * 此处以 100ms 间隔轮询等回执（最多 10 秒）。
+     */
+    protected void autoReadyForBotDuel() {
+        if (!autoStartBotDuel || isSelfReady) return;
+        if (popupWindow == null || !popupWindow.isShowing()) return;
+        if (!isLobbyRoomReady()) {
+            if (autoReadyAttempt++ < 100) {
+                pwEmoteHandler.postDelayed(this::autoReadyForBotDuel, 100);
+            }
+            return;
+        }
+        CheckBox[] checkboxes = {chkPwPlayer1Ready, chkPwPlayer2Ready, chkPwPlayer3Ready, chkPwPlayer4Ready};
+        if (selfPos < 0 || selfPos >= checkboxes.length) return;
+        CheckBox selfBox = checkboxes[selfPos];
+        if (selfBox != null && !selfBox.isChecked()) {
+            selfBox.setChecked(true);
+        }
+    }
+
+    /** 一键人机：入房回执/房主回显到达后发起自动准备（两个信号任一到即可，方法内部只做一次） */
+    protected void triggerAutoReadyForBotDuel() {
+        if (!autoStartBotDuel || isSelfReady) return;
+        pwEmoteHandler.post(this::autoReadyForBotDuel);
+    }
+
+    /** 入房回执是否已落地（引擎进 LOBBY）：此时发卡才会被服务端在建好的房间里接收 */
+    private boolean isLobbyRoomReady() {
+        if (!(context instanceof YGOProActivity)) return true;
+        GameEngine engine = ((YGOProActivity) context).getEngine();
+        return engine != null && engine.getState() == GameEngine.GameState.LOBBY;
+    }
+
+    /** 一键人机：开始键首次可用时自动点一次（内部跳转由点击开始的处理自己收起等待界面） */
+    protected void autoStartIfReady() {
+        if (!autoStartBotDuel || autoStartTriggered) return;
+        if (!btnPwStartGame.isEnabled()) return;
+        autoStartTriggered = true;
+        btnPwStartGame.post(() -> {
+            if (autoStartBotDuel && btnPwStartGame != null && btnPwStartGame.isEnabled()) {
+                btnPwStartGame.performClick();
+            }
+        });
     }
 
     /**
@@ -846,6 +918,8 @@ abstract class PlayerWaitingDialogBase {
         }
         btnPwStartGame.setEnabled(true);
         btnPwStartGame.setTextColor(Color.WHITE);
+        // 一键人机：本键首次点亮即自动开局（人机席位已准备、脚本也已就绪）
+        autoStartIfReady();
     }
     public interface CardNameResolver {
         String resolve(int cardCode);

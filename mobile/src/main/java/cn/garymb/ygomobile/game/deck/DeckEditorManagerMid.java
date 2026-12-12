@@ -34,9 +34,11 @@ import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.ui.cards.deck.CardTypeImage;
 import cn.garymb.ygomobile.ui.cards.deck.DeckHistory;
+import cn.garymb.ygomobile.ui.cards.deck.DeckOpeningHandDialog;
 import cn.garymb.ygomobile.ui.cards.deck.DeckUtils;
 import cn.garymb.ygomobile.ui.cards.deck.ImageTop;
 import cn.garymb.ygomobile.ui.cards.deck.MyDeckItem;
+import cn.garymb.ygomobile.ui.cards.deck.OpeningHandBotDuel;
 import cn.garymb.ygomobile.ui.cards.deck_square.DeckSquareApiUtil;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.LoginToken;
 import cn.garymb.ygomobile.ui.dialogs.deck.DeckSelectorDialog;
@@ -64,6 +66,23 @@ import ocgcore.enums.LimitType;
  * state application.
  */
 abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
+
+    /** 对局内“模拟起手”弹窗；同时只保留一个实例 */
+    private DeckOpeningHandDialog openingHandDialog;
+    /** 侧边按钮列的“模拟起手”键（只显示图标）：与设置/音乐同列，竖屏同行 */
+    private ImageView btnDeckOpeningHand;
+
+    /**
+     * 只读（人机卡组）与卡包展示不提供模拟起手：与保存/清空等编辑键同口径整体收起。
+     * 不写在基类 refreshReadonly 里，避免把按钮字段/接线跨层带到基类
+     */
+    @Override
+    public void refreshReadonly() {
+        super.refreshReadonly();
+        if (btnDeckOpeningHand != null) {
+            btnDeckOpeningHand.setVisibility(isReadonly || isPackMode ? View.GONE : View.VISIBLE);
+        }
+    }
 
     public void terminate() {
         // 卡组选择窗是独立 PopupWindow，不随编辑器退出自动收起：先关闭它，
@@ -153,6 +172,7 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         // 统一经 activity 全树查找，不依赖 rootView 当前的层级位置（每个方向运行时只有一份副本）
         btnDeckSettings = activity.findViewById(R.id.btn_deck_settings);
         btnDeckSound = activity.findViewById(R.id.btn_deck_sound);
+        btnDeckOpeningHand = activity.findViewById(R.id.btn_deck_opening_hand);
     }
     protected void setupLabels() {
         if (btnSideFinish != null) {
@@ -287,6 +307,68 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
                 updateDeckSoundIcon();
             });
             updateDeckSoundIcon();
+        }
+        if (btnDeckOpeningHand != null) {
+            btnDeckOpeningHand.setOnClickListener(v -> showOpeningHandDialog());
+        }
+    }
+
+    /**
+     * 模拟起手（对局内版）：从当前编辑卡组的主卡组随机抽 5 张预览，点卡弹决斗内卡片详情。
+     * 对局已在进行，不提供“人机测试”（弹窗只保留重抽）；只读/卡包展示不可用（见 refreshReadonly）。
+     */
+    protected void showOpeningHandDialog() {
+        if (currentDeck == null || currentDeck.getMainCards().size() < 5) {
+            YGOUtil.show(R.string.opening_hand_too_few);
+            return;
+        }
+        if (openingHandDialog != null && openingHandDialog.isShowing()) return;
+        if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
+        openingHandDialog = new DeckOpeningHandDialog(activity, currentDeck.getMainCards(), imageLoader,
+                new DeckOpeningHandDialog.Listener() {
+                    @Override
+                    public void onShowCardDetail(List<Card> visibleCards, int position) {
+                        if (position >= 0 && position < visibleCards.size()) {
+                            showCardInfo(visibleCards.get(position));
+                        }
+                    }
+
+                    @Override
+                    public void onBotTest(List<Card> pickedCards) {
+                        startOpeningHandBotTest(pickedCards);
+                    }
+                });
+        openingHandDialog.show();
+    }
+
+    /**
+     * 对局内“人机测试”：把当前 5/6 张移到主卡组最开头并保存，随后结束当前对局，
+     * 以不洗牌/不检查卡组/悠悠锁剪刀的参数在同一界面重开一局（与卡组编辑页一键人机同参数）。
+     */
+    private void startOpeningHandBotTest(List<Card> pickedCards) {
+        if (isReadonly || isPackMode) return;
+        if (currentDeckFilePath == null || currentDeckFilePath.isEmpty()) {
+            // 无卡组文件：现有保存入口会提示“请先选择或另存卡组”
+            saveDeck();
+            return;
+        }
+        OpeningHandBotDuel.moveSelectedToTop(currentDeck, pickedCards);
+        isModified = true;
+        notifyDeckChanged();
+        // 复用现有保存（落盘 + 已登录时同步云端）；失败时 isModified 仍为真，保持当前对局不动
+        saveDeck();
+        if (isModified) return;
+        if (!(activity instanceof YGOProActivity)) return;
+        AppsSettings.get().setLastDeckPath(currentDeckFilePath);
+        dismissOpeningHandDialog();
+        ((YGOProActivity) activity).restartAsOpeningHandBotDuel(
+                OpeningHandBotDuel.findYouyouBotCommand(), currentDeckFilePath);
+    }
+
+    /** 退出卡组编辑/换侧时收掉仍在显示的模拟起手弹窗（独立窗体，不随编辑器布局自动收起） */
+    public void dismissOpeningHandDialog() {
+        if (openingHandDialog != null) {
+            openingHandDialog.dismiss();
         }
     }
 

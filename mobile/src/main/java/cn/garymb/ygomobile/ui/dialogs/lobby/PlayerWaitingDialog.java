@@ -215,6 +215,17 @@ public class PlayerWaitingDialog extends PlayerWaitingDialogMid {
     // STOC_JOIN_GAME 回执后才弹窗（用户规格：连接失败不得进入等待界面）
 
     public static void showPlayerWaitingForBotHost(YGOProActivity activity) {
+        showPlayerWaitingForBotHost(activity, false, null);
+    }
+
+    /**
+     * 人机建主后进入等待界面；一键人机（模拟起手 → 人机测试）额外：
+     * 指定我方本局卡组，并让界面自动准备、人机就绪后自动开局，使用户点一次即直达对局。
+     *
+     * @param autoStart true 时进窗自动准备 + 开始键首次可用即自动点开始
+     * @param deckPath  本局我方卡组路径（null/空 = 按上次卡组推算）
+     */
+    public static void showPlayerWaitingForBotHost(YGOProActivity activity, boolean autoStart, String deckPath) {
         activity.hideGameUI();
         final String playerName = Constants.PlayerName;
         // 人机 TAG 为 4 席位（房主 + 队友 AI + 对手 AI×2），建主时已把 duelMode 预写入 engine.gameMode，
@@ -225,11 +236,18 @@ public class PlayerWaitingDialog extends PlayerWaitingDialogMid {
         anchor.post(() -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             PlayerWaitingDialog dialog = new PlayerWaitingDialog(activity, activity.getPlayerWaitingListener());
+            dialog.setAutoStartBotDuel(autoStart);
+            dialog.setPreferredDeckPath(deckPath);
             activity.setPlayerWaitingDialog(dialog);
             dialog.setOnDismissListener(() -> activity.getMainMenuDialog().restoreMainMenu());
             dialog.show(anchor);
             dialog.setPlayerName(0, playerName);
             dialog.setTagPlayersVisible(tagMode);
+            // 一键人机：建主方必为席位 0 房主，先按房主态预置一次——STOC_TYPE_CHANGE 若早于
+            // 本窗创建而被丢弃时，开始键就不会因 isHost 仍为假而永远置灰
+            if (autoStart) {
+                dialog.updateTypeChange(0, tagMode, true);
+            }
 		});
     }
 

@@ -219,6 +219,74 @@ public class YGOProActivity extends YGOProActivityEngine {
     }
 
     /**
+     * 对局内卡组编辑器的“人机测试”：结束当前对局，并以与卡组编辑页一键人机完全相同的参数
+     * （不洗牌、不检查卡组、悠悠锁剪刀）在同一 Activity 内直接重开一局。
+     * <p>
+     * 不采用“finish 后重新拉起 Activity”：{@code singleTop} 会把重开派成旧引擎上的 onNewIntent；
+     * 也不依赖 DISCONNECTED 的自动返回导航（那会弹回主菜单并盖住新对局的等待界面）：
+     * 这里与 {@link #returnToLanMain} 同口径收口旧会话 UI，只把最后的导航一步换成直接建主。
+     *
+     * @param botCommand 悠悠命令行（已含 Hand=1）
+     * @param deckPath   已改序并保存好的卡组路径（本局我方卡组）
+     */
+    public void restartAsOpeningHandBotDuel(String botCommand, String deckPath) {
+        if (isFinishing() || isDestroyed()) return;
+        // 1) 先收掉卡组编辑器与“模拟起手”弹窗（hide 内部会退出换侧/多选并收起侧边按钮列）
+        deckEditorHost.hide();
+        // 2) 结束旧会话：抑制 DISCONNECTED 的自动返回导航，断开连接（主机会同步停掉本地主机/人机）
+        suppressNextDisconnectedReturn();
+        if (engine != null) {
+            // 丢弃上一局未派发消息，避免旧演出落进新局
+            engine.abandonPendingMsgs();
+            engine.disconnect();
+            // 旧会话标志复位：残局/回放/断线提示/视角交换都不得带进新局
+            engine.duelStarted = false;
+            engine.inDuel = false;
+            engine.siding = false;
+            engine.soloMode = false;
+            engine.isSingleMode = false;
+            engine.replayMode = false;
+            engine.tpSwapped = false;
+            engine.linkLossNoticeShown = false;
+            engine.setSoloHideOpponentInfo(false);
+            engine.setBotMode(false);
+        }
+        // 3) 与 returnToLanMain 同口径收口上一局 UI（但不做任何返回导航）
+        isGameStarted = false;
+        if (engineCallback != null) engineCallback.resetDuelEndState();
+        if (topInfoManager != null) topInfoManager.stopTimer();
+        // 蚂蚁线选择框与底部行动/投降按钮是前一场残留的瞬态，随场隐藏一并清掉
+        if (fieldCtl != null) fieldCtl.clearSelectionVisuals();
+        if (cardDetailPanel != null) cardDetailPanel.closeGameButtons();
+        getDialogUtil().dismissOpenGameDialogs();
+        clearUndoHiddenDialogs();
+        // 与 returnToLanMain / DUEL_END 同口径：等待窗、建主窗与确认/知会窗一并收口，
+        // 避免旧会话的窗口盖在新对局的等待界面上
+        if (playerWaitingDialog != null) {
+            playerWaitingDialog.setOnDismissListener(null);
+            playerWaitingDialog.dismiss();
+            playerWaitingDialog = null;
+        }
+        if (createHostDialog != null) {
+            createHostDialog.hideForNavigation();
+        }
+        YesOrNoDialog.dismissShowingDialogs();
+        hideGameUI();
+        if (layoutDeckControl != null) layoutDeckControl.setVisibility(View.GONE);
+        setWindowBackground(Constants.CORE_SKIN_PATH + "/" + Constants.CORE_SKIN_BG_MENU);
+        // 4) 关键时序：延后一轮主线程消息再建主。
+        //    engine.disconnect() 会向主线程依次投入两条旧会话回调（DuelClient.onDisconnected 与
+        //    onStateChanged(DISCONNECTED)）。若当场 startLocalServerWithSettings，新布下的
+        //    “入房回执看门狗”(awaitingJoinAck=true) 会被上一条迟到的 onDisconnected 命中，
+        //    被当成新连接入房失败直接 abort（弹 1400 并停服），新对局根本起不来。
+        //    排到这两条回调之后再建主，看门狗只服务新会话。
+        mainHandler.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            startOpeningHandBotDuel(botCommand, deckPath);
+        });
+    }
+
+    /**
      * 回放结束/退出观战等场景的弹窗收口：与 {@link #returnToLanMain} 同一口径关闭仍在
      * 窗口上显示的决斗内弹窗（展示列表/确认/选项/宣言…）。录像退出走
      * ReplayModeDialog.quitReplay、不经 returnToLanMain，故单列为公开入口。

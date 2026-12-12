@@ -76,6 +76,7 @@ import java.util.Locale;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.YGOStarter;
 import cn.garymb.ygomobile.base.BaseFragemnt;
 import cn.garymb.ygomobile.bean.Deck;
 import cn.garymb.ygomobile.bean.DeckInfo;
@@ -97,6 +98,8 @@ import cn.garymb.ygomobile.ui.cards.deck.DeckItem;
 import cn.garymb.ygomobile.ui.cards.deck.DeckItemTouchHelper;
 import cn.garymb.ygomobile.ui.cards.deck.DeckItemType;
 import cn.garymb.ygomobile.ui.cards.deck.DeckLayoutManager;
+import cn.garymb.ygomobile.ui.cards.deck.DeckOpeningHandDialog;
+import cn.garymb.ygomobile.ui.cards.deck.OpeningHandBotDuel;
 import cn.garymb.ygomobile.ui.cards.deck_square.DeckManageDialog;
 import cn.garymb.ygomobile.ui.cards.deck_square.DeckSquareApiUtil;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.DownloadDeckResponse;
@@ -139,6 +142,9 @@ import ocgcore.enums.LimitType;
  * 实例化等）与拆分前完全一致。</p>
  */
 public class DeckManagerFragment extends DeckManagerFragmentMenu {
+    /** 模拟起手弹窗（底部“模拟起手”按钮打开）；同时间只保留一个实例 */
+    private DeckOpeningHandDialog mOpeningHandDialog;
+
     protected void initBoomMenuButton(BoomMenuButton menu) {
         final SparseArray<Integer> mMenuIds = new SparseArray<>();
         addMenuButton(mMenuIds, menu, R.id.action_share_deck, R.string.share_deck, R.drawable.shareicon);
@@ -452,6 +458,82 @@ public class DeckManagerFragment extends DeckManagerFragmentMenu {
                     .show();
 
         }
+    }
+    /**
+     * 底部“模拟起手”：从当前显示卡组的主卡组随机抽 5 张，在 DialogPlus 上一行展示；
+     * 主卡组不足 5 张时只提示不弹窗。
+     */
+    @Override
+    void openOpeningHandDialog() {
+        if (mDeckAdapater == null) return;
+        if (mOpeningHandDialog != null && mOpeningHandDialog.isShowing()) return;
+        List<Card> mainCards = new ArrayList<>(mDeckAdapater.getCurrentState().getMainCards());
+        if (mainCards.size() < 5) {
+            YGOUtil.show(R.string.opening_hand_too_few);
+            return;
+        }
+        mOpeningHandDialog = new DeckOpeningHandDialog(getContext(), mainCards, activity.getImageLoader(),
+                new DeckOpeningHandDialog.Listener() {
+                    @Override
+                    public void onShowCardDetail(List<Card> visibleCards, int position) {
+                        showOpeningHandCardDetail(visibleCards, position);
+                    }
+
+                    @Override
+                    public void onBotTest(List<Card> pickedCards) {
+                        startOpeningHandBotTest(pickedCards);
+                    }
+                });
+        mOpeningHandDialog.show();
+    }
+
+    /** 起手卡点击：复用卡组页的卡片详情弹窗（左右滑动切换、关联卡片搜索均同源） */
+    private void showOpeningHandCardDetail(List<Card> cards, int position) {
+        if (position < 0 || position >= cards.size()) return;
+        CardListProvider provider = new CardListProvider() {
+            @Override
+            public int getCardsCount() {
+                return cards.size();
+            }
+
+            @Override
+            public Card getCard(int pos) {
+                return pos >= 0 && pos < cards.size() ? cards.get(pos) : null;
+            }
+        };
+        showCardDialog(provider, cards.get(position), position);
+    }
+
+    /**
+     * 人机测试：把当前 5（或已翻开的 6）张按展示顺序移到主卡组最开头并保存卡组，
+     * 再以不洗牌 / 不检查卡组 / 悠悠锁剪刀的参数直接开一局人机。
+     * <p>只读分类（人机卡组/卡包展示）、无卡组文件、资源检查未完成或已有对局占着界面时不动卡组。
+     */
+    private void startOpeningHandBotTest(List<Card> pickedCards) {
+        if (blockEditIfReadonlyDeck()) return;
+        File ydk = mDeckAdapater.getYdkFile();
+        if (ydk == null) {
+            YGOUtil.show(R.string.unable_to_edit_empty_deck);
+            return;
+        }
+        // 先过启动门控（资源检查/已有对局），避免"没开成局却把卡组改序并落盘了"
+        if (!YGOStarter.canStartOpeningHandBotDuel(requireActivity())) return;
+        OpeningHandBotDuel.ensureNativeGameUi(requireActivity(), () -> {
+            DeckInfo state = mDeckAdapater.getCurrentState();
+            OpeningHandBotDuel.moveSelectedToTop(state, pickedCards);
+            mDeckAdapater.applySharedDeck(state);
+            addDeckToHistory(state);
+            if (!mDeckAdapater.save(ydk, false)) {
+                YGOUtil.show(R.string.save_tip_fail);
+                return;
+            }
+            mSettings.setLastDeckPath(ydk.getAbsolutePath());
+            if (mOpeningHandDialog != null) {
+                mOpeningHandDialog.dismiss();
+            }
+            YGOStarter.startOpeningHandBotDuel(requireActivity(),
+                    OpeningHandBotDuel.findYouyouBotCommand(), ydk.getAbsolutePath());
+        });
     }
 
 }

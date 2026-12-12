@@ -347,6 +347,42 @@
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
 
+                        <!-- 模拟起手（用户规格：摆在卡组选择与搜索结果之间）：从当前显示卡组的主卡组
+                             随机抽 5 张在 DialogPlus 上一行展示，并可一键转人机测试 -->
+                        <LinearLayout
+                            android:id="@+id/nav_opening_hand"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="bottom"
+                            android:layout_margin="2dp"
+                            android:orientation="vertical">
+
+                            <ImageButton
+                                android:id="@+id/btn_nav_opening_hand"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:layout_gravity="center"
+                                android:adjustViewBounds="true"
+                                android:background="@drawable/button_cube"
+                                android:padding="9dp"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/ic_related"
+                                app:tint="@color/holo_blue_bright" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:gravity="bottom|center_horizontal"
+                                android:shadowColor="@color/black"
+                                android:shadowDx="1"
+                                android:shadowDy="1"
+                                android:shadowRadius="2"
+                                android:text="@string/simulate_opening_hand"
+                                android:textColor="@color/white"
+                                android:textSize="10sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
                         <LinearLayout
                             android:id="@+id/nav_list"
                             android:layout_width="wrap_content"

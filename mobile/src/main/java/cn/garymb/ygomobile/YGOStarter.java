@@ -39,6 +39,14 @@ public class YGOStarter {
     private static final String TAG = "YGOStarter";
     private static Bitmap mLogo;
 
+    // === 模拟起手 → 人机测试的直达参数（仅新游戏 UI 的 YGOProActivity 受理） ===
+    /** 标记本次启动为一键人机局（不洗牌、不检查卡组、悠悠锁剪刀） */
+    public static final String EXTRA_OPENING_HAND_BOT_DUEL = "openingHandBotDuel";
+    /** 待拉起人机（悠悠）的命令行；须已追加 Hand=1（AI 只出剪刀） */
+    public static final String EXTRA_OPENING_HAND_BOT_COMMAND = "openingHandBotCommand";
+    /** 我方本局使用的卡组（模拟起手改序并保存后的当前卡组） */
+    public static final String EXTRA_OPENING_HAND_DECK_PATH = "openingHandDeckPath";
+
     private static void setFullScreen(Activity activity, ActivityShowInfo activityShowInfo) {
         activity.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 WindowManager.LayoutParams.FLAG_FULLSCREEN);
@@ -193,6 +201,56 @@ public class YGOStarter {
     }
 
     private static long lasttime = 0;
+
+    /**
+     * 模拟起手弹窗的“人机测试”门控：资源检查未完成、或已有决斗界面占着对局时不允许再开新局。
+     * 被拦下时给出提示（已在游戏中则把新 UI 的决斗界面拉回前台），调用方据此不要
+     * 提前改序/保存卡组，避免“没开成局却把卡组改了”。
+     */
+    public static boolean canStartOpeningHandBotDuel(Context context) {
+        if (ResCheckTask.isCheckRunning()) {
+            Log.w(TAG, "一键人机被拒：资源检查尚未完成");
+            YGOUtil.show(R.string.dont_start_game);
+            return false;
+        }
+        if (YGOProActivityBase.isGameDuelBusy() || isGameRunning(context)) {
+            YGOUtil.show(R.string.tip_return_to_duel);
+            if (YGOProActivityBase.isGameDuelBusy()) {
+                bringDuelToFront(context);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 模拟起手 → 人机测试：以「不洗牌、不检查卡组、悠悠锁剪刀」的参数直接开一局人机，
+     * 我方卡组用 {@code deckPath}（已改序并保存的当前卡组）。
+     * <p>
+     * 仅新游戏 UI 受理：经典界面没有这套本地人机建主/等待界面流程，调用前应先经
+     * OpeningHandBotDuel#ensureNativeGameUi 确认并打开“实验室：新游戏UI”。
+     */
+    public static boolean startOpeningHandBotDuel(Activity activity, String botCommand, String deckPath) {
+        if (ResCheckTask.isCheckRunning()) {
+            YGOUtil.show(R.string.dont_start_game);
+            return false;
+        }
+        if (!AppsSettings.get().isNativeGameMode()) {
+            return false;
+        }
+        // 与 startGame 同策略：距上次启动超过 1 秒才铺加载背景，避免连点把背景反复切走
+        if (System.currentTimeMillis() - lasttime >= 1000) {
+            lasttime = System.currentTimeMillis();
+            showLoadingBg(activity);
+        }
+        Intent intent = new Intent(activity, YGOProActivity.class);
+        intent.putExtra(EXTRA_OPENING_HAND_BOT_DUEL, true);
+        intent.putExtra(EXTRA_OPENING_HAND_BOT_COMMAND, botCommand);
+        intent.putExtra(EXTRA_OPENING_HAND_DECK_PATH, deckPath);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        activity.startActivity(intent);
+        return true;
+    }
 
     /**
      * @param activity

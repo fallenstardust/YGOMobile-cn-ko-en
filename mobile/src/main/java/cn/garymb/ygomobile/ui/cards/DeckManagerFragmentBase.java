@@ -196,6 +196,8 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
     protected DeckBatchEditController mDeckBatchController;
     protected TextView tv_add_1, tv_deck, tv_credit_limit, tv_credit_remain, tv_result_count, tv_credit_count;
     protected LinearLayout ll_genesys_scoreboard;
+    /** 底部“模拟起手”整组按钮（图标 + 文字）：人机卡组/卡包展示等只读分类下整体收起 */
+    protected View navOpeningHand;
     protected AppCompatSpinner mCardSearchLimitSpinner;
     protected CardDetail mCardDetail;
     protected DialogPlus mDialog, builderShareLoading;
@@ -487,6 +489,9 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
         initBoomMenuButton(layoutView.findViewById(R.id.bmb));
         layoutView.findViewById(R.id.btn_nav_search).setOnClickListener((v) -> doMenu(R.id.action_search));
         layoutView.findViewById(R.id.btn_nav_list).setOnClickListener((v) -> doMenu(R.id.action_card_list));
+        // 模拟起手（摆在卡组选择与搜索结果之间）：随机抽 5 张开局手牌预览，并可一键转人机测试
+        navOpeningHand = layoutView.findViewById(R.id.nav_opening_hand);
+        layoutView.findViewById(R.id.btn_nav_opening_hand).setOnClickListener((v) -> openOpeningHandDialog());
 
         // 点赞按钮逻辑：仅在当前加载的是有效卡组时可用
         tv_add_1 = layoutView.findViewById(R.id.tv_add_1);
@@ -1073,5 +1078,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
     abstract void performBatchDelete();
     abstract void onCardClick(View view, Card cardInfo, int pos);
     abstract void onCardLongClick(View view, Card cardInfo, int pos);
+    /** 打开“模拟起手”弹窗（实现见叶子类 DeckManagerFragment） */
+    abstract void openOpeningHandDialog();
 
 }

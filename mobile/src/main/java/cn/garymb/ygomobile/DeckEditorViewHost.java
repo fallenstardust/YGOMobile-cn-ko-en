@@ -189,6 +189,8 @@ class DeckEditorViewHost {
             activity.deckEditorManager.exitSideMode();
             activity.deckEditorManager.exitBatchSelectionMode();
             activity.deckEditorManager.releaseHistoryListener();
+            // “模拟起手”是独立 Dialog 窗体，不随编辑器布局收起：退出编辑/换侧时一并收口
+            activity.deckEditorManager.dismissOpeningHandDialog();
         }
         if (activity.layoutDeckEditor != null) {
             activity.layoutDeckEditor.setVisibility(View.GONE);

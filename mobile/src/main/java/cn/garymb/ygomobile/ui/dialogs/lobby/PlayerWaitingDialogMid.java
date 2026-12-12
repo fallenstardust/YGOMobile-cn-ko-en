@@ -288,6 +288,11 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         // 弹窗与大厅聊天行同窗：键盘抬起/收起由本窗口 ADJUST_RESIZE 原生处理，
         // 不做任何额外抬升/还原下发（单一控制器，不闪动）
         if (listener != null) listener.onPlayerWaitingShown();
+        // 一键人机（模拟起手 → 人机测试）：界面就绪后自动上传卡组并准备（内部会等入房回执先落地），
+        // 人机席位就绪、开始键首次点亮时由 updateStartButtonState 里的 autoStartIfReady 自动开局
+        if (autoStartBotDuel) {
+            customView.post(this::triggerAutoReadyForBotDuel);
+        }
     }
 
     protected void initPlayerWaitingViews(View root) {
@@ -485,6 +490,16 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         currentDeckCategory = settings.getLastCategory();
         currentDeckName = settings.getLastDeckName();
         currentDeckPath = settings.getLastDeckPath();
+        // 一键人机（模拟起手 → 人机测试）：本局我方卡组取宿主显式传入的那份，不按
+        // “上次分类 + 上次卡组名”重拼路径（预加载/缓存目录的卡组拼不回原路径，
+        // 会被下面的默认选卡逻辑换成另一份卡组）
+        if (!TextUtils.isEmpty(preferredDeckPath) && new File(preferredDeckPath).exists()) {
+            currentDeckPath = preferredDeckPath;
+            currentDeckName = DeckUtil.ydkDisplayName(preferredDeckPath);
+            currentDeckCategory = DeckUtil.getDeckTypeName(preferredDeckPath);
+            updateDeckButtonText();
+            return;
+        }
 
         // 进入等待界面时，需要保证选中的是一个可用于对战的卡组。以下情形视为“无有效最后卡组”，
         // 需默认选中一个可用卡组：

@@ -623,6 +623,14 @@
     <string name="section_title_year">%1$d</string>
     <string name="section_title_unknown">Desconocido</string>
     <string name="section_title_with_count">%1$s · %2$d cartas</string>
+    <!-- Mano inicial simulada (pie de la edición de Deck) y prueba de bot -->
+    <string name="simulate_opening_hand">Mano inicial</string>
+    <string name="opening_hand_draw_one">Roba 1 (yendo segundo)</string>
+    <string name="redraw">Nueva mano</string>
+    <string name="bot_test">Test bot</string>
+    <string name="opening_hand_too_few">El Deck Principal necesita al menos 5 cartas para simular una mano inicial.</string>
+    <string name="opening_hand_enable_new_ui">La Prueba de bot requiere \"Laboratorio: Nueva UI de juego\". ¿Activarla?</string>
+    <string name="enable">Activar</string>
 </resources>
 
 
