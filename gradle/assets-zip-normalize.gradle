@@ -1,0 +1,118 @@
+// assets 数据包规范化（被根 build.gradle 与 .github/ci/build.gradle 共同 apply）。
+//
+// pics.zip、scripts.zip 每次更新都换来源重新打包，内部条目时间戳与顺序不固定，
+// 明明 99% 的卡图没变，APK 里对应数据却整体变样，增量补丁(ymp)因此接近全量。
+// 打包前把它们重写为确定性 zip：条目按名称排序、时间戳统一 1980-01-01 00:00。
+// 两个包在 APK 里都是 stored（mobile/build.gradle 的 androidResources.noCompress 'zip'），
+// 所以文件字节就是补丁比对的依据：未变化的成员 local block 完全相同，
+// 增量补丁逐成员引用旧包，只带变化/新增的成员与中央目录。
+// pics.zip 内部保持 store（图片本身已压缩），scripts.zip 内部仍 deflate，压回 14MB，避免 APK 变大。
+// 已规范化的文件直接跳过，所以重复构建只多一次元数据扫描。
+//
+// 本文件单独一份而不是写死在根 build.gradle：CI 会用 .github/ci/build.gradle 覆盖根构建文件，
+// 那边同样 apply 本文件，任务才不会在 CI 里丢失。
+// 逻辑写成独立任务类而不是闭包，否则 configuration cache 会报 “无法引用 Gradle script 对象”。
+class NormalizeAssetZipsTask extends DefaultTask {
+    @Input
+    String picsZipPath
+
+    @Input
+    String scriptsZipPath
+
+    @TaskAction
+    void normalize() {
+        normalizeZip(new File(picsZipPath), true)
+        normalizeZip(new File(scriptsZipPath), false)
+    }
+
+    private void normalizeZip(File zipFile, boolean store) {
+        if (!zipFile.isFile()) {
+            return
+        }
+        def fixedTime = java.time.LocalDateTime.of(1980, 1, 1, 0, 0, 0)
+        List<String> names = []
+        boolean normalized = true
+        // JDK 写 zip 时会固定补一个 9 字节的时间 extra（0x5455），它本身也是确定性的，
+        // 所以不要求 extra 为空，只要求所有条目一致
+        byte[] firstExtra = null
+        boolean extraSeen = false
+        new java.util.zip.ZipFile(zipFile).withCloseable { zf ->
+            if (zf.comment) {
+                normalized = false
+            }
+            zf.entries().each { e ->
+                names << e.name
+                if (normalized) {
+                    boolean methodOk = store ? e.method == java.util.zip.ZipEntry.STORED
+                            : e.method != java.util.zip.ZipEntry.STORED
+                    byte[] extra = e.extra
+                    if (!extraSeen) {
+                        firstExtra = extra
+                        extraSeen = true
+                    } else if (!java.util.Arrays.equals(firstExtra, extra)) {
+                        normalized = false
+                    }
+                    if (!methodOk || e.timeLocal != fixedTime) {
+                        normalized = false
+                    }
+                }
+            }
+        }
+        if (normalized && names == names.sort(false)) {
+            setFixedModifiedTime(zipFile)
+            println "assets 数据包已规范化，跳过：${zipFile.name}"
+            return
+        }
+        File tmp = new File(zipFile.parentFile, zipFile.name + '.normalizing')
+        tmp.delete()
+        def method = store ? java.util.zip.ZipEntry.STORED : java.util.zip.ZipEntry.DEFLATED
+        new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(tmp), 1 << 20)).withCloseable { out ->
+            out.setLevel(6)
+            new java.util.zip.ZipFile(zipFile).withCloseable { zf ->
+                names.sort(false).each { name ->
+                    def src = zf.getEntry(name)
+                    def dst = new java.util.zip.ZipEntry(name)
+                    dst.timeLocal = fixedTime
+                    dst.method = method
+                    if (store) {
+                        dst.size = src.size
+                        dst.compressedSize = src.size
+                        dst.crc = src.crc
+                    }
+                    out.putNextEntry(dst)
+                    if (!src.isDirectory()) {
+                        zf.getInputStream(src).withCloseable { input ->
+                            byte[] buf = new byte[1 << 16]
+                            int n
+                            while ((n = input.read(buf)) != -1) {
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    out.closeEntry()
+                }
+            }
+        }
+        java.nio.file.Files.move(tmp.toPath(), zipFile.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        setFixedModifiedTime(zipFile)
+        println "assets 数据包已规范化：${zipFile.name}（${names.size()} 个条目）"
+    }
+
+    //AGP 把 assets 源文件的 mtime 写进 APK 的 zip 头，固定它能避免“内容没变、APK 却多几十字节”
+    private static void setFixedModifiedTime(File file) {
+        long fixedMillis = java.time.LocalDateTime.of(1980, 1, 1, 0, 0, 0)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        if (Math.abs(file.lastModified() - fixedMillis) > 2000) {
+            file.setLastModified(fixedMillis)
+        }
+    }
+}
+
+tasks.register('normalizeAssetZips', NormalizeAssetZipsTask) {
+    group = 'ygo'
+    description = '把 assets/data/pics.zip、scripts.zip 重写为确定性 zip，供增量补丁复用未变化的文件'
+    picsZipPath = file('mobile/assets/data/pics.zip').absolutePath
+    scriptsZipPath = file('mobile/assets/data/scripts.zip').absolutePath
+    outputs.upToDateWhen { false }
+}

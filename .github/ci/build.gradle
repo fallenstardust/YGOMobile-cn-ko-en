@@ -48,3 +48,7 @@ allprojects {
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
+
+// 与根 build.gradle 保持一致：assets 数据包规范化（mobile 的 merge*Assets 依赖它）。
+// CI 用本文件覆盖根 build.gradle，不 apply 的话 normalizeAssetZips 任务会丢失。
+apply from: rootProject.file('gradle/assets-zip-normalize.gradle')

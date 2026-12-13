@@ -33,6 +33,13 @@ ndk编译环境(请用迅雷，旋风，或者翻墙vpn下载)
 
     （windbot 已不再需要 libWindBot.aar，见下一节直接编译源码）
 
+    构建时会自动把 mobile\assets\data\pics.zip、scripts.zip 重写为确定性 zip（条目按名称排序、
+    时间戳统一 1980-01-01）且以 stored 形式打进 APK（androidResources.noCompress 'zip'），
+    内容不变、只统一打包格式。这样增量补丁(ymp)能按 zip 内的成员级差分：只带变化/新增的卡图、
+    脚本与中央目录，未变化的成员直接引用旧包；已规范化的文件会跳过，不重复写盘
+    （手动执行：./gradlew :mobile:normalizeAssetZips）
+    代价：APK 会比压缩存放大约 25MB（卡图包原字节 209MB vs 压缩后 193MB）
+
 2.编译 ygo 与 windbot 的 so
 -------------------------
     方式一（推荐）：使用 Gradle 任务 buildYgoCore

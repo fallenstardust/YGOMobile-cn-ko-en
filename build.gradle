@@ -13,7 +13,7 @@ buildscript {
         google()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.6.0'
+        classpath 'com.android.tools.build:gradle:8.13.0'
         classpath 'com.android.tools.build:gradle-experimental:0.11.1'
         //classpath 'me.tatarka:gradle-retrolambda:3.2.5'
     }
@@ -24,6 +24,11 @@ ext {
     //buildToolsVersion = compileSdkVersion+".0.0"
     supportVersion = "30.0.0"
 }
+
+// assets 数据包（pics.zip、scripts.zip）规范化，实现在 gradle/assets-zip-normalize.gradle：
+// 打包前重写成确定性 zip（排序 + 固定时间戳），增量补丁才能只带变化的卡图/脚本。
+// CI 会用 .github/ci/build.gradle 覆盖本文件，那边也 apply 了同一份。
+apply from: rootProject.file('gradle/assets-zip-normalize.gradle')
 
 allprojects {
     repositories {
@@ -50,6 +55,9 @@ task clean(type: Delete) {
 // 工具类 cn.garymb.ygomobile.utils.IncrementalPatchTool 由 JavaExec 直接执行，不再依赖 PowerShell。
 // 构建 assembleCnRelease 完成后会自动执行本任务，生成 YGOMobile_<旧版本>_to_<新版本>.ymp 到 incremental.newApkDir。
 // 客户端按 ymp 文件名里的旧版本与当前 versionName 比对，一致才走增量。
+// 如果旧版 APP 只支持补丁格式版本 1，在 local.properties 里加：
+//   incremental.formatVersion=1
+// 也可用 -PfmtVersion=1 临时覆盖；默认 2（zip 成员级差分，补丁更小，仅新版 APP 支持）。
 // 也可以 -PnewApk / -PoldApk 直接指定文件；其余可选参数：patchUrl、from、fromSha256、out、json
 tasks.register('makeIncrementalPatch', JavaExec) {
     group = 'ygo'
@@ -63,6 +71,7 @@ tasks.register('makeIncrementalPatch', JavaExec) {
     }
     def newApkDirProp = localProps.getProperty('incremental.newApkDir', '').trim()
     def oldApkDirProp = localProps.getProperty('incremental.oldApkDir', '').trim()
+    def fmtVersionProp = localProps.getProperty('incremental.formatVersion', '').trim()
     def newApkDir = file(newApkDirProp ? newApkDirProp : 'mobile/cn/release')
     def oldApkDir = file(oldApkDirProp ? oldApkDirProp : 'previous')
     def bundleDir = file('mobile/build/outputs/apk/cn/release')
@@ -73,6 +82,8 @@ tasks.register('makeIncrementalPatch', JavaExec) {
     def fromSha256 = providers.gradleProperty('fromSha256').orNull
     def out = providers.gradleProperty('out').orNull
     def json = providers.gradleProperty('json').orNull
+    // -PfmtVersion 优先于 local.properties 里的 incremental.formatVersion
+    def fmtVersion = providers.gradleProperty('fmtVersion').getOrElse(fmtVersionProp)
 
     //工具类在 mobile 的 Java 源码里：先编译，再用编译输出作为 classpath 运行
     dependsOn ':mobile:compileCnReleaseJavaWithJavac'
@@ -109,6 +120,7 @@ tasks.register('makeIncrementalPatch', JavaExec) {
         }
         //工具类按文件名解析版本、生成 YGOMobile_<旧版本>_to_<新版本>.ymp，并写同名 .json
         def toolArgs = ['--old', oldFile, '--new', newFile, '--out-dir', newApkDir.absolutePath]
+        if (fmtVersion) toolArgs += ['--format-version', fmtVersion]
         if (out) toolArgs += ['--out', file(out).absolutePath]
         if (json) toolArgs += ['--json', file(json).absolutePath]
         if (patchUrl) toolArgs += ['--patch-url', patchUrl]

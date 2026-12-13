@@ -9,8 +9,8 @@ android {
         minSdkVersion 25
         //noinspection ExpiredTargetSdkVersion
         targetSdkVersion 29
-        versionCode 312014006
-        versionName "3.14.0fix2"
+        versionCode 312014007
+        versionName "3.14.1"
         // 主程序协议版本号（十六进制），供 Constants.PRO_VERSION 使用
         buildConfigField 'int', 'PRO_VERSION', '0x1362'
         // 先行卡增量更新总开关；false 时先行卡一律走原来的完整下载
@@ -79,27 +79,36 @@ android {
             jniLibs.srcDirs = ['libs']
         }
     }
-    lintOptions {
-        ignoreWarnings true
-        checkReleaseBuilds false
-        abortOnError false
-    }
     packagingOptions {
-        exclude 'META-INF/DEPENDENCIES'
-        exclude 'META-INF/LICENSE'
-        exclude 'META-INF/LICENSE.md'
-        exclude 'META-INF/LICENSE-notice.md'
-        exclude 'META-INF/rxjava.properties'
+        jniLibs {
+            useLegacyPackaging true
+        }
+        resources {
+            excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE', 'META-INF/LICENSE.md', 'META-INF/LICENSE-notice.md', 'META-INF/rxjava.properties']
+        }
     }
     androidResources {
-        noCompress 'dll', 'config'
+        //zip 也要 stored：pics.zip/scripts.zip 以原始字节进 APK，增量补丁才能按成员级差分
+        //（只带上变化的卡图/脚本），若外层再 deflate，压缩流会整体变化、补丁退化成全量
+        noCompress 'dll', 'config', 'zip'
     }
     namespace 'cn.garymb.ygomobile.lite'
     buildFeatures {
         viewBinding true
         buildConfig true
     }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+        ignoreWarnings true
+    }
     //    buildToolsVersion '28.0.3'
+}
+
+// assets 数据包（pics.zip、scripts.zip）规范化任务定义在根 build.gradle
+// （gradle/assets-zip-normalize.gradle），必须在 merge*Assets 读源目录之前完成重写
+tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
+    dependsOn rootProject.tasks.named('normalizeAssetZips')
 }
 
 repositories {

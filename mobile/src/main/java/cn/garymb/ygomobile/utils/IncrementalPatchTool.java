@@ -2,7 +2,6 @@ package cn.garymb.ygomobile.utils;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -12,14 +11,21 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.zip.Inflater;
 
 /**
  * APK 增量补丁生成工具：把两个已签名 APK（旧包、新包）压成一个小补丁，客户端用本机已安装的旧包
@@ -32,10 +38,10 @@ import java.util.Map;
  *      cn.garymb.ygomobile.utils.IncrementalPatchTool --old 旧.apk --new 新.apk [选项]
  * </pre>
  *
- * <p>补丁格式（大端，YGOPATCH v1）：
+ * <p>补丁格式（大端，YGOPATCH v1/v2）：
  * <pre>
  *   magic   8 字节 "YGOPATCH"
- *   int     版本 = 1
+ *   int     版本 = 1（纯块差分）或 2（增加 zip 成员级差分）
  *   long    旧文件大小
  *   long    新文件大小
  *   byte[32] 旧文件 sha256
@@ -43,6 +49,13 @@ import java.util.Map;
  *   指令流（按新文件顺序）：
  *     0x01 COPY   long 旧文件偏移, int 长度
  *     0x02 INSERT int 长度, byte[长度]
+ *     0x03 ZIP_REBUILD  zip 资产的成员级差分：
+ *            long 旧包中该资产的偏移, int 旧资产长度, byte 旧资产压缩方式(0=stored,8=deflate)
+ *            int 新资产长度, int 成员数
+ *            每个成员分 local header、data 两段，每段：byte 方式(0=旧 zip 同段复制, 1=补丁携带)
+ *              方式 0：int 旧 zip 内偏移, int 长度
+ *              方式 1：int 长度, byte[长度]
+ *            int 尾部长度, byte[长度]（中央目录 + EOCD）
  *     0x00 END
  * </pre>
  *
@@ -50,18 +63,30 @@ import java.util.Map;
  * 新文件逐字节滚动弱哈希找匹配，命中输出 COPY（可复用的旧数据），未命中累积成 INSERT（新数据）。
  * 只有「新数据」与「指令」会进补丁，所以未变化的 so、资源、dex 压缩块几乎不占体积。
  *
- * <p>生成后默认立刻用内置的补丁应用逻辑还原一遍并核对 sha256（{@code --no-verify} 可跳过），
- * 确保补丁可用。
+ * <p>APK 里以 stored 存放的 zip 资产（assets/data/pics.zip、scripts.zip）不按压缩字节整段比对，
+ * 而是拆到成员级：图片/脚本没变就引用旧 zip 里同名成员的 local block，只有变化、新增的成员
+ * 与中央目录会进补丁，删掉的成员自然消失。生成前要把这两个资产以 stored 打进 APK
+ * （mobile/build.gradle 的 noCompress 'zip' + normalizeAssetZips），否则外层压缩流会整体变化。
+ *
+ * <p>生成后默认立刻用客户端同款应用逻辑（{@link ApkPatch}）还原一遍并核对 sha256
+ * （{@code --no-verify} 可跳过），确保补丁可用。
  */
 public final class IncrementalPatchTool {
 
     /** 补丁魔数，客户端按它识别文件 */
     private static final byte[] MAGIC = {'Y', 'G', 'O', 'P', 'A', 'T', 'C', 'H'};
-    /** 补丁格式版本 */
-    private static final int FORMAT_VERSION = 1;
+    /** 补丁格式版本：纯块差分，旧版客户端也支持 */
+    private static final int FORMAT_VERSION_COPY = 1;
+    /** 补丁格式版本：增加 zip 成员级差分，新版客户端才支持 */
+    private static final int FORMAT_VERSION_ZIP = 2;
     private static final int OP_END = 0;
     private static final int OP_COPY = 1;
     private static final int OP_INSERT = 2;
+    private static final int OP_ZIP_REBUILD = 3;
+    /** zip 成员：从旧 zip 复制同名 local block */
+    private static final int MEMBER_COPY = 0;
+    /** zip 成员：补丁携带 local block */
+    private static final int MEMBER_RAW = 1;
     /** 默认块大小：越小补丁越细，生成/应用更慢；8 KB 对 APK 是体积与速度的折中 */
     private static final int DEFAULT_BLOCK = 8 * 1024;
     /** 弱哈希取模用的 adler 模数 */
@@ -84,6 +109,52 @@ public final class IncrementalPatchTool {
         int copyOps;
         int insertOps;
         int block;
+        /** zip 成员级差分：复用的字节与成员数 */
+        long zipCopyBytes;
+        /** zip 成员级差分：补丁携带的字节（含中央目录） */
+        long zipRawBytes;
+        /** zip 成员级差分：处理的成员数 */
+        long zipMembers;
+    }
+
+    /** APK 内一个条目的数据区（压缩数据）位置 */
+    private static final class EntryData {
+        int method;
+        long dataStart;
+        int dataLength;
+
+        EntryData(int method, long dataStart, int dataLength) {
+            this.method = method;
+            this.dataStart = dataStart;
+            this.dataLength = dataLength;
+        }
+    }
+
+    /** zip 成员级差分里一个成员的计划：local header 与 data 分两段各自决定复用还是携带 */
+    private static final class MemberPlan {
+        int headerMode;
+        int headerOldOffset;
+        int headerLength;
+        long headerNewOffset;
+        int dataMode;
+        int dataOldOffset;
+        int dataLength;
+        long dataNewOffset;
+    }
+
+    /** 一个 stored zip 资产的成员级差分计划 */
+    private static final class ZipPlan {
+        /** 新 APK 里该资产数据区的起点与长度 */
+        long start;
+        int length;
+        /** 旧 APK 里同名资产的数据区 */
+        long oldEntryOffset;
+        int oldEntryLength;
+        int oldMethod;
+        List<MemberPlan> members;
+        /** 尾部（中央目录 + EOCD）在新 zip 字节流里的位置与长度 */
+        long tailOffset;
+        int tailLength;
     }
 
     public static void main(String[] args) {
@@ -138,22 +209,31 @@ public final class IncrementalPatchTool {
         if (block < 1024 || block > 1024 * 1024) {
             throw new IllegalArgumentException("--block 允许 1024..1048576，收到 " + block);
         }
+        int formatVersion = Integer.parseInt(opts.getOrDefault("--format-version", String.valueOf(FORMAT_VERSION_ZIP)));
+        if (formatVersion != FORMAT_VERSION_COPY && formatVersion != FORMAT_VERSION_ZIP) {
+            throw new IllegalArgumentException("--format-version 允许 1 或 2，收到 " + formatVersion);
+        }
         boolean verify = !opts.containsKey("--no-verify");
         String patchUrl = opts.getOrDefault("--patch-url", "");
         File json = opts.containsKey("--json") ? new File(opts.get("--json"))
                 : new File(out.getAbsolutePath() + ".json");
 
         long start = System.currentTimeMillis();
-        Report r = make(oldApk, newApk, out, block);
+        Report r = make(oldApk, newApk, out, block, formatVersion);
         System.out.println();
         System.out.println("旧包：" + oldApk.getName() + "（versionName " + (from.isEmpty() ? "未知" : from)
                 + "），" + r.oldSize + " 字节，sha256 " + r.oldSha256);
         System.out.println("新包：" + newApk.getName() + "（versionName " + (version.isEmpty() ? "未知" : version)
                 + "），" + r.newSize + " 字节，sha256 " + r.newSha256);
         System.out.println("补丁：" + out + "，" + r.patchSize + " 字节（新包的 "
-                + percent(r.patchSize, r.newSize) + "），sha256 " + r.patchSha256);
+                + percent(r.patchSize, r.newSize) + "），sha256 " + r.patchSha256
+                + "，格式版本 " + formatVersion + (formatVersion == FORMAT_VERSION_COPY ? "（旧版兼容，无 zip 成员级差分）" : ""));
         System.out.println("复用旧数据 " + r.copyBytes + " 字节（" + r.copyOps + " 段），新数据 "
                 + r.insertBytes + " 字节（" + r.insertOps + " 段）");
+        if (r.zipMembers > 0) {
+            System.out.println("其中 zip 成员级差分：" + r.zipMembers + " 个成员，复用 " + r.zipCopyBytes
+                    + " 字节，新数据 " + r.zipRawBytes + " 字节（含中央目录）");
+        }
         if (verify) {
             verifyPatch(oldApk, out, r);
             System.out.println("自检通过：补丁还原出的包与新包逐字节一致");
@@ -176,15 +256,23 @@ public final class IncrementalPatchTool {
         System.out.println("  --block <字节>      匹配块大小，默认 8192；调小补丁更细但更慢");
         System.out.println("  --from <版本名>     旧版本名，默认从旧包文件名解析（YGOMobile_<版本>.apk）");
         System.out.println("  --version <版本名>  新版本名，默认从新包文件名解析");
+        System.out.println("  --format-version <1|2>  补丁格式版本，默认 2。");
+        System.out.println("                      1=纯块差分（旧版 APP 也能应用）；2=zip 成员级差分（更小，仅新版 APP 支持）");
         System.out.println("  --from-sha256 <哈希> 预期旧包 sha256，不一致直接报错");
         System.out.println("  --patch-url <地址>  补丁上传后的下载地址，写进 JSON");
         System.out.println("  --json <文件>       incremental JSON，默认 <补丁>.json");
         System.out.println("  --no-verify         生成后不做还原自检（默认做）");
+        System.out.println();
+        System.out.println("APK 里 stored 存放的 zip 资产（pics.zip、scripts.zip）会按成员级差分：");
+        System.out.println("只携带变化/新增的成员与中央目录，未变化的成员直接引用旧 zip。");
+        System.out.println();
+        System.out.println("注意：如果目标用户当前安装的是旧版 APP（补丁格式版本 1），需要用");
+        System.out.println("      --format-version 1 生成兼容补丁；新版 APP 后续更新可用默认格式 2。");
     }
 
     // ---------------------------------------------------------------- 生成
 
-    private static Report make(File oldApk, File newApk, File out, int block) throws Exception {
+    private static Report make(File oldApk, File newApk, File out, int block, int formatVersion) throws Exception {
         Report r = new Report();
         r.block = block;
         r.oldSize = oldApk.length();
@@ -204,15 +292,285 @@ public final class IncrementalPatchTool {
             MappedByteBuffer oldBuf = oldChannel.map(FileChannel.MapMode.READ_ONLY, 0, r.oldSize);
             MappedByteBuffer newBuf = newChannel.map(FileChannel.MapMode.READ_ONLY, 0, r.newSize);
 
-            //旧文件按块建索引：weak 相同的桶里挂链，强哈希确认
-            int blockCount = (int) (r.oldSize / block);
-            int[] next = new int[blockCount];
-            int[] offsets = new int[blockCount];
-            int[] weaks = new int[blockCount];
-            long[] strongs = new long[blockCount];
-            int[] head = new int[BUCKETS];
+            //先规划 store 的 zip 资产：这些区间走成员级差分，其余仍按块匹配
+            cleanStaleTempFiles(out.getAbsoluteFile().getParentFile());
+            List<File> tempZips = new ArrayList<>();
+            // formatVersion == 1 时跳过 zip 成员级差分，全走块匹配，保证旧版客户端可应用
+            List<ZipPlan> plans = formatVersion >= FORMAT_VERSION_ZIP
+                    ? planZips(oldBuf, newBuf, tempZips)
+                    : Collections.emptyList();
+
+            try (DataOutputStream dos = new DataOutputStream(
+                    new BufferedOutputStream(new FileOutputStream(out), BUFFER_SIZE))) {
+                dos.write(MAGIC);
+                dos.writeInt(formatVersion);
+                dos.writeLong(r.oldSize);
+                dos.writeLong(r.newSize);
+                dos.write(hexToBytes(r.oldSha256));
+                dos.write(hexToBytes(r.newSha256));
+
+                Matcher matcher = new Matcher(oldBuf, newBuf, block, dos, r);
+                long pos = 0;
+                for (ZipPlan plan : plans) {
+                    if (plan.start < pos) {
+                        continue;
+                    }
+                    matcher.match((int) pos, (int) plan.start);
+                    writeZipRebuild(dos, plan, newBuf, r);
+                    pos = plan.start + plan.length;
+                }
+                matcher.match((int) pos, (int) r.newSize);
+                dos.writeByte(OP_END);
+            }
+
+            //写完立即清理解压旧 zip 留下的临时文件（planZips 栈已弹出，映射不可达，GC 后能删）
+            for (File tempZip : tempZips) {
+                ApkPatch.deleteTempFile(tempZip);
+            }
+        }
+        r.patchSize = out.length();
+        r.patchSha256 = sha256(out);
+        return r;
+    }
+
+    /**
+     * 找出新 APK 里 stored 且结构可解析的 zip 资产（pics.zip、scripts.zip 等），
+     * 与旧包里同名资产做成员级差分。解析不了、旧包没有、成员为空的条目跳过（回退整段块匹配）。
+     */
+    private static List<ZipPlan> planZips(MappedByteBuffer oldBuf, MappedByteBuffer newBuf, List<File> tempZips)
+            throws IOException {
+        ApkZip oldApk = ApkZip.parse(oldBuf);
+        ApkZip newApk = ApkZip.parse(newBuf);
+        if (oldApk == null || newApk == null) {
+            return Collections.emptyList();
+        }
+        Map<String, EntryData> oldEntries = new HashMap<>();
+        for (ApkZip.Member m : oldApk.members) {
+            EntryData data = entryDataOf(oldBuf, m);
+            if (data != null) {
+                oldEntries.put(m.name, data);
+            }
+        }
+        List<ZipPlan> plans = new ArrayList<>();
+        for (ApkZip.Member newMember : newApk.members) {
+            EntryData newEntry = entryDataOf(newBuf, newMember);
+            if (newEntry == null || newEntry.method != 0 || newEntry.dataLength < 22) {
+                continue;
+            }
+            ByteBuffer newZip = slice(newBuf, newEntry.dataStart, newEntry.dataLength);
+            ApkZip newLayout = ApkZip.parse(newZip);
+            if (newLayout == null || newLayout.members.isEmpty()) {
+                continue;
+            }
+            EntryData oldEntry = oldEntries.get(newMember.name);
+            if (oldEntry == null) {
+                continue;
+            }
+            File tempZip = null;
+            try {
+                ByteBuffer oldZip;
+                if (oldEntry.method == 0) {
+                    oldZip = slice(oldBuf, oldEntry.dataStart, oldEntry.dataLength);
+                } else if (oldEntry.method == 8) {
+                    //旧包的 zip 资产是压缩存放的，先解压成临时文件再随机访问
+                    tempZip = decompressToFile(oldBuf, oldEntry.dataStart, oldEntry.dataLength);
+                    if (tempZip == null) {
+                        continue;
+                    }
+                    oldZip = mapFile(tempZip);
+                } else {
+                    continue;
+                }
+                ApkZip oldLayout = ApkZip.parse(oldZip);
+                if (oldLayout == null) {
+                    continue;
+                }
+                ZipPlan plan = buildZipPlan(newEntry, newZip, newLayout, oldEntry, oldZip, oldLayout);
+                if (plan != null) {
+                    plans.add(plan);
+                }
+            } finally {
+                if (tempZip != null && !tempZip.delete()) {
+                    //映射还活着时删不掉，交给 make 收尾时 GC 后重试
+                    tempZips.add(tempZip);
+                }
+            }
+        }
+        plans.sort(Comparator.comparingLong(p -> p.start));
+        return plans;
+    }
+
+    /** 逐个成员比对：local header 与 data 分两段，哪段字节相同就引用旧 zip，否则由补丁携带 */
+    private static ZipPlan buildZipPlan(EntryData newEntry, ByteBuffer newZip, ApkZip newLayout,
+                                        EntryData oldEntry, ByteBuffer oldZip, ApkZip oldLayout) {
+        List<MemberPlan> members = new ArrayList<>(newLayout.members.size());
+        for (ApkZip.Member newMember : newLayout.members) {
+            ApkZip.Member oldMember = oldLayout.byName.get(newMember.name);
+            int newHeader = localHeaderLength(newZip, newMember.offset);
+            int oldHeader = oldMember == null ? -1 : localHeaderLength(oldZip, oldMember.offset);
+            MemberPlan plan = new MemberPlan();
+            if (oldMember == null || newHeader <= 0 || oldHeader <= 0
+                    || newHeader > newMember.length || oldHeader > oldMember.length) {
+                //头解析不了：整块携带，data 段为空
+                plan.headerMode = MEMBER_RAW;
+                plan.headerLength = newMember.length;
+                plan.headerNewOffset = newEntry.dataStart + newMember.offset;
+                plan.dataMode = MEMBER_RAW;
+                members.add(plan);
+                continue;
+            }
+            int newData = newMember.length - newHeader;
+            int oldData = oldMember.length - oldHeader;
+            boolean headerSame = newHeader == oldHeader
+                    && sameBytes(newZip, newMember.offset, oldZip, oldMember.offset, newHeader);
+            if (headerSame) {
+                plan.headerMode = MEMBER_COPY;
+                plan.headerOldOffset = oldMember.offset;
+                plan.headerLength = newHeader;
+            } else {
+                plan.headerMode = MEMBER_RAW;
+                plan.headerLength = newHeader;
+                plan.headerNewOffset = newEntry.dataStart + newMember.offset;
+            }
+            boolean dataSame = newData == oldData
+                    && sameBytes(newZip, newMember.offset + newHeader, oldZip, oldMember.offset + oldHeader, newData);
+            if (dataSame) {
+                plan.dataMode = MEMBER_COPY;
+                plan.dataOldOffset = oldMember.offset + oldHeader;
+                plan.dataLength = newData;
+            } else {
+                plan.dataMode = MEMBER_RAW;
+                plan.dataLength = newData;
+                plan.dataNewOffset = newEntry.dataStart + newMember.offset + newHeader;
+            }
+            members.add(plan);
+        }
+        ZipPlan plan = new ZipPlan();
+        plan.start = newEntry.dataStart;
+        plan.length = newEntry.dataLength;
+        plan.oldEntryOffset = oldEntry.dataStart;
+        plan.oldEntryLength = oldEntry.dataLength;
+        plan.oldMethod = oldEntry.method;
+        plan.members = members;
+        plan.tailOffset = newEntry.dataStart + newLayout.tailOffset;
+        plan.tailLength = newLayout.size - newLayout.tailOffset;
+        return plan;
+    }
+
+    /** 写一条 zip 成员级差分指令 */
+    private static void writeZipRebuild(DataOutputStream dos, ZipPlan plan, ByteBuffer newBuf, Report r)
+            throws IOException {
+        dos.writeByte(OP_ZIP_REBUILD);
+        dos.writeLong(plan.oldEntryOffset);
+        dos.writeInt(plan.oldEntryLength);
+        dos.writeByte(plan.oldMethod);
+        dos.writeInt(plan.length);
+        dos.writeInt(plan.members.size());
+        for (MemberPlan member : plan.members) {
+            writeSegment(dos, member.headerMode, member.headerOldOffset, member.headerLength,
+                    member.headerNewOffset, newBuf, r);
+            writeSegment(dos, member.dataMode, member.dataOldOffset, member.dataLength,
+                    member.dataNewOffset, newBuf, r);
+        }
+        dos.writeInt(plan.tailLength);
+        copyFromBuffer(dos, newBuf, plan.tailOffset, plan.tailLength);
+        r.insertBytes += plan.tailLength;
+        r.zipRawBytes += plan.tailLength;
+        r.zipMembers += plan.members.size();
+    }
+
+    /** 写成员的一段（local header 或 data）：COPY 引用旧 zip，RAW 携带新字节 */
+    private static void writeSegment(DataOutputStream dos, int mode, int oldOffset, int length, long newOffset,
+                                     ByteBuffer newBuf, Report r) throws IOException {
+        dos.writeByte(mode);
+        if (mode == MEMBER_COPY) {
+            dos.writeInt(oldOffset);
+            dos.writeInt(length);
+            r.copyBytes += length;
+            r.zipCopyBytes += length;
+        } else {
+            dos.writeInt(length);
+            if (length > 0) {
+                copyFromBuffer(dos, newBuf, newOffset, length);
+            }
+            r.insertBytes += length;
+            r.zipRawBytes += length;
+        }
+    }
+
+    /** local header 长度（30 + 文件名 + extra）；不是合法 local header 返回 -1 */
+    private static int localHeaderLength(ByteBuffer zip, int offset) {
+        if (offset < 0 || offset + 30L > zip.limit()) {
+            return -1;
+        }
+        ByteBuffer view = zip.duplicate();
+        view.order(ByteOrder.LITTLE_ENDIAN);
+        view.position(offset);
+        if (view.getInt() != 0x04034b50) {
+            return -1;
+        }
+        view.position(offset + 26);
+        int nameLength = view.getShort() & 0xFFFF;
+        int extraLength = view.getShort() & 0xFFFF;
+        return 30 + nameLength + extraLength;
+    }
+
+    /** 读 APK 里一个成员条目的数据区（local header 之后、压缩数据） */
+    private static EntryData entryDataOf(ByteBuffer buf, ApkZip.Member member) {
+        if (member.offset < 0 || member.offset + 30L > buf.limit()) {
+            return null;
+        }
+        ByteBuffer view = buf.duplicate();
+        view.order(ByteOrder.LITTLE_ENDIAN);
+        view.position(member.offset);
+        if (view.getInt() != 0x04034b50) {
+            return null;
+        }
+        view.getShort();               //version needed
+        view.getShort();               //flags
+        int method = view.getShort() & 0xFFFF;
+        view.getInt();                 //time + date
+        view.getInt();                 //crc32
+        int compressedSize = view.getInt();
+        int uncompressedSize = view.getInt();
+        int nameLength = view.getShort() & 0xFFFF;
+        int extraLength = view.getShort() & 0xFFFF;
+        long dataStart = member.offset + 30L + nameLength + extraLength;
+        int dataLength = method == 0 ? uncompressedSize : compressedSize;
+        if (dataLength < 0 || dataStart + dataLength > buf.limit()) {
+            return null;
+        }
+        return new EntryData(method, dataStart, dataLength);
+    }
+
+    // ---------------------------------------------------------------- 块匹配
+
+    /** 旧文件按块建索引，新文件滚动弱哈希找匹配；只在 [from, to) 区间内工作 */
+    private static final class Matcher {
+        private final MappedByteBuffer newBuf;
+        private final int block;
+        private final int[] head;
+        private final int[] next;
+        private final int[] offsets;
+        private final int[] weaks;
+        private final long[] strongs;
+        private final MessageDigest md5 = newMd5();
+        private final DataOutputStream dos;
+        private final Report r;
+        private final byte[] scratch = new byte[BUFFER_SIZE];
+
+        Matcher(MappedByteBuffer oldBuf, MappedByteBuffer newBuf, int block, DataOutputStream dos, Report r) {
+            this.newBuf = newBuf;
+            this.block = block;
+            this.dos = dos;
+            this.r = r;
+            int blockCount = (int) (oldBuf.limit() / block);
+            next = new int[blockCount];
+            offsets = new int[blockCount];
+            weaks = new int[blockCount];
+            strongs = new long[blockCount];
+            head = new int[BUCKETS];
             Arrays.fill(head, -1);
-            MessageDigest md5 = newMd5();
             for (int i = 0; i < blockCount; i++) {
                 int off = i * block;
                 int weak = weakOf(oldBuf, off, block);
@@ -224,85 +582,72 @@ public final class IncrementalPatchTool {
                 head[bucket] = i;
             }
             System.out.println("索引完成：" + blockCount + " 块（块大小 " + block + " 字节），开始比对");
-            try (DataOutputStream dos = new DataOutputStream(
-                    new BufferedOutputStream(new FileOutputStream(out), BUFFER_SIZE))) {
-                dos.write(MAGIC);
-                dos.writeInt(FORMAT_VERSION);
-                dos.writeLong(r.oldSize);
-                dos.writeLong(r.newSize);
-                dos.write(hexToBytes(r.oldSha256));
-                dos.write(hexToBytes(r.newSha256));
+        }
 
-                byte[] scratch = new byte[BUFFER_SIZE];
-                int pos = 0;
-                int insertStart = 0;
-                long pendingCopyOffset = -1;
-                int pendingCopyLength = 0;
-                int weak = r.newSize >= block ? weakOf(newBuf, 0, block) : 0;
-                long lastReport = -1;
-                while (pos + block <= r.newSize) {
-                    int match = findMatch(newBuf, pos, block, weak, md5, head, next, offsets, weaks, strongs);
-                    if (match >= 0) {
-                        int matchOffset = offsets[match];
-                        boolean contiguous = pendingCopyOffset >= 0
-                                && pendingCopyOffset + pendingCopyLength == matchOffset
-                                && insertStart == pos; //中间没有新数据才能把两段复制接起来
-                        if (contiguous) {
-                            pendingCopyLength += block;
-                        } else {
-                            if (pendingCopyOffset >= 0) {
-                                r.copyBytes += pendingCopyLength;
-                                r.copyOps++;
-                                writeCopy(dos, pendingCopyOffset, pendingCopyLength);
-                                pendingCopyOffset = -1;
-                            }
-                            if (pos > insertStart) {
-                                int len = pos - insertStart;
-                                r.insertBytes += len;
-                                r.insertOps++;
-                                writeInsert(dos, newBuf, insertStart, len, scratch);
-                            }
-                            pendingCopyOffset = matchOffset;
-                            pendingCopyLength = block;
-                        }
-                        pos += block;
-                        insertStart = pos;
-                        if (pos + block <= r.newSize) {
-                            weak = weakOf(newBuf, pos, block);
-                        }
+        void match(int from, int to) throws IOException {
+            int pos = from;
+            int insertStart = from;
+            long pendingCopyOffset = -1;
+            int pendingCopyLength = 0;
+            int weak = pos + block <= to ? weakOf(newBuf, pos, block) : 0;
+            while (pos + block <= to) {
+                int match = findMatch(newBuf, pos, block, weak, md5, head, next, offsets, weaks, strongs);
+                if (match >= 0) {
+                    int matchOffset = offsets[match];
+                    boolean contiguous = pendingCopyOffset >= 0
+                            && pendingCopyOffset + pendingCopyLength == matchOffset
+                            && insertStart == pos; //中间没有新数据才能把两段复制接起来
+                    if (contiguous) {
+                        pendingCopyLength += block;
                     } else {
-                        if (pos + block >= r.newSize) {
-                            //最后一个完整窗口也没命中：剩下的都是新数据，再往前滚会越界
-                            break;
+                        flushPendingCopy(pendingCopyOffset, pendingCopyLength);
+                        pendingCopyOffset = -1;
+                        if (pos > insertStart) {
+                            writeInsertRange(insertStart, pos);
                         }
-                        int outByte = newBuf.get(pos) & 0xFF;
-                        int inByte = newBuf.get(pos + block) & 0xFF;
-                        weak = rollWeak(weak, outByte, inByte, block);
-                        pos++;
+                        pendingCopyOffset = matchOffset;
+                        pendingCopyLength = block;
                     }
-                    long step = pos * 20L / r.newSize;
-                    if (step != lastReport) {
-                        lastReport = step;
-                        System.err.println("比对进度 " + step * 5 + "%");
+                    pos += block;
+                    insertStart = pos;
+                    if (pos + block <= to) {
+                        weak = weakOf(newBuf, pos, block);
                     }
+                } else {
+                    if (pos + block >= to) {
+                        //最后一个完整窗口也没命中：剩下的都是新数据，再往前滚会越界
+                        break;
+                    }
+                    int outByte = newBuf.get(pos) & 0xFF;
+                    int inByte = newBuf.get(pos + block) & 0xFF;
+                    weak = rollWeak(weak, outByte, inByte, block);
+                    pos++;
                 }
-                if (pendingCopyOffset >= 0) {
-                    r.copyBytes += pendingCopyLength;
-                    r.copyOps++;
-                    writeCopy(dos, pendingCopyOffset, pendingCopyLength);
-                }
-                if (r.newSize > insertStart) {
-                    int len = (int) (r.newSize - insertStart);
-                    r.insertBytes += len;
-                    r.insertOps++;
-                    writeInsert(dos, newBuf, insertStart, len, scratch);
-                }
-                dos.writeByte(OP_END);
+            }
+            flushPendingCopy(pendingCopyOffset, pendingCopyLength);
+            if (to > insertStart) {
+                writeInsertRange(insertStart, to);
             }
         }
-        r.patchSize = out.length();
-        r.patchSha256 = sha256(out);
-        return r;
+
+        private void flushPendingCopy(long offset, int length) throws IOException {
+            if (offset < 0 || length <= 0) {
+                return;
+            }
+            r.copyBytes += length;
+            r.copyOps++;
+            writeCopy(dos, offset, length);
+        }
+
+        private void writeInsertRange(int from, int to) throws IOException {
+            int length = to - from;
+            if (length <= 0) {
+                return;
+            }
+            r.insertBytes += length;
+            r.insertOps++;
+            writeInsert(dos, newBuf, from, length, scratch);
+        }
     }
 
     /** 在新文件 {@code pos} 处找可复用的旧块，返回块下标，没有返回 -1 */
@@ -398,92 +743,141 @@ public final class IncrementalPatchTool {
         }
     }
 
+    // ---------------------------------------------------------------- zip 辅助
+
+    private static ByteBuffer slice(ByteBuffer buf, long offset, int length) {
+        ByteBuffer view = buf.duplicate();
+        view.position((int) offset).limit((int) offset + length);
+        //再切一层，让返回缓冲的 position=0 对应区间起点（其余解析都按 0 起算的绝对索引）
+        return view.slice();
+    }
+
+    private static void copyFromBuffer(DataOutputStream out, ByteBuffer buf, long offset, int length)
+            throws IOException {
+        ByteBuffer view = slice(buf, offset, length);
+        byte[] chunk = new byte[BUFFER_SIZE];
+        while (view.hasRemaining()) {
+            int n = Math.min(chunk.length, view.remaining());
+            view.get(chunk, 0, n);
+            out.write(chunk, 0, n);
+        }
+    }
+
+    /** 比较两段字节是否完全相同（成员级差分的复用判定） */
+    private static boolean sameBytes(ByteBuffer a, int aOffset, ByteBuffer b, int bOffset, int length) {
+        if (length <= 0) {
+            return true;
+        }
+        ByteBuffer x = a.duplicate();
+        x.position(aOffset).limit(aOffset + length);
+        ByteBuffer y = b.duplicate();
+        y.position(bOffset).limit(bOffset + length);
+        byte[] bx = new byte[8192];
+        byte[] by = new byte[8192];
+        while (x.hasRemaining()) {
+            int n = Math.min(bx.length, x.remaining());
+            x.get(bx, 0, n);
+            y.get(by, 0, n);
+            for (int i = 0; i < n; i++) {
+                if (bx[i] != by[i]) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** 把映射里的 deflate 数据解压成临时文件（旧包的 zip 资产是压缩存放时用）；临时文件放系统临时目录 */
+    private static File decompressToFile(ByteBuffer src, long dataStart, int dataLength) {
+        File tmp = null;
+        try {
+            tmp = File.createTempFile("windiff", ".zip");
+            ByteBuffer view = slice(src, dataStart, dataLength);
+            byte[] in = new byte[BUFFER_SIZE];
+            byte[] out = new byte[BUFFER_SIZE];
+            //zip 条目里是 raw deflate（无 zlib 包头），nowrap 必须为 true
+            Inflater inflater = new Inflater(true);
+            try (OutputStream os = new BufferedOutputStream(new FileOutputStream(tmp), BUFFER_SIZE)) {
+                while (!inflater.finished()) {
+                    if (inflater.needsInput()) {
+                        int n = Math.min(in.length, view.remaining());
+                        if (n <= 0) {
+                            break;
+                        }
+                        view.get(in, 0, n);
+                        inflater.setInput(in, 0, n);
+                    }
+                    int n = inflater.inflate(out);
+                    if (n > 0) {
+                        os.write(out, 0, n);
+                    } else if (inflater.needsDictionary() || view.remaining() == 0) {
+                        break;
+                    }
+                }
+            } finally {
+                inflater.end();
+            }
+            return tmp;
+        } catch (IOException | java.util.zip.DataFormatException e) {
+            System.err.println("解压旧包 zip 资产失败：" + e.getMessage());
+            if (tmp != null) {
+                tmp.delete();
+            }
+            return null;
+        }
+    }
+
+    private static ByteBuffer mapFile(File file) throws IOException {
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+            return raf.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, raf.length());
+        }
+    }
+
+    /**
+     * 清理临时 zip：输出目录里的是旧版本遗留（新版已改放系统临时目录，Windows 上映射后删不掉），
+     * 见到就清；系统临时目录里的只清超过 1 小时的，避免误删其他进程正在用的文件。
+     */
+    private static void cleanStaleTempFiles(File outDir) {
+        deleteTempZips(outDir, 0L);
+        deleteTempZips(new File(System.getProperty("java.io.tmpdir", ".")), System.currentTimeMillis() - 3600_000L);
+    }
+
+    private static void deleteTempZips(File dir, long expireBefore) {
+        File[] files = dir == null ? null : dir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            String name = file.getName();
+            boolean temp = (name.startsWith("windiff") || name.startsWith("apkpatch"))
+                    && (name.endsWith(".zip") || name.endsWith(".tmp"));
+            if (!temp || file.lastModified() > expireBefore) {
+                continue;
+            }
+            if (!file.delete()) {
+                file.deleteOnExit();
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 自检
 
-    /** 用内置的应用逻辑把补丁应用到旧包，核对结果与新包 sha256 相同 */
+    /** 用客户端同款应用逻辑（{@link ApkPatch}）把补丁应用到旧包，核对结果与新包 sha256 相同 */
     private static void verifyPatch(File oldApk, File patch, Report r) throws IOException {
         File restored = new File(patch.getParentFile(), patch.getName() + ".verify");
         try {
-            String sha = apply(oldApk, patch, restored);
+            ApkPatch.Header header = ApkPatch.apply(oldApk, patch, restored);
+            if (!r.newSha256.equalsIgnoreCase(header.newSha256)) {
+                throw new IllegalStateException("补丁头记录的新包 sha256 是 " + header.newSha256
+                        + "，生成时是 " + r.newSha256);
+            }
+            String sha = sha256(restored);
             if (!r.newSha256.equalsIgnoreCase(sha)) {
                 throw new IllegalStateException("补丁还原出的包 sha256 是 " + sha
                         + "，新包是 " + r.newSha256 + "（补丁与生成逻辑不一致）");
             }
         } finally {
             restored.delete();
-        }
-    }
-
-    /** 客户端 {@code ApkPatch} 的同款实现（独立一份，供生成端自检） */
-    private static String apply(File oldApk, File patch, File out) throws IOException {
-        try (RandomAccessFile base = new RandomAccessFile(oldApk, "r");
-             DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(patch), BUFFER_SIZE));
-             OutputStream os = new BufferedOutputStream(new FileOutputStream(out), BUFFER_SIZE)) {
-            byte[] magic = new byte[MAGIC.length];
-            in.readFully(magic);
-            if (!Arrays.equals(magic, MAGIC)) {
-                throw new IOException("不是 YGOPATCH 补丁");
-            }
-            int version = in.readInt();
-            if (version != FORMAT_VERSION) {
-                throw new IOException("补丁版本 " + version + " 不支持");
-            }
-            long oldSize = in.readLong();
-            long newSize = in.readLong();
-            if (oldSize != base.length()) {
-                throw new IOException("补丁对应的旧包是 " + oldSize + " 字节，本机是 " + base.length() + " 字节");
-            }
-            byte[] sha = new byte[32];
-            in.readFully(sha);
-            in.readFully(sha);
-            String newSha = bytesToHex(sha);
-            byte[] buf = new byte[BUFFER_SIZE];
-            long written = 0;
-            while (true) {
-                int op = in.readUnsignedByte();
-                if (op == OP_END) {
-                    break;
-                }
-                if (op == OP_COPY) {
-                    long offset = in.readLong();
-                    int length = in.readInt();
-                    if (offset < 0 || length <= 0 || offset + length > oldSize) {
-                        throw new IOException("COPY 越界：" + offset + "+" + length);
-                    }
-                    base.seek(offset);
-                    int left = length;
-                    while (left > 0) {
-                        int n = base.read(buf, 0, Math.min(buf.length, left));
-                        if (n < 0) {
-                            throw new IOException("旧包读不满 COPY 区间");
-                        }
-                        os.write(buf, 0, n);
-                        left -= n;
-                        written += n;
-                    }
-                } else if (op == OP_INSERT) {
-                    int length = in.readInt();
-                    if (length <= 0) {
-                        throw new IOException("INSERT 长度非法：" + length);
-                    }
-                    int left = length;
-                    while (left > 0) {
-                        int n = in.read(buf, 0, Math.min(buf.length, left));
-                        if (n < 0) {
-                            throw new IOException("补丁被截断");
-                        }
-                        os.write(buf, 0, n);
-                        left -= n;
-                        written += n;
-                    }
-                } else {
-                    throw new IOException("未知指令：" + op);
-                }
-            }
-            if (written != newSize) {
-                throw new IOException("合成出 " + written + " 字节，补丁头写的是 " + newSize);
-            }
-            return newSha;
         }
     }
 

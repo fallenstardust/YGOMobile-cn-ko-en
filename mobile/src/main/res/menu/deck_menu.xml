@@ -42,7 +42,7 @@
          android:title="@string/deck_list"/>-->
     <item
         android:id="@+id/action_save"
-        android:icon="@drawable/ic_mode_save_white"
+        android:icon="@drawable/ic_mode_save"
         android:title="@string/save_deck" />
 
     <!-- <item

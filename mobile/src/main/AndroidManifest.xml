@@ -12,7 +12,6 @@
         android:supportsRtl="false"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true"
-        android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"
         android:taskAffinity="cn.garymb.ygomobile.task"
         tools:replace="android:allowBackup,android:supportsRtl"
@@ -129,6 +128,33 @@
                 <data android:pathPattern=".*\..*\..*\..*\..*\..*\..*\.conf" />
                 <data android:pathPattern=".*\..*\..*\..*\..*\..*\..*\..*\.conf" />
                 <data android:pathPattern=".*\..*\..*\..*\..*\..*\..*\..*\..*\.conf" />
+            </intent-filter>
+
+            <!-- .ymp 等自定义扩展名在系统里没有对应 MIME：文件管理器/QQ/微信分享时多为
+                 application/octet-stream，而且 content:// 的 path 往往只是 document id、
+                 不含文件名，上面按 pathPattern 的过滤匹配不到，导致 .ymp 不出现打开方式。
+                 这里补一条不带 path 约束的声明；是不是 ymp 由 GameUriManager 再校验 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/ymp" />
+                <data android:mimeType="application/x-ymp" />
+                <data android:mimeType="application/vnd.ygomobile.ymp" />
+            </intent-filter>
+            <!-- file:// 的 host 为空，带 host="*" 反而匹配不到，所以这条不声明 host -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/ymp" />
+                <data android:mimeType="application/x-ymp" />
+                <data android:mimeType="application/vnd.ygomobile.ymp" />
             </intent-filter>
 
             <intent-filter>
