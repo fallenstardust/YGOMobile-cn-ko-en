@@ -631,5 +631,9 @@
     <string name="opening_hand_too_few">O Deck Principal precisa de pelo menos 5 cartas para simular uma mão inicial.</string>
     <string name="opening_hand_enable_new_ui">O Teste de bot requer \"Laboratório: Nova UI de jogo\". Ativar?</string>
     <string name="enable">Ativar</string>
+    <!-- Seleção múltipla da lista de replays (pressionar e segurar) -->
+    <string name="replay_select_all">Selecionar tudo</string>
+    <string name="replay_delete_selected_message">Excluir %1$d replays selecionados?</string>
+    <string name="replay_deleted_count">%1$d replays excluídos</string>
 </resources>
 

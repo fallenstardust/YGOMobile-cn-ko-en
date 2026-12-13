@@ -634,4 +634,8 @@
     <string name="opening_hand_too_few">メインデッキのカードが5枚未満のため、初手をシミュレートできません。</string>
     <string name="opening_hand_enable_new_ui">BOTテストには「実験室：新ゲームUI」が必要です。有効にしますか？</string>
     <string name="enable">有効にする</string>
+    <!-- リプレイ一覧の複数選択（長押しで開始） -->
+    <string name="replay_select_all">すべて選択</string>
+    <string name="replay_delete_selected_message">選択したリプレイ %1$d件を削除しますか？</string>
+    <string name="replay_deleted_count">リプレイを %1$d件削除しました</string>
 </resources>

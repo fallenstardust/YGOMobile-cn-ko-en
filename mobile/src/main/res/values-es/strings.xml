@@ -631,6 +631,10 @@
     <string name="opening_hand_too_few">El Deck Principal necesita al menos 5 cartas para simular una mano inicial.</string>
     <string name="opening_hand_enable_new_ui">La Prueba de bot requiere \"Laboratorio: Nueva UI de juego\". ¿Activarla?</string>
     <string name="enable">Activar</string>
+    <!-- Selección múltiple de la lista de repeticiones (mantener pulsado) -->
+    <string name="replay_select_all">Seleccionar todo</string>
+    <string name="replay_delete_selected_message">¿Eliminar %1$d repeticiones seleccionadas?</string>
+    <string name="replay_deleted_count">Se eliminaron %1$d repeticiones</string>
 </resources>
 
 

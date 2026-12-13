@@ -34,6 +34,8 @@ public final class IrrlichtBridge {
     public static final String ACTION_SHARE_FILE = "cn.garymb.ygomobile.game.shared.file";
     public static final String EXTRA_SHARE_FILE = Intent.EXTRA_STREAM;
     public static final String EXTRA_SHARE_TYPE = Intent.EXTRA_TITLE;
+    /** 多文件分享：与 EXTRA_SHARE_TYPE 配合，值为文件名（不含目录）的字符串列表 */
+    public static final String EXTRA_SHARE_FILE_LIST = "extras.share_file_list";
     //
     public static final String EXTRA_PID = "extras.mypid";
     public static final String EXTRA_ARGV = "extras.argv";

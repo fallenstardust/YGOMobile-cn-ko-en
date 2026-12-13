@@ -7,14 +7,53 @@
     android:padding="16dp"
     android:orientation="horizontal">
 
-    <ListView
-        android:id="@+id/lv_replay_list"
+    <!-- 左侧：多选头行（仅长按进入多选后显示）+ 录像列表 -->
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_marginRight="5dp"
         android:layout_weight="0.6"
-        android:background="@drawable/ygopro_base_background"
-        android:dividerHeight="1dp" />
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/ll_replay_select_all"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/ygopro_base_background"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingLeft="10dp"
+            android:paddingTop="6dp"
+            android:paddingRight="10dp"
+            android:paddingBottom="6dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/iv_replay_select_all"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:contentDescription="@string/replay_select_all"
+                android:src="@drawable/ic_select_circle" />
+
+            <TextView
+                android:id="@+id/tv_replay_select_all"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="@string/replay_select_all"
+                android:textColor="@color/white"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ListView
+            android:id="@+id/lv_replay_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@drawable/ygopro_base_background"
+            android:dividerHeight="1dp" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="0dp"

@@ -734,4 +734,8 @@
     <string name="opening_hand_too_few">The Main Deck needs at least 5 cards to simulate an opening hand.</string>
     <string name="opening_hand_enable_new_ui">Bot Test requires \"Lab: New Game UI\". Enable it?</string>
     <string name="enable">Enable</string>
+    <!-- 录像列表多选（长按进入） -->
+    <string name="replay_select_all">Select All</string>
+    <string name="replay_delete_selected_message">Delete %1$d selected replays?</string>
+    <string name="replay_deleted_count">Deleted %1$d replays</string>
 </resources>

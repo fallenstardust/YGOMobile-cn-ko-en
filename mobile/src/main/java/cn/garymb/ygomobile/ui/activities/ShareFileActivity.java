@@ -32,30 +32,51 @@ public class ShareFileActivity extends Activity {
     }
 
     private void doIntent(Intent intent) {
-        String title = intent.getStringExtra(IrrlichtBridge.EXTRA_SHARE_FILE);
         String ext = intent.getStringExtra(IrrlichtBridge.EXTRA_SHARE_TYPE);
-        //TODO
-        String sharePath = "";
-        Intent shareIntent = new Intent(Intent.ACTION_SEND);
-        shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        if (ext.equals("yrp")) {
-            sharePath = AppsSettings.get().getReplayDir() + "/" + title;
-            shareIntent.setType("*/*");
-        } else if (ext.equals("lua")) {
-            sharePath = AppsSettings.get().getSingleDir() + "/" + title;
-            shareIntent.setType("*/*");
-        } else if (ext.equals("ydk")) {
-            sharePath = AppsSettings.get().getDeckDir() + "/" + title;
-            shareIntent.setType("*/*");
-        } else if (ext.equals(("jpg"))) {
-            sharePath = AppsSettings.get().getCardImagePath() + "/" + title;
-            shareIntent.setType("image/jpeg");
+        // 优先多文件列表（回放多选批量分享）；缺失时回退到单文件 extras
+        java.util.ArrayList<String> titles = intent.getStringArrayListExtra(IrrlichtBridge.EXTRA_SHARE_FILE_LIST);
+        if (titles == null || titles.isEmpty()) {
+            titles = new java.util.ArrayList<>();
+            String single = intent.getStringExtra(IrrlichtBridge.EXTRA_SHARE_FILE);
+            if (single != null && !single.isEmpty()) titles.add(single);
         }
-        File shareFile = new File(sharePath);
-        shareIntent.putExtra(Intent.EXTRA_STREAM, FileUtils.toUri(this, shareFile));
+        String dir = null;
+        String mime = "*/*";
+        if ("yrp".equals(ext)) {
+            dir = AppsSettings.get().getReplayDir();
+        } else if ("lua".equals(ext)) {
+            dir = AppsSettings.get().getSingleDir();
+        } else if ("ydk".equals(ext)) {
+            dir = AppsSettings.get().getDeckDir();
+        } else if ("jpg".equals(ext)) {
+            dir = AppsSettings.get().getCardImagePath();
+            mime = "image/jpeg";
+        }
+        if (dir == null || titles.isEmpty()) {
+            finish();
+            return;
+        }
         try {
-            startActivity(Intent.createChooser(shareIntent, getString(R.string.send)));
+            if (titles.size() == 1) {
+                File shareFile = new File(dir, titles.get(0));
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                shareIntent.setType(mime);
+                shareIntent.putExtra(Intent.EXTRA_STREAM, FileUtils.toUri(this, shareFile));
+                startActivity(Intent.createChooser(shareIntent, getString(R.string.send)));
+            } else {
+                java.util.ArrayList<android.net.Uri> uris = new java.util.ArrayList<>();
+                for (String name : titles) {
+                    uris.add(FileUtils.toUri(this, new File(dir, name)));
+                }
+                Intent shareIntent = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                shareIntent.setType(mime);
+                shareIntent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+                startActivity(Intent.createChooser(shareIntent, getString(R.string.send)));
+            }
         } catch (Exception e) {
             YGOUtil.show(getString(R.string.sending_failed) + e, Toast.LENGTH_LONG);
         }

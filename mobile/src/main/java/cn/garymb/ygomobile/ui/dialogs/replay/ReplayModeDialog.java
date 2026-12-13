@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupWindow;
@@ -94,6 +95,9 @@ public class ReplayModeDialog {
     // 列表/信息栏字段化：reshow 复用实例时刷新文件列表需引用同一视图
     private ListView lvReplayListView;
     private TextView tvReplayInfoView;
+    // 多选模式头行（空心圆/红勾 + 全选）
+    private View llReplaySelectAll;
+    private ImageView ivReplaySelectAll;
 
     public interface OnReplaySelectedListener {
         void onReplaySelected(String replayFilePath, int startTurn);
@@ -121,12 +125,17 @@ public class ReplayModeDialog {
         btnLoadReplay = customView.findViewById(R.id.btn_load_replay);
         btnRenameReplay = customView.findViewById(R.id.btn_rename_replay);
         btnExitReplay = customView.findViewById(R.id.btn_exit_replay);
+        llReplaySelectAll = customView.findViewById(R.id.ll_replay_select_all);
+        ivReplaySelectAll = customView.findViewById(R.id.iv_replay_select_all);
 
         setupLabels(customView);
 
         replayAdapter = new SimpleListAdapter(context);
+        // 多选选中项在名称前显示红色打勾
+        replayAdapter.setMultiSelectCheckMark(true);
         refreshReplayList();
         lvReplayList.setAdapter(replayAdapter);
+        llReplaySelectAll.setOnClickListener(v -> toggleSelectAll());
 
         float density = context.getResources().getDisplayMetrics().density;
         int popupWidth = (int) (Constants.DIALOG_POPUP_WIDTH_DP * density);
@@ -179,17 +188,34 @@ public class ReplayModeDialog {
         draggableHelper.setDragEnabled(popupWindow, false);
 
         // 初始状态下禁用所有按钮（除了退出按钮）和EditText
-        updateControlsState(false);
+        refreshControls();
 
         lvReplayList.setOnItemClickListener((parent, view, position, id) -> {
             File[] files = getReplayFiles();
-            if (files != null && position < files.length) {
-                selectedReplayFile = files[position];
-                replayAdapter.setSelectedPosition(position);
-                updateReplayInfo(tvReplayInfo, selectedReplayFile);
-                // 选中录像后启用控件
-                updateControlsState(true);
+            if (files == null || position >= files.length) return;
+            if (replayAdapter.isMultiSelectMode()) {
+                // 多选模式：单击切换该项的选中状态
+                replayAdapter.toggleSelection(position);
+                onMultiSelectionChanged();
+                return;
             }
+            selectedReplayFile = files[position];
+            replayAdapter.setSelectedPosition(position);
+            updateReplayInfo(tvReplayInfo, selectedReplayFile);
+            // 选中录像后启用控件
+            refreshControls();
+        });
+        // 长按进入多选模式（长按项默认选中）
+        lvReplayList.setOnItemLongClickListener((parent, view, position, id) -> {
+            File[] files = getReplayFiles();
+            if (files == null || position >= files.length) return true;
+            if (!replayAdapter.isMultiSelectMode()) {
+                enterMultiSelectMode(position);
+            } else {
+                replayAdapter.toggleSelection(position);
+                onMultiSelectionChanged();
+            }
+            return true;
         });
 
         etStartTurn.setOnEditorActionListener((v, actionId, event) -> {
@@ -201,6 +227,17 @@ public class ReplayModeDialog {
         etStartTurn.setFilters(new InputFilter[]{START_TURN_FILTER});
 
         btnShareReplay.setOnClickListener(v -> {
+            if (replayAdapter.isMultiSelectMode()) {
+                List<File> selected = getSelectedReplayFiles();
+                if (selected.isEmpty()) {
+                    SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
+                    return;
+                }
+                // 分享属本窗的完成动作：先退出多选恢复默认按钮态，再拉起分享
+                exitMultiSelectMode();
+                shareReplays(selected);
+                return;
+            }
             if (selectedReplayFile == null) {
                 SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
                 return;
@@ -217,6 +254,11 @@ public class ReplayModeDialog {
         });
 
         btnDeleteReplay.setOnClickListener(v -> {
+            if (replayAdapter.isMultiSelectMode()) {
+                List<File> selected = getSelectedReplayFiles();
+                if (!selected.isEmpty()) confirmDeleteReplays(selected);
+                return;
+            }
             if (selectedReplayFile == null) {
                 SafeToast.show(context, "请先选择录像", Toast.LENGTH_SHORT);
                 return;
@@ -280,38 +322,49 @@ public class ReplayModeDialog {
                 selectedReplayFile = files[i];
                 replayAdapter.setSelectedPosition(i);
                 updateReplayInfo(tvReplayInfo, selectedReplayFile);
-                updateControlsState(true);
+                refreshControls();
                 lvReplayList.setSelection(i);
                 break;
             }
         }
     }
 
-    private void updateControlsState(boolean enabled) {
-        int textColor = enabled ? YGOUtil.c(R.color.white) : YGOUtil.c(R.color.white_88);
-        
-        btnShareReplay.setEnabled(enabled);
-        btnShareReplay.setTextColor(textColor);
-        
-        btnExtractDeck.setEnabled(enabled);
-        btnExtractDeck.setTextColor(textColor);
-        
-        btnDeleteReplay.setEnabled(enabled);
-        btnDeleteReplay.setTextColor(textColor);
-        
-        btnLoadReplay.setEnabled(enabled);
-        btnLoadReplay.setTextColor(textColor);
-        
-        btnRenameReplay.setEnabled(enabled);
-        btnRenameReplay.setTextColor(textColor);
-        
-        etStartTurn.setEnabled(enabled);
-        etStartTurn.setTextColor(textColor);
-        if (!enabled) {
-            etStartTurn.setHintTextColor(YGOUtil.c(R.color.white_88));
-        } else {
-            etStartTurn.setHintTextColor(YGOUtil.c(R.color.white_88));
+    /**
+     * 按当前选中态（单选/多选）统一刷新按钮与输入框可用性：
+     * 多选时只留「分享录像」「删除录像」可用，其余（提取卡组/载入/重命名/起始回合）禁用。
+     */
+    private void refreshControls() {
+        boolean multi = replayAdapter != null && replayAdapter.isMultiSelectMode();
+        if (multi) {
+            boolean any = !replayAdapter.getMultiSelectedPositions().isEmpty();
+            setButtonEnabled(btnShareReplay, any);
+            setButtonEnabled(btnDeleteReplay, any);
+            setButtonEnabled(btnExtractDeck, false);
+            setButtonEnabled(btnLoadReplay, false);
+            setButtonEnabled(btnRenameReplay, false);
+            setStartTurnEnabled(false);
+            return;
         }
+        boolean enabled = selectedReplayFile != null;
+        setButtonEnabled(btnShareReplay, enabled);
+        setButtonEnabled(btnDeleteReplay, enabled);
+        setButtonEnabled(btnExtractDeck, enabled);
+        setButtonEnabled(btnLoadReplay, enabled);
+        setButtonEnabled(btnRenameReplay, enabled);
+        setStartTurnEnabled(enabled);
+    }
+
+    private void setButtonEnabled(Button button, boolean enabled) {
+        if (button == null) return;
+        button.setEnabled(enabled);
+        button.setTextColor(enabled ? YGOUtil.c(R.color.white) : YGOUtil.c(R.color.white_88));
+    }
+
+    private void setStartTurnEnabled(boolean enabled) {
+        if (etStartTurn == null) return;
+        etStartTurn.setEnabled(enabled);
+        etStartTurn.setTextColor(enabled ? YGOUtil.c(R.color.white) : YGOUtil.c(R.color.white_88));
+        etStartTurn.setHintTextColor(YGOUtil.c(R.color.white_88));
     }
 
     /**
@@ -356,6 +409,8 @@ public class ReplayModeDialog {
     }
 
     private void refreshReplayList() {
+        // 列表重建（删除/重命名后）：多选态一并退出
+        resetMultiSelectState();
         File[] files = getReplayFiles();
         List<String> nameList = new ArrayList<>();
         if (files != null && files.length > 0) {
@@ -369,7 +424,121 @@ public class ReplayModeDialog {
         replayAdapter.setSelectedPosition(-1);
         // 刷新列表时重置选中状态并禁用控件
         selectedReplayFile = null;
-        updateControlsState(false);
+        refreshControls();
+    }
+
+    // === 录像列表多选 ===
+
+    /** 长按进入多选：选中长按项并显示全选头行 */
+    private void enterMultiSelectMode(int position) {
+        replayAdapter.setMultiSelectMode(true);
+        replayAdapter.setItemSelected(position, true);
+        if (llReplaySelectAll != null) llReplaySelectAll.setVisibility(View.VISIBLE);
+        updateSelectAllHeader();
+        refreshControls();
+    }
+
+    /** 多选集合变化：清空即退出多选，否则同步全选图标与按钮态 */
+    private void onMultiSelectionChanged() {
+        if (replayAdapter == null || !replayAdapter.isMultiSelectMode()) return;
+        if (replayAdapter.getMultiSelectedPositions().isEmpty()) {
+            exitMultiSelectMode();
+            return;
+        }
+        updateSelectAllHeader();
+        refreshControls();
+    }
+
+    /** 全选键：未全选则全选，已全选则清空（清空后自动退出多选） */
+    private void toggleSelectAll() {
+        if (replayAdapter == null || !replayAdapter.isMultiSelectMode()) return;
+        File[] files = getReplayFiles();
+        int total = files == null ? 0 : files.length;
+        if (total == 0) return;
+        if (replayAdapter.getMultiSelectedPositions().size() >= total) {
+            replayAdapter.setMultiSelection(null);
+            onMultiSelectionChanged();
+        } else {
+            List<Integer> all = new ArrayList<>(total);
+            for (int i = 0; i < total; i++) all.add(i);
+            replayAdapter.setMultiSelection(all);
+            updateSelectAllHeader();
+            refreshControls();
+        }
+    }
+
+    /** 全选头行图标：全部选中显示红色打勾，否则空心圆 */
+    private void updateSelectAllHeader() {
+        if (ivReplaySelectAll == null || replayAdapter == null) return;
+        File[] files = getReplayFiles();
+        int total = files == null ? 0 : files.length;
+        boolean all = total > 0
+                && replayAdapter.getMultiSelectedPositions().size() >= total;
+        ivReplaySelectAll.setImageResource(all
+                ? R.drawable.ic_effect_used_check_red : R.drawable.ic_select_circle);
+    }
+
+    /** 退出多选：清空多选集合并隐藏全选头行，按钮回到单选默认态 */
+    private void exitMultiSelectMode() {
+        resetMultiSelectState();
+        refreshControls();
+    }
+
+    private void resetMultiSelectState() {
+        if (replayAdapter != null && replayAdapter.isMultiSelectMode()) {
+            replayAdapter.setMultiSelectMode(false);
+        }
+        if (llReplaySelectAll != null) llReplaySelectAll.setVisibility(View.GONE);
+    }
+
+    /** 当前多选中的录像文件（按列表顺序） */
+    private List<File> getSelectedReplayFiles() {
+        List<File> result = new ArrayList<>();
+        File[] files = getReplayFiles();
+        if (files == null || replayAdapter == null) return result;
+        Set<Integer> positions = replayAdapter.getMultiSelectedPositions();
+        for (int i = 0; i < files.length; i++) {
+            if (positions.contains(i)) result.add(files[i]);
+        }
+        return result;
+    }
+
+    /** 批量分享：多文件走 ShareFileActivity 的列表 extras（ACTION_SEND_MULTIPLE） */
+    private void shareReplays(List<File> replayFiles) {
+        ArrayList<String> names = new ArrayList<>();
+        for (File f : replayFiles) names.add(f.getName());
+        Intent intent = new Intent(context, ShareFileActivity.class);
+        intent.putExtra(IrrlichtBridge.EXTRA_SHARE_TYPE, "yrp");
+        intent.putStringArrayListExtra(IrrlichtBridge.EXTRA_SHARE_FILE_LIST, names);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
+    }
+
+    /** 批量删除：确认后逐个删除并刷新列表（刷新即退出多选） */
+    private void confirmDeleteReplays(List<File> replayFiles) {
+        if (replayFiles.isEmpty()) return;
+        YesOrNoDialog dialog = new YesOrNoDialog(context);
+        dialog.setTitle("确认删除")
+                .setMessage(context.getString(R.string.replay_delete_selected_message, replayFiles.size()))
+                .setType(YesOrNoDialog.TYPE_YES_NO)
+                .setPositiveButtonText("删除")
+                .setNegativeButtonText("取消")
+                .setCenterInView(windowCenterRegion())
+                .setPositiveButton(v -> {
+                    int count = 0;
+                    for (File file : replayFiles) {
+                        if (ReplayReader.deleteReplay(file.getAbsolutePath())) count++;
+                    }
+                    if (count > 0) {
+                        SafeToast.show(context,
+                                context.getString(R.string.replay_deleted_count, count),
+                                Toast.LENGTH_SHORT);
+                    } else {
+                        SafeToast.show(context, "删除失败", Toast.LENGTH_SHORT);
+                    }
+                    refreshReplayList();
+                });
+        dialog.show();
     }
 
     private void shareReplay(File replayFile) {
@@ -609,6 +778,8 @@ public class ReplayModeDialog {
 
     private void refreshListPreservingSelection() {
         if (replayAdapter == null) return;
+        // 重显本窗时整体回到单选默认态（多选不跨窗口保留）
+        resetMultiSelectState();
         String selPath = selectedReplayFile != null ? selectedReplayFile.getAbsolutePath() : null;
         File[] files = getReplayFiles();
         List<String> nameList = new ArrayList<>();
@@ -633,12 +804,12 @@ public class ReplayModeDialog {
             selectedReplayFile = files[idx];
             replayAdapter.setSelectedPosition(idx);
             if (tvReplayInfoView != null) updateReplayInfo(tvReplayInfoView, selectedReplayFile);
-            updateControlsState(true);
+            refreshControls();
             if (lvReplayListView != null) lvReplayListView.setSelection(idx);
         } else {
             selectedReplayFile = null;
             replayAdapter.setSelectedPosition(-1);
-            updateControlsState(false);
+            refreshControls();
         }
     }
 

@@ -650,4 +650,8 @@
     <string name="opening_hand_too_few">메인 덱 카드가 5장 미만이라 오프닝 핸드를 시뮬레이션할 수 없습니다.</string>
     <string name="opening_hand_enable_new_ui">봇 테스트에는 \"실험실: 새로운 게임 UI\"가 필요합니다. 켜시겠습니까?</string>
     <string name="enable">켜기</string>
+    <!-- 리플레이 목록 다중 선택(길게 누르기) -->
+    <string name="replay_select_all">전체 선택</string>
+    <string name="replay_delete_selected_message">선택한 리플레이 %1$d개를 삭제할까요?</string>
+    <string name="replay_deleted_count">리플레이 %1$d개를 삭제했습니다</string>
 </resources>

@@ -640,4 +640,8 @@
     <string name="opening_hand_too_few">主卡组卡片不足5张，无法模拟起手</string>
     <string name="opening_hand_enable_new_ui">人机测试需要开启“实验室：新游戏UI”，是否开启？</string>
     <string name="enable">开启</string>
+    <!-- 录像列表多选（长按进入） -->
+    <string name="replay_select_all">全选</string>
+    <string name="replay_delete_selected_message">确定要删除选中的 %1$d 个录像吗？</string>
+    <string name="replay_deleted_count">已删除 %1$d 个录像</string>
 </resources>

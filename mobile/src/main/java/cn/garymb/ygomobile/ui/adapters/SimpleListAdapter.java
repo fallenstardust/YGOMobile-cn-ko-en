@@ -28,6 +28,8 @@ public class SimpleListAdapter extends BaseAdapterPlus<String> {
     private float textSize = 0f;
     private Set<Integer> multiSelectedPositions = new HashSet<>();
     private boolean isMultiSelectMode = false;
+    /** 多选模式下在选中项文本前加红色对勾（回放列表专用，默认关闭） */
+    private boolean multiSelectCheckMark;
     /** 与条目一一对应的尾部右对齐标记；非 null 即启用 item_bot_list_marked 条目布局 */
     private List<String> trailingMarks;
     /** 已收藏条目名；非 null 即启用 item_bot_list_favorite 条目布局（左侧星标列） */
@@ -99,6 +101,20 @@ public class SimpleListAdapter extends BaseAdapterPlus<String> {
 
     public void clearMultiSelection() {
         multiSelectedPositions.clear();
+        notifyDataSetChanged();
+    }
+
+    /** 一次性设置多选集合（全选/清空用，避免逐项通知） */
+    public void setMultiSelection(Collection<Integer> positions) {
+        if (!isMultiSelectMode) return;
+        multiSelectedPositions.clear();
+        if (positions != null) multiSelectedPositions.addAll(positions);
+        notifyDataSetChanged();
+    }
+
+    /** 多选模式下是否给选中项文本前加红色对勾（需在首次布局前设置一次） */
+    public void setMultiSelectCheckMark(boolean enabled) {
+        this.multiSelectCheckMark = enabled;
         notifyDataSetChanged();
     }
 
@@ -187,6 +203,16 @@ public class SimpleListAdapter extends BaseAdapterPlus<String> {
 
         int bg = isSelected ? SELECTED_BG_COLOR : Color.TRANSPARENT;
         textView.setBackgroundColor(bg);
+        if (multiSelectCheckMark) {
+            // 回放列表：多选选中的条目在名称前加红色打勾（复用 drawable 库图标）
+            if (isMultiSelectMode && isSelected) {
+                textView.setCompoundDrawablesWithIntrinsicBounds(
+                        R.drawable.ic_effect_used_check_red, 0, 0, 0);
+                textView.setCompoundDrawablePadding(YGOUtil.dp2px(4));
+            } else {
+                textView.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+            }
+        }
         if (holder.markView != null) {
             // 标记列同色，保证选中高亮整行连续
             holder.markView.setBackgroundColor(bg);
