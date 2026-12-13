@@ -417,22 +417,31 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
                 if (fileList == null) {
                     return assetList;
                 }
+                if (assetList == null) {
+                    /* 内置资源解析失败时无从比较版本号，以本地文件为准 */
+                    return fileList;
+                }
                 if (fileList.getVercode() < assetList.getVercode()) {
                     xmlFile.delete();
                     return assetList;
                 }
                 return fileList;
             }).done((list) -> {
-                if (list != null) {
-                    String host1 = host;
-                    int port1 = port;
-                    ServerInfo serverInfo = list.getServerInfoList().get(0);
-                    if (!TextUtils.isEmpty(host1)) {
-                        serverInfo.setServerAddr(host1);
-                        serverInfo.setPort(port1);
-                    }
-                    joinGame(serverInfo, password);
+                List<ServerInfo> serverInfoList = list == null ? null : list.getServerInfoList();
+                boolean hasServerInfo = serverInfoList != null && !serverInfoList.isEmpty();
+                if (!hasServerInfo && TextUtils.isEmpty(host)) {
+                    /* 既没有可复用的服务器条目，又没有传入地址，无从加入 */
+                    return;
                 }
+                String host1 = host;
+                int port1 = port;
+                /* 服务器列表为空时（如server_list.xml被删空）新建一个临时条目，避免取首项越界 */
+                ServerInfo serverInfo = hasServerInfo ? serverInfoList.get(0) : new ServerInfo();
+                if (!TextUtils.isEmpty(host1)) {
+                    serverInfo.setServerAddr(host1);
+                    serverInfo.setPort(port1);
+                }
+                joinGame(serverInfo, password);
             });
         });
         dialog.setLeftButtonListener((dlg, s) -> {

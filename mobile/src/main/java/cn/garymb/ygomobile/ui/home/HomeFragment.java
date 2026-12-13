@@ -55,7 +55,6 @@ import org.greenrobot.eventbus.ThreadMode;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -119,8 +118,9 @@ public class HomeFragment extends HomeFragmentBase {
         changeColor();
         try {
             ServerUtil.refreshServer(activity);
-        } catch (IOException e) {
-            Log.e(TAG, e + "");
+        } catch (Exception e) {
+            /* 服务器列表合并只影响列表内容，失败时不能让首页创建流程崩掉 */
+            Log.e(TAG, "refresh server failed:" + e);
         }
         //showNewbieGuide("homePage");
         return layoutView;

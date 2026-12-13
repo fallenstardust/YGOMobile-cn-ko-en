@@ -51,6 +51,10 @@ public class ServerListManager {
             if (fileList == null) {
                 return assetList;
             }
+            if (assetList == null) {
+                /* 内置资源解析失败时无从比较版本号，以本地文件为准 */
+                return fileList;
+            }
             if (fileList.getVercode() < assetList.getVercode()) {
                 xmlFile.delete();
                 return assetList;

@@ -191,6 +191,10 @@ public class ServerUtil {
         if (fileList == null) {
             return assetList;
         }
+        if (assetList == null) {
+            /* apk内资源解析不出来时无从比较版本号，以本地文件为准 */
+            return fileList;
+        }
         /* 如果apk下assets中的版本号更大，则返回assets下的server列表 */
         if (fileList.getVercode() < assetList.getVercode()) {
             xmlFile.delete();
@@ -202,40 +206,58 @@ public class ServerUtil {
     public static void refreshServer(Context context) throws IOException {
         /* 读取apk中assets文件夹下的serverlist.xml文件 */
         ServerList assetList = ServerListManager.readList(context.getAssets().open(ASSET_SERVER_LIST));
+        if (assetList == null) {
+            Log.w(TAG, "refresh server, asset serverlist parse failed");
+            return;
+        }
+        List<ServerInfo> assetInfos = assetList.getServerInfoList();
         /* 读取本地文件server_list.xml */
         File xmlFile = new File(context.getFilesDir(), Constants.SERVER_FILE);//读取文件路径下的server_list.xml
         ServerList fileList = xmlFile.exists() ? ServerListManager.readList(new FileInputStream(xmlFile)) : null;
 
-        if (fileList == null || assetList == null) {
+        if (fileList == null) {
             return;
         }
-        for (int i = 0; i < assetList.getServerInfoList().size(); i++) {
-
-            String assetName = assetList.getServerInfoList().get(i).getName();
-            String assetDesc = assetList.getServerInfoList().get(i).getDesc();
-            String assetAddr = assetList.getServerInfoList().get(i).getServerAddr();
-            int assetPort = assetList.getServerInfoList().get(i).getPort();
+        /* 本地文件被删空过（无任何server节点）时这里拿到的是空列表而不是null，可以继续合并 */
+        List<ServerInfo> fileInfos = fileList.getServerInfoList();
+        boolean descUpdated = false;
+        for (int i = 0; i < assetInfos.size(); i++) {
+            ServerInfo assetInfo = assetInfos.get(i);
+            if (assetInfo == null || assetInfo.getServerAddr() == null) {
+                Log.w(TAG, "refresh server, skip invalid asset server:" + assetInfo);
+                continue;
+            }
+            String assetName = assetInfo.getName();
+            String assetDesc = assetInfo.getDesc();
+            String assetAddr = assetInfo.getServerAddr();
+            int assetPort = assetInfo.getPort();
 
             /*考虑到fileList的serverinfo其他信息被用户修改过，专门只比较域名地址和端口来视为相同的server来补充备注*/
-            for (int j = 0; j < fileList.getServerInfoList().size(); j++) {
-                String fileAddr = fileList.getServerInfoList().get(j).getServerAddr();
-                int filePort = fileList.getServerInfoList().get(j).getPort();
-                String fileDesc = fileList.getServerInfoList().get(j).getDesc();
-
+            boolean exists = false;
+            for (int j = 0; j < fileInfos.size(); j++) {
+                ServerInfo fileInfo = fileInfos.get(j);
+                if (fileInfo == null) {
+                    continue;
+                }
                 //IP相同port相同则为已存在相同serverInfo
-                if (assetAddr.equals(fileAddr) && (assetPort == filePort)) {
-                    if (!assetDesc.equals(fileDesc)) {
-                        fileList.getServerInfoList().get(j).setDesc(assetDesc);
+                if (assetAddr.equals(fileInfo.getServerAddr()) && (assetPort == fileInfo.getPort())) {
+                    exists = true;
+                    if (!TextUtils.equals(assetDesc, fileInfo.getDesc())) {
+                        fileInfo.setDesc(assetDesc);
+                        descUpdated = true;
                     }
                 }
             }
 
-            if (!fileList.getServerInfoList().contains(assetList.getServerInfoList().get(i))) {
+            if (!exists) {
                 AddServer(context, assetName, assetDesc, assetAddr, assetPort, Constants.PlayerName);
             }
 
         }
-        saveItems(context, xmlFile, fileList.getServerInfoList());
+        /* 无备注需要同步时不重写文件，避免与AddServer的异步写入互相覆盖 */
+        if (descUpdated) {
+            saveItems(context, xmlFile, fileInfos);
+        }
     }
 
     /**
@@ -253,6 +275,11 @@ public class ServerUtil {
         VUiKit.defer().when(() -> {
             return mergeServerList(context, xmlFile);
         }).done((list) -> {
+            if (list == null) {
+                /* 列表读不出来时直接返回，否则下面的saveItems会把已有服务器清空 */
+                Log.w(TAG, "add server skipped, server list unavailable");
+                return;
+            }
             List<ServerInfo> serverInfos = new ArrayList<>();
             ServerInfo mServerInfo = new ServerInfo();
             mServerInfo.setName(name);
@@ -263,20 +290,21 @@ public class ServerUtil {
 
 
             boolean hasServer = false;
-            if (list != null) {
-                serverInfos.clear();
-                serverInfos.addAll(list.getServerInfoList());
-                for (int i = 0; i < serverInfos.size(); i++) {
-                    if (mServerInfo.getServerAddr().equals(serverInfos.get(i).getServerAddr()) && mServerInfo.getPort() == serverInfos.get(i).getPort()) {//域名端口相同则视为已存在相同的服务器入口
-                        hasServer = true;
-                        break;
-                    } else {
-                        hasServer = false;
-                    }
+            serverInfos.addAll(list.getServerInfoList());
+            for (int i = 0; i < serverInfos.size(); i++) {
+                ServerInfo exist = serverInfos.get(i);
+                if (exist == null) {
+                    continue;
                 }
-                if (!hasServer && !serverInfos.contains(mServerInfo)) {//todo serverInfos.contains(mServerInfo)好像没必要
-                    serverInfos.add(mServerInfo);
+                if (mServerInfo.getServerAddr().equals(exist.getServerAddr()) && mServerInfo.getPort() == exist.getPort()) {//域名端口相同则视为已存在相同的服务器入口
+                    hasServer = true;
+                    break;
+                } else {
+                    hasServer = false;
                 }
+            }
+            if (!hasServer && !serverInfos.contains(mServerInfo)) {//todo serverInfos.contains(mServerInfo)好像没必要
+                serverInfos.add(mServerInfo);
             }
             saveItems(context, xmlFile, serverInfos);
         });
@@ -298,6 +326,9 @@ public class ServerUtil {
     }
 
     public static boolean isPreServer(int port, String addr) {
+        if (addr == null) {
+            return false;
+        }
         return (port == Constants.PORT_Mycard_Super_Pre_Server && (addr.equals(Constants.URL_Mycard_Super_Pre_Server) || addr.equals(Constants.URL_Mycard_Super_Pre_Server_2)));
     }
 
