@@ -555,15 +555,21 @@ abstract class DeckEditorManagerBase {
         }
     }
     /**
-     * 保存/另存卡组成功后，将卡组同步上传到卡组广场云端（仅在萌卡账号已登录时执行），
+     * 保存/另存卡组成功后，将卡组同步到卡组广场云端（仅在萌卡账号已登录时执行），
      * 逻辑对齐 DeckManagerFragment 中 action_save / 新建卡组 两处对 DeckSquareApiUtil 的调用。
      *
      * @param ydkFile   刚保存成功的本地卡组文件
      * @param isNewDeck 是否为“另存为”新建的卡组：true 时先向服务器申请新的 deckId 再上传，
-     *                  false 时复用 ydk 文件中已有的 deckId 直接覆盖上传
+     *                  false 时按 ydk 文件中已有的 deckId 覆盖云端同一条记录
      */
     protected void syncDeckUploadToCloud(File ydkFile, boolean isNewDeck) {
         if (SharedPreferenceUtil.getServerToken() == null) {
+            return;
+        }
+        if (!isNewDeck) {
+            // 保存已有卡组：以 ydk 内的 deckId 命中云端记录覆盖上传（没有 deckId 时按同名同分类兜底），
+            // 未命中时由内部改为申请新 deckId，不再拿空 deckId 去上传
+            DeckSquareApiUtil.syncDeckIdentityChangeAsync(ydkFile, ydkFile.getAbsolutePath());
             return;
         }
         LoginToken loginToken = new LoginToken(SharedPreferenceUtil.getServerUserId(),
@@ -572,11 +578,7 @@ abstract class DeckEditorManagerBase {
             try {
                 List<MyDeckItem> deckItemList = new ArrayList<>();
                 deckItemList.add(DeckUtil.getMyDeckItem(ydkFile));
-                if (isNewDeck) {
-                    DeckSquareApiUtil.requestIdAndPushNewDecks(deckItemList, loginToken);
-                } else {
-                    DeckSquareApiUtil.UploadMyDecks(deckItemList, loginToken);
-                }
+                DeckSquareApiUtil.requestIdAndPushNewDecks(deckItemList, loginToken);
             } catch (IOException e) {
                 return e;
             }

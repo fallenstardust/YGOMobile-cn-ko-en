@@ -202,30 +202,9 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                             YGOUtil.show(R.string.donot_edit_Deck);
                         } else {
                             save(curYdk, false); // 保存卡组文件
-                            if (SharedPreferenceUtil.getServerToken() != null) {
-                                LoginToken loginToken = new LoginToken(SharedPreferenceUtil.getServerUserId(), SharedPreferenceUtil.getServerToken());
-                                VUiKit.defer().when(() -> {
-                                    try {
-                                        // 构建当前卡组的 MyDeckItem 对象
-                                        List<MyDeckItem> deckItemList = new ArrayList<>();
-                                        MyDeckItem currentItem = DeckUtil.getMyDeckItem(mDeckAdapater.getYdkFile());
-                                        deckItemList.add(currentItem);
-                                        // 上传卡组
-                                        DeckSquareApiUtil.UploadMyDecks(deckItemList, loginToken);
-
-                                    } catch (IOException e) {
-                                        // 发生 IO 异常时返回异常对象
-                                        return e;
-                                    }
-                                    // 正常执行完成后返回 0 表示成功
-                                    return 0;
-                                }).fail((e) -> {
-                                    LogUtil.e(TAG, "Upload deck failed: " + e);
-                                }).done((result) -> {
-
-                                });
-
-                            }
+                            // 保存后同步在线备份：按 ydk 内 deckId 命中云端记录覆盖上传，
+                            // ydk 没有 deckId 时按同名同分类认领，认不到才申请新 id（不再拿空 deckId 上传）
+                            DeckSquareApiUtil.syncDeckIdentityChangeAsync(curYdk, curYdk.getAbsolutePath());
                         }
                     }
                 }
@@ -681,6 +660,9 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                         loadDeckFromFile(ydk);
                         // 重命名后同步刷新卡组管理对话框
                         syncDeckManageDialog();
+                        // 改名只改文件名不改 ydk 里的 deckId：沿用该 deckId 把云端同一条记录的卡组名改掉，
+                        // 不能留给下一次 synchronizeDecks 按名字认（名字变了会被当成新卡组另建一条）
+                        DeckSquareApiUtil.syncDeckIdentityChangeAsync(ydk, oldYdk.getAbsolutePath());
                     }
                 } else {
                     if (isPreLoadedDeck(oldYdk)) {

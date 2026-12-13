@@ -203,17 +203,18 @@ public class App extends GameApplication {
     }
 
     public void deleteDeckSync(String deckPath) {
-        File deckFileObj = new File(deckPath);
+        File deckFileObj = DeckUtil.resolveDeckPath(deckPath);
         
-        if (!deckFileObj.exists()) {
+        if (deckFileObj == null || !deckFileObj.exists()) {
             LogUtil.w("App", "卡组文件不存在，无法同步删除: " + deckPath);
             return;
         }
         
         String deckId = DeckUtil.getDeckId(deckFileObj);
-        String typeName = DeckUtil.getDeckTypeName(deckPath);
+        //云端存的分类是目录名（未分类为空串），不能用 getDeckTypeName 的界面显示名
+        String typeName = DeckUtil.deckTypeOfPath(deckFileObj.getPath());
         String fileName = deckFileObj.getName();
-        int firstCode = DeckUtil.getFirstCardCode(deckPath);
+        int firstCode = DeckUtil.getFirstCardCode(deckFileObj.getPath());
         
         if (deckId == null || deckId.isEmpty()) {
             LogUtil.d("App", "卡组没有 deckId，跳过在线删除同步: " + deckPath);
@@ -230,145 +231,48 @@ public class App extends GameApplication {
         DeckSquareApiUtil.deleteDecks(deckFileList);
     }
 
+    /**
+     * native 侧卡组换分类后的同步入口（deck_con.cpp 在改名前后都可能调过来）。
+     * 两个路径都是相对游戏工作目录的写法，先解成 Java 能读到的实体；
+     * ydk 里的 deckId 不随位置变化，拿它命中云端记录只改分类名，不会另建一条。
+     */
     public void syncMoveDeck(String oldDeckPath, String newDeckPath) {
         if (oldDeckPath == null || oldDeckPath.isEmpty() || newDeckPath == null || newDeckPath.isEmpty()) {
             return;
         }
         
-        File oldDeckFile = new File(oldDeckPath);
-        if (!oldDeckFile.exists()) {
-            LogUtil.w("App", "原卡组文件不存在，无法同步移动: " + oldDeckPath);
+        File newDeckFile = DeckUtil.resolveDeckPath(newDeckPath);
+        File oldDeckFile = DeckUtil.resolveDeckPath(oldDeckPath);
+        // 本方法异步执行，调度到后台时文件可能已经换完位置：哪一份还在磁盘上就用哪一份读 deckId
+        File ydkFile = (newDeckFile != null && newDeckFile.exists()) ? newDeckFile : oldDeckFile;
+        if (ydkFile == null || !ydkFile.exists()) {
+            LogUtil.w("App", "卡组文件不存在，无法同步移动: " + oldDeckPath + " -> " + newDeckPath);
             return;
         }
         
-        String deckId = DeckUtil.getDeckId(oldDeckFile);
-        if (deckId == null || deckId.isEmpty()) {
-            LogUtil.d("App", "卡组没有 deckId，跳过同步移动: " + oldDeckPath);
-            return;
-        }
-        
-        String newTypeName = DeckUtil.getDeckTypeName(newDeckPath);
-        
-        VUiKit.defer().when(() -> {
-            if (DeckSquareApiUtil.needLogin()) {
-                return null;
-            }
-            
-            LoginToken loginToken = DeckSquareApiUtil.getLoginData();
-            if (loginToken == null) {
-                return null;
-            }
-            
-            MyDeckResponse result = DeckSquareApiUtil.getUserDecks(loginToken);
-            if (result == null || result.getData() == null) {
-                throw new RuntimeException("获取用户卡组信息失败");
-            }
-            
-            List<MyOnlineDeckDetail> onlineDecks = result.getData();
-            MyOnlineDeckDetail targetDeck = null;
-            
-            for (MyOnlineDeckDetail deck : onlineDecks) {
-                if (deckId.equals(deck.getDeckId())) {
-                    targetDeck = deck;
-                    break;
-                }
-            }
-            
-            if (targetDeck == null) {
-                LogUtil.d("App", "未找到匹配的在线卡组，跳过同步移动: deckId=" + deckId);
-                return null;
-            }
-            
-            targetDeck.setDeckType(newTypeName != null ? newTypeName : "");
-            LogUtil.d("App", "同步移动卡组分类: " + targetDeck.getDeckName() 
-                    + " 到新分类 [" + newTypeName + "]");
-            
-            DeckUtil deckUtil = new DeckUtil();
-            List<MyDeckItem> deckItems = deckUtil.toDeckItemList(onlineDecks);
-            for (MyDeckItem item : deckItems) {
-                if (deckId.equals(item.getDeckId())) {
-                    item.setDeckPath(newDeckPath);
-                    break;
-                }
-            }
-            DeckSquareApiUtil.UploadMyDecks(deckItems, loginToken);
-            LogUtil.d("App", "卡组移动同步成功");
-            
-            return true;
-        }).fail((e) -> {
-            LogUtil.e("App", "同步移动卡组失败!", e);
-        }).done((result) -> {
-            LogUtil.d("App", "卡组移动同步完成");
-        });
+        LogUtil.d("App", "同步移动卡组分类: " + oldDeckPath + " -> " + ydkFile.getAbsolutePath());
+        DeckSquareApiUtil.syncDeckIdentityChangeAsync(ydkFile, oldDeckPath);
     }
 
+    /**
+     * native 侧卡组改名后的同步入口（传入的是改名后的路径与新名）。
+     * 文件名变了但 ydk 里的 deckId 没变，按 deckId 命中云端原记录并把卡组名改成新名，
+     * 不会再因为“名字对不上”被当成新卡组另建一条。
+     */
     public void syncRenameDeck(String deckPath, String newDeckName) {
         if (deckPath == null || deckPath.isEmpty() || newDeckName == null || newDeckName.isEmpty()) {
             return;
         }
         
-        File deckFile = new File(deckPath);
-        if (!deckFile.exists()) {
+        File deckFile = DeckUtil.resolveDeckPath(deckPath);
+        if (deckFile == null || !deckFile.exists()) {
             LogUtil.w("App", "卡组文件不存在，无法同步重命名: " + deckPath);
             return;
         }
         
-        String deckId = DeckUtil.getDeckId(deckFile);
-        if (deckId == null || deckId.isEmpty()) {
-            LogUtil.d("App", "卡组没有 deckId，跳过同步重命名: " + deckPath);
-            return;
-        }
-        
-        VUiKit.defer().when(() -> {
-            if (DeckSquareApiUtil.needLogin()) {
-                return null;
-            }
-            
-            LoginToken loginToken = DeckSquareApiUtil.getLoginData();
-            if (loginToken == null) {
-                return null;
-            }
-            
-            MyDeckResponse result = DeckSquareApiUtil.getUserDecks(loginToken);
-            if (result == null || result.getData() == null) {
-                throw new RuntimeException("获取用户卡组信息失败");
-            }
-            
-            List<MyOnlineDeckDetail> onlineDecks = result.getData();
-            MyOnlineDeckDetail targetDeck = null;
-            
-            for (MyOnlineDeckDetail deck : onlineDecks) {
-                if (deckId.equals(deck.getDeckId())) {
-                    targetDeck = deck;
-                    break;
-                }
-            }
-            
-            if (targetDeck == null) {
-                LogUtil.d("App", "未找到匹配的在线卡组，跳过同步重命名: deckId=" + deckId);
-                return null;
-            }
-            
-            targetDeck.setDeckName(newDeckName.replace(Constants.YDK_FILE_EX, ""));
-            LogUtil.d("App", "同步重命名卡组: " + newDeckName);
-            
-            DeckUtil deckUtil = new DeckUtil();
-            List<MyDeckItem> deckItems = deckUtil.toDeckItemList(onlineDecks);
-            for (MyDeckItem item : deckItems) {
-                if (deckId.equals(item.getDeckId())) {
-                    item.setDeckPath(deckPath);
-                    break;
-                }
-            }
-            DeckSquareApiUtil.UploadMyDecks(deckItems, loginToken);
-            LogUtil.d("App", "卡组重命名同步成功");
-            
-            return true;
-        }).fail((e) -> {
-            LogUtil.e("App", "同步重命名卡组失败!", e);
-        }).done((result) -> {
-            LogUtil.d("App", "卡组重命名同步完成");
-        });
+        LogUtil.d("App", "同步重命名卡组: " + deckFile.getAbsolutePath() + " -> " + newDeckName);
+        // 旧名未知（native 只传了新路径），因此旧路径传 null：ydk 里有 deckId 即可命中云端记录
+        DeckSquareApiUtil.syncDeckIdentityChangeAsync(deckFile, null);
     }
 
     public void deleteCategoryDecksSync(String categoryName) {
@@ -399,141 +303,35 @@ public class App extends GameApplication {
         DeckSquareApiUtil.deleteDecks(deckFileList);
     }
 
+    /**
+     * native 侧分类改名后的同步入口（deck_manager.cpp 在目录改名之前就把本方法发了出去）：
+     * 只把云端该分类下的记录改成新分类名，各自沿用原 deckId。
+     * 不读本地 ydk（此刻新目录还不存在），也不把整份云端列表回传（拼不出本地路径的记录
+     * 会被当成删除，改个分类名反而把别的在线备份删掉）。
+     */
     public void renameCategoryDecksSync(String oldCategoryName, String newCategoryName) {
         if (oldCategoryName == null || oldCategoryName.isEmpty() 
                 || newCategoryName == null || newCategoryName.isEmpty()) {
             return;
         }
-        
-        // 检查用户是否登录
-        if (DeckSquareApiUtil.needLogin()) {
-            return;
-        }
-        
-        LoginToken loginToken = DeckSquareApiUtil.getLoginData();
-        if (loginToken == null) {
-            return;
-        }
-        
-        // 在后台线程执行
-        VUiKit.defer().when(() -> {
-            // 获取在线卡组列表
-            MyDeckResponse result = DeckSquareApiUtil.getUserDecks(loginToken);
-            if (result == null || result.getData() == null) {
-                throw new RuntimeException("获取用户卡组信息失败");
-            }
-            
-            List<MyOnlineDeckDetail> onlineDecks = result.getData();
-            boolean hasChanges = false;
-            
-            // 遍历所有在线卡组，找到属于旧分类的卡组并更新分类名
-            for (MyOnlineDeckDetail deck : onlineDecks) {
-                if (oldCategoryName.equals(deck.getDeckType())) {
-                    deck.setDeckType(newCategoryName);
-                    hasChanges = true;
-                    LogUtil.d("App", "重命名卡组分类: " + deck.getDeckName()
-                            + " 从 [" + oldCategoryName + "] 到 [" + newCategoryName + "]");
-                }
-            }
-            
-            // 如果有修改，上传更新
-            if (hasChanges) {
-                DeckUtil deckUtil = new DeckUtil();
-                DeckSquareApiUtil.UploadMyDecks(deckUtil.toDeckItemList(onlineDecks), loginToken);
-                LogUtil.d("App", "卡组分类重命名同步成功: " + oldCategoryName + " -> " + newCategoryName);
-            } else {
-                LogUtil.d("App", "没有找到需要更新的在线卡组: " + oldCategoryName);
-            }
-            
-            return true;
-        }).fail((e) -> {
-            LogUtil.e("App", "重命名卡组分类失败!", e);
-        }).done((result) -> {
-            LogUtil.d("App", "卡组分类重命名完成");
-        });
+
+        LogUtil.d("App", "同步重命名卡组分类: " + oldCategoryName + " -> " + newCategoryName);
+        DeckSquareApiUtil.renameOnlineDeckCategoryAsync(oldCategoryName, newCategoryName);
     }
 
+    /**
+     * native 侧保存卡组后的同步入口：按 ydk 内的 deckId 命中云端记录覆盖上传；
+     * ydk 没有 deckId 时按同名同分类认领云端记录（并把 deckId 回写 ydk），
+     * 两者都对不上才申请新 deckId 新建记录。
+     */
     public void syncSaveDeck(String deckPath) {
-        if (deckPath == null || deckPath.isEmpty()) {
-            return;
-        }
-        
-        File deckFile = new File(deckPath);
-        if (!deckFile.exists()) {
+        File deckFile = DeckUtil.resolveDeckPath(deckPath);
+        if (deckFile == null || !deckFile.exists()) {
             LogUtil.w("App", "卡组文件不存在，无法同步: " + deckPath);
             return;
         }
-        
-        // 检查用户是否登录
-        if (DeckSquareApiUtil.needLogin()) {
-            return;
-        }
-        
-        LoginToken loginToken = DeckSquareApiUtil.getLoginData();
-        if (loginToken == null) {
-            return;
-        }
-        
-        // 从文件中读取 deckId
-        String deckId = DeckUtil.getDeckId(deckFile);
-        if (deckId == null || deckId.isEmpty()) {
-            LogUtil.d("App", "卡组没有 deckId，跳过同步: " + deckPath);
-            return;
-        }
-        
-        // 在后台线程执行
-        VUiKit.defer().when(() -> {
-            // 获取在线卡组列表
-            MyDeckResponse result =
-                    DeckSquareApiUtil.getUserDecks(loginToken);
-            if (result == null || result.getData() == null) {
-                throw new RuntimeException("获取用户卡组信息失败");
-            }
-            
-            List<MyOnlineDeckDetail> onlineDecks = result.getData();
-            MyOnlineDeckDetail targetDeck = null;
-            
-            // 查找匹配的在线卡组
-            for (MyOnlineDeckDetail deck : onlineDecks) {
-                if (deckId.equals(deck.getDeckId())) {
-                    targetDeck = deck;
-                    break;
-                }
-            }
-            
-            if (targetDeck == null) {
-                LogUtil.d("App", "未找到匹配的在线卡组，跳过同步: deckId=" + deckId);
-                return null;
-            }
-            
-            // 构建 MyDeckItem 用于上传
-            MyDeckItem deckItem = new MyDeckItem();
-            deckItem.setDeckPath(deckPath);
-            deckItem.setDeckId(deckId);
-            deckItem.setDeckName(targetDeck.getDeckName().replace(Constants.YDK_FILE_EX, ""));
-            deckItem.setDeckType(targetDeck.getDeckType());
-            deckItem.setUpdateTimestamp(System.currentTimeMillis());
-            deckItem.setUserId(loginToken.getUserId());
-            deckItem.setDelete(false); // 明确设置为 false，避免 null
-            
-            // 提取封面卡片
-            deckItem.setDeckCoverCard1(DeckUtil.getFirstCardCode(deckFile.getPath())); // Changed from DeckUtil.getFirstCardCode(deckFile);
-            
-            // 上传更新
-            List<MyDeckItem> deckItems = new ArrayList<>();
-            deckItems.add(deckItem);
-            
-            DeckSquareApiUtil.UploadMyDecks(deckItems, loginToken);
-            LogUtil.d("App", "卡组同步保存成功: " + targetDeck.getDeckName() + " (deckId=" + deckId + ")");
-            
-            return true;
-        }).fail((e) -> {
-            LogUtil.e("App", "同步保存卡组失败!", e);
-        }).done((result) -> {
-            if (result != null && result) {
-                LogUtil.d("App", "卡组同步完成");
-            }
-        });
+
+        DeckSquareApiUtil.syncDeckIdentityChangeAsync(deckFile, deckFile.getAbsolutePath());
     }
 
     public void requestNewDeckIdAndSync(String deckPath) {
@@ -541,8 +339,8 @@ public class App extends GameApplication {
             return;
         }
 
-        File deckFile = new File(deckPath);
-        if (!deckFile.exists()) {
+        File deckFile = DeckUtil.resolveDeckPath(deckPath);
+        if (deckFile == null || !deckFile.exists()) {
             LogUtil.w("App", "卡组文件不存在，无法请求新deckId: " + deckPath);
             return;
         }
@@ -557,29 +355,14 @@ public class App extends GameApplication {
         }
 
         VUiKit.defer().when(() -> {
-            MyDeckItem deckItem = new MyDeckItem();
-            deckItem.setDeckPath(deckPath);
-            deckItem.setDeckName(deckFile.getName().replace(Constants.YDK_FILE_EX, ""));
-
-            String parentName = deckFile.getParentFile().getName();
-            String deckDir = AppsSettings.get().getDeckDir();
-            File deckDirFile = new File(deckDir);
-            if (deckDirFile.getName().equals(parentName)) {
-                deckItem.setDeckType("");
-            } else {
-                deckItem.setDeckType(parentName);
-            }
-
-            deckItem.setUpdateTimestamp(System.currentTimeMillis());
-            deckItem.setUserId(loginToken.getUserId());
-            deckItem.setDeckCoverCard1(DeckUtil.getFirstCardCode(deckPath));
-            deckItem.setDelete(false);
-
+            //卡组名/分类/封面统一由 ydk 路径推导，与 Java 侧新建卡组同一口径
             List<MyDeckItem> deckItems = new ArrayList<>();
+            MyDeckItem deckItem = DeckUtil.getMyDeckItem(deckFile);
+            deckItem.setUserId(loginToken.getUserId());
             deckItems.add(deckItem);
 
             DeckSquareApiUtil.requestIdAndPushNewDecks(deckItems, loginToken);
-            LogUtil.d("App", "请求新deckId并推送成功: " + deckPath);
+            LogUtil.d("App", "请求新deckId并推送成功: " + deckFile.getAbsolutePath());
             return true;
         }).fail((e) -> {
             LogUtil.e("App", "请求新deckId失败!", e);

@@ -227,6 +227,51 @@ public class DeckUtil {
     }
 
     /**
+     * ydk 路径对应的“云端记录卡组名”（不含 .ydk）。云端记录本就不带扩展名，
+     * 旧写法把文件名原样上传，之后按名比对时会把同一份卡组认成两条
+     */
+    public static String deckNameOfPath(String ydkPath) {
+        return ydkDisplayName(ydkPath);
+    }
+
+    /**
+     * ydk 路径对应的“云端记录分类名”：deck 根目录（未分类）记为空串，其余取所在子目录名，
+     * 与 {@link #getMyDeckItem(File)} 同源。注意不能用 {@link #getDeckTypeName(String)}，
+     * 那个返回的是界面显示名（如“未分类卡组”），与服务端存的目录名不是一套
+     */
+    public static String deckTypeOfPath(String ydkPath) {
+        File parent = new File(ydkPath).getParentFile();
+        if (parent == null) {
+            return "";
+        }
+        File grand = parent.getParentFile();
+        //如果是 deck 并且上一个目录是 ygocore 的话，保证不会把名字为 deck 的卡包识别为未分类
+        if (Constants.CORE_DECK_PATH.equals(parent.getName()) && grand != null
+                && Constants.PREF_DEF_GAME_DIR.equals(grand.getName())) {
+            return "";
+        }
+        return parent.getName();
+    }
+
+    /**
+     * 解析 native 侧传来的卡组路径：C++ 用的是相对游戏工作目录的写法（形如 {@code ./deck/xxx.ydk}），
+     * Java 侧不一定与之同源，直接按原串判存在会读不到 ydk 里的 deckId，
+     * 于是同一份卡组改名后被当成新卡组另建一条。取不到实体时按资源根目录再解一次
+     */
+    public static File resolveDeckPath(String ydkPath) {
+        if (TextUtils.isEmpty(ydkPath)) {
+            return null;
+        }
+        File direct = new File(ydkPath);
+        if (direct.exists()) {
+            return direct;
+        }
+        String relative = ydkPath.startsWith("./") ? ydkPath.substring(2) : ydkPath;
+        File inResourceDir = new File(AppsSettings.get().getResourcePath(), relative);
+        return inResourceDir.exists() ? inResourceDir : direct;
+    }
+
+    /**
      * 按 ydk 文件名在卡包档案里找引用路径，找不到返回 null。
      * 用于升级过渡：旧版本把“最后卡组”存成解压到 cacheDeck 的实体路径，
      * 那些文件现在不再生成，按同名回到档案里的 pack/xxx.ydk
@@ -669,13 +714,10 @@ public class DeckUtil {
 
     public static MyDeckItem getMyDeckItem(File ydk) {
         MyDeckItem item = new MyDeckItem();
-        item.setDeckName(ydk.getName());
-        //如果是 deck 并且上一个目录是 ygocore 的话，保证不会把名字为 deck 的卡包识别为未分类
-        if (ydk.getParentFile().getName().equals(Constants.CORE_DECK_PATH) && ydk.getParentFile().getParentFile().getName().equals(Constants.PREF_DEF_GAME_DIR)) {
-            item.setDeckType("");
-        } else {
-            item.setDeckType(ydk.getParentFile().getName());
-        }
+        String ydkPath = ydk.getPath();
+        //云端记录的卡组名不带扩展名、分类名取所在目录名（未分类为空串），统一走 path 推导口径
+        item.setDeckName(deckNameOfPath(ydkPath));
+        item.setDeckType(deckTypeOfPath(ydkPath));
         item.setUpdateTimestamp(ydk.lastModified());
         item.setDeckPath(ydk.getPath());
         item.setDeckCoverCard1(DeckUtil.getFirstCardCode(ydk.getPath()));

@@ -458,15 +458,21 @@ abstract class DeckSelectorDialogBase {
     // ==================== 工具方法 ====================
 
     /**
-     * 新建/重命名/移动单个卡组之后，同步上传到卡组广场云端（仅在萌卡账号已登录时执行），
+     * 新建/重命名/移动单个卡组之后，同步到卡组广场云端（仅在萌卡账号已登录时执行），
      * 逻辑对齐 DeckManagerFragment 中对 DeckSquareApiUtil 的调用。
      *
-     * @param ydkFile  操作完成后的本地卡组文件
-     * @param newDeck  是否为全新卡组（新建/复制）：true 时先向服务器申请新的 deckId 再上传，
-     *                 false（重命名/移动）时复用 ydk 文件中已有的 deckId 直接覆盖上传
+     * @param ydkFile     操作完成后的本地卡组文件
+     * @param oldDeckPath 重命名/移动前的 ydk 路径（新建、复制传 null）。改名与移动都不改 ydk 里的
+     *                    deckId，云端按 deckId 命中同一条记录并更新卡组名/分类，不会另建一条；
+     *                    ydk 里根本没有 deckId 的老卡组再按操作前的旧名旧分类兜底认领
+     * @param newDeck     是否为全新卡组（新建/复制）：true 时先向服务器申请新的 deckId 再上传
      */
-    protected void syncUploadSingleDeck(File ydkFile, boolean newDeck) {
+    protected void syncUploadSingleDeck(File ydkFile, String oldDeckPath, boolean newDeck) {
         if (SharedPreferenceUtil.getServerToken() == null) {
+            return;
+        }
+        if (!newDeck) {
+            DeckSquareApiUtil.syncDeckIdentityChangeAsync(ydkFile, oldDeckPath);
             return;
         }
         LoginToken loginToken = new LoginToken(SharedPreferenceUtil.getServerUserId(),
@@ -475,11 +481,7 @@ abstract class DeckSelectorDialogBase {
             try {
                 List<MyDeckItem> deckItemList = new ArrayList<>();
                 deckItemList.add(DeckUtil.getMyDeckItem(ydkFile));
-                if (newDeck) {
-                    DeckSquareApiUtil.requestIdAndPushNewDecks(deckItemList, loginToken);
-                } else {
-                    DeckSquareApiUtil.UploadMyDecks(deckItemList, loginToken);
-                }
+                DeckSquareApiUtil.requestIdAndPushNewDecks(deckItemList, loginToken);
             } catch (IOException e) {
                 return e;
             }
@@ -489,27 +491,16 @@ abstract class DeckSelectorDialogBase {
     }
 
     /**
-     * 分类重命名后批量同步其下所有卡组（deckType 发生变化，需重新上传覆盖云端记录）。
+     * 分类重命名后批量同步其下所有卡组（deckType 发生变化，需按各自 deckId 覆盖云端记录）。
+     *
+     * @param ydkFiles     分类目录改名后的 ydk 文件
+     * @param oldDeckPaths 与 ydkFiles 一一对应的改名前路径（旧分类目录下同相对位置的 ydk）
      */
-    protected void syncUploadDecks(List<File> ydkFiles) {
+    protected void syncUploadDecks(List<File> ydkFiles, List<String> oldDeckPaths) {
         if (SharedPreferenceUtil.getServerToken() == null || ydkFiles == null || ydkFiles.isEmpty()) {
             return;
         }
-        LoginToken loginToken = new LoginToken(SharedPreferenceUtil.getServerUserId(),
-                SharedPreferenceUtil.getServerToken());
-        VUiKit.defer().when(() -> {
-            try {
-                List<MyDeckItem> deckItemList = new ArrayList<>();
-                for (File ydk : ydkFiles) {
-                    deckItemList.add(DeckUtil.getMyDeckItem(ydk));
-                }
-                DeckSquareApiUtil.UploadMyDecks(deckItemList, loginToken);
-            } catch (IOException e) {
-                return e;
-            }
-            return 0;
-        }).fail(e -> LogUtil.e(TAG, "Upload decks failed: " + e))
-                .done(result -> LogUtil.d(TAG, "Decks uploaded successfully"));
+        DeckSquareApiUtil.syncDeckIdentityChangeAsync(ydkFiles, oldDeckPaths);
     }
 
     /**

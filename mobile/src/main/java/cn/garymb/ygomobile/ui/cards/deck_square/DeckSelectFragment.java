@@ -313,14 +313,16 @@ public class DeckSelectFragment extends Fragment {
                 IOUtils.createFolder(new File(toType.getPath()));
                 List<DeckFile> deckFileList = deckAdp.getSelectList();
 
-                // 新路径的卡组列表用于上传
+                // 新路径的卡组列表用于上传，同时留下移动前的旧路径用于按旧分类命中云端记录
                 List<File> movedFiles = new ArrayList<>();
+                List<String> oldDeckPaths = new ArrayList<>();
 
                 for (DeckFile deckFile : deckFileList) {
                     try {
                         String newPath = new File(toType.getPath(), deckFile.getFileName()).getPath();
                         FileUtils.moveFile(deckFile.getPath(), newPath);
                         movedFiles.add(new File(newPath));
+                        oldDeckPaths.add(deckFile.getPath());
                     } catch (IOException e) {
                         e.printStackTrace();
                     }
@@ -330,32 +332,9 @@ public class DeckSelectFragment extends Fragment {
                 onDeckMenuListener.onDeckMove(deckAdp.getSelectList(), toType);
                 //卡组换了分类，移出与移入的两个分类数量都要回到磁盘现状
                 refreshTypeDeckCounts();
-                List<MyDeckItem> deckItemList = new ArrayList<>();
-
-                // 使用移动后的新路径构建 MyDeckItem
-                for (File movedFile : movedFiles) {
-                    if (movedFile.exists()) {
-                        MyDeckItem item = DeckUtil.getMyDeckItem(movedFile);
-                        item.setDeckType(toType.getName());
-                        deckItemList.add(item);
-                    }
-                }
-                VUiKit.defer().when(() -> {
-                    try {
-                        String token = SharedPreferenceUtil.getServerToken();
-                        Integer userId = SharedPreferenceUtil.getServerUserId();
-
-                        if (token != null && !token.isEmpty() && userId != -1) {
-                            LoginToken loginToken = new LoginToken(userId, token);
-
-                            if (!deckItemList.isEmpty()) {
-                                DeckSquareApiUtil.UploadMyDecks(deckItemList, loginToken);
-                            }
-                        }
-                    } catch (Exception e) {
-                        LogUtil.e(TAG, "Upload deck category update failed", e);
-                    }
-                });
+                // 换分类不改 ydk 里的 deckId：按 deckId 命中云端记录并更新其分类名，
+                // ydk 没有 deckId 时按移动前的旧名旧分类兜底，未登录时内部直接跳过
+                DeckSquareApiUtil.syncDeckIdentityChangeAsync(movedFiles, oldDeckPaths);
 
                 clearDeckSelect();
                 dialog.dismiss();

@@ -586,8 +586,16 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                             return false;
                         }
                         YGOUtil.show(Gravity.CENTER, "重命名成功");
-                        //分类重命名会改变其下所有卡组的 deckType，需批量重新上传以覆盖云端记录
-                        syncUploadDecks(listYdkFilesRecursive(newDir));
+                        //分类重命名会改变其下所有卡组的 deckType：按 ydk 内 deckId 逐条覆盖云端同 id 记录
+                        List<File> movedYdks = listYdkFilesRecursive(newDir);
+                        String newDirPath = newDir.getAbsolutePath();
+                        String oldDirPath = oldDir.getAbsolutePath();
+                        List<String> oldPaths = new ArrayList<>(movedYdks.size());
+                        for (File ydk : movedYdks) {
+                            //改名前的路径 = 旧分类目录 + 该 ydk 在新分类目录下的相对位置
+                            oldPaths.add(oldDirPath + ydk.getAbsolutePath().substring(newDirPath.length()));
+                        }
+                        syncUploadDecks(movedYdks, oldPaths);
                         reloadAndRefresh();
                         int newCatIndex = displayCategoryNames.indexOf(newName);
                         if (newCatIndex >= 0) {
@@ -672,7 +680,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                             String ydkFileName = deckFile.getName();
                             String catName = ci.category.categoryName;
                             //新建卡组：向云端申请新的 deckId 后上传（萌卡账号已登录时）
-                            syncUploadSingleDeck(deckFile, true);
+                            syncUploadSingleDeck(deckFile, null, true);
                             reloadAndRefresh();
                             selectCategoryAndDeck(catName, ydkFileName);
                             return true;
@@ -711,6 +719,9 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                             return false;
                         }
                         File oldFile = new File(selectedDeckPath[0]);
+                        //旧路径要在 renameTo 之前留下：ydk 里的 deckId 不随文件名变化，
+                        //靠它才能在云端命中改名前的那一条记录
+                        String oldDeckPath = oldFile.getAbsolutePath();
                         File newFile = new File(oldFile.getParent(), newName + ".ydk");
                         if (newFile.exists()) {
                             YGOUtil.show(Gravity.CENTER, "目标卡组已存在");
@@ -724,8 +735,8 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                         CategoryInfo ci = getSelectedCategoryInfo();
                         String catName = ci != null ? ci.category.categoryName : "";
                         String ydkFileName = newFile.getName();
-                        //重命名不改变 ydk 中已有的 deckId，直接覆盖上传以更新云端的卡组名
-                        syncUploadSingleDeck(newFile, false);
+                        //重命名不改变 ydk 中已有的 deckId，沿用该 deckId 覆盖上传以更新云端的卡组名
+                        syncUploadSingleDeck(newFile, oldDeckPath, false);
                         reloadAndRefresh();
                         selectCategoryAndDeck(catName, ydkFileName);
                         return true;
@@ -817,6 +828,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             File src = new File(selectedDeckPath[0]);
             String ydkFileName = src.getName();
             String targetCatName = target.category.categoryName;
+            String oldDeckPath = src.getAbsolutePath();
             File dest = new File(targetDir, ydkFileName);
             if (dest.exists()) {
                 YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1475, "已存在同名卡组"));
@@ -825,8 +837,8 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
             new File(targetDir).mkdirs();
             if (src.renameTo(dest)) {
                 YGOUtil.show(Gravity.CENTER, "移动成功");
-                //移动不改变 ydk 中已有的 deckId，只是 deckType（所属分类）发生变化，直接覆盖上传
-                syncUploadSingleDeck(dest, false);
+                //移动不改变 ydk 中已有的 deckId，只是 deckType（所属分类）发生变化，沿用该 deckId 覆盖上传
+                syncUploadSingleDeck(dest, oldDeckPath, false);
                 dialog.dismiss();
                 reloadAndRefresh();
                 selectCategoryAndDeck(targetCatName, ydkFileName);
@@ -889,7 +901,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                 YGOUtil.show(Gravity.CENTER, "复制成功");
                 //复制得到的卡组是全新的卡组：向云端申请新的 deckId 后上传（会覆盖副本 ydk
                 //中从源卡组直接复制过来的旧 deckId）
-                syncUploadSingleDeck(dest, true);
+                syncUploadSingleDeck(dest, null, true);
                 dialog.dismiss();
                 reloadAndRefresh();
                 selectCategoryAndDeck(targetCatName, ydkFileName);
