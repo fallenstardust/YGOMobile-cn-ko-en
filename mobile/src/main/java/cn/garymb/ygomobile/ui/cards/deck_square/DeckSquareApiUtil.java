@@ -670,6 +670,36 @@ public class DeckSquareApiUtil {
         });
     }
 
+    /**
+     * 分类改名的完整同步（本地目录已改完的情况）：先按 ydk 内 deckId 把本地卡组的分类
+     * （连同卡组名与内容）覆盖上云，再清扫仍以旧分类名存在的云端记录——即本地没有对应
+     * ydk、尚未下载的那部分——让它们跟着改名。
+     * <p>
+     * 两步顺序不能倒：先清扫后上传本地时，清扫会把改名前的旧卡组名按云端当值回写，
+     * 反而盖掉本地刚推上去的新名。
+     */
+    public static void syncCategoryRename(List<File> ydkFiles, List<String> oldDeckPaths,
+                                          String oldCategoryName, String newCategoryName) throws IOException {
+        syncDeckIdentityChange(ydkFiles, oldDeckPaths);
+        renameOnlineDeckCategory(oldCategoryName, newCategoryName);
+    }
+
+    /** {@link #syncCategoryRename} 的异步外壳：未登录跳过，失败只记日志 */
+    public static void syncCategoryRenameAsync(final List<File> ydkFiles, final List<String> oldDeckPaths,
+                                               final String oldCategoryName, final String newCategoryName) {
+        if (needLogin()) {
+            return;
+        }
+        VUiKit.defer().when(() -> {
+            try {
+                syncCategoryRename(ydkFiles, oldDeckPaths, oldCategoryName, newCategoryName);
+            } catch (Exception e) {
+                LogUtil.e(TAG, "同步分类改名失败", e);
+            }
+            return 0;
+        });
+    }
+
     /** 卡组双向同步互斥锁：打开卡组管理页与在线备份页登录后都会触发同步，
      *  并发执行会对共享缓存 getOriginalData() 同时写入、并可能为同一本地卡组
      *  重复申请 deckId，故统一串行化 */
@@ -830,60 +860,10 @@ public class DeckSquareApiUtil {
         VUiKit.defer().when(() -> {
             // 与双向同步/改名同步串行：两边同时拉同一份云端列表各自回写会互相覆盖
             synchronized (SYNC_LOCK) {
-                // 直接从服务器获取最新的在线卡组列表，不依赖 DeckManagerFragment
-                MyDeckResponse result = DeckSquareApiUtil.getUserDecks(loginToken);
-                if (result == null || result.getData() == null) {
-                    throw new RuntimeException("获取用户卡组信息失败");
+                if (pushDeckDeletes(deckFileList, loginToken)) {
+                    //云端记录已删，作废在线备份缓存并重拉，列表不再残留已删条目
+                    refreshOnlineDeckList();
                 }
-
-                List<MyOnlineDeckDetail> onlineDecks = result.getData();
-
-                List<DeckFile> validDeckFiles = deckFileList.stream()
-                        .filter(Objects::nonNull)
-                        .collect(Collectors.toList());
-
-                // 只回传被标记删除的记录：旧写法把整份云端列表（DeckUtil.toDeckItemList）一起上传，
-                // 其余记录的本地路径是按“分类/卡组名”现拼的，拼不到实体文件（云端独有尚未下载、
-                // 本地已改名或换了分类）会被 UploadMyDecks 当成删除，删一个卡组连带误删别的在线备份
-                List<MyOnlineDeckDetail> matchedDecks = new ArrayList<>();
-
-                for (DeckFile deleteDeckFile : validDeckFiles) {
-                    String deckId = deleteDeckFile.getDeckId();
-                    String name = onlineDeckNameOf(deleteDeckFile.getName());
-                    //本地卡组按所在目录名推分类（未分类为空串），与云端存的 deckType 同一口径；
-                    //getDeckTypeName 返回的是界面显示名，对不上服务端
-                    File localFile = deleteDeckFile.getPathFile();
-                    String typeName = localFile != null
-                            ? DeckUtil.deckTypeOfPath(localFile.getAbsolutePath())
-                            : deleteDeckFile.getTypeName();
-
-                    LogUtil.d(TAG, "准备删除卡组：deckId=" + deckId + ", " + typeName + "/" + name);
-
-                    MyOnlineDeckDetail target = findOnlineDeckById(onlineDecks, deckId);
-                    if (target == null && !name.isEmpty()) {
-                        // ydk 里没有 deckId 的老卡组才按名字 + 分类兜底（空名不参与匹配，否则会错删无名记录）
-                        target = findOnlineDeckByName(onlineDecks, name, typeName);
-                    }
-                    if (target == null) {
-                        LogUtil.d(TAG, "云端没有对应记录，跳过删除：" + typeName + "/" + name);
-                        continue;
-                    }
-                    target.setDelete(true);
-                    deleteDeckFile.setDeckId(target.getDeckId());
-                    //命中即从待匹配列表摘掉，避免另一份本地卡组重复认领同一条记录
-                    onlineDecks.remove(target);
-                    matchedDecks.add(target);
-                    LogUtil.d(TAG, "匹配到在线卡组，标记为删除：deckId=" + target.getDeckId());
-                }
-
-                if (matchedDecks.isEmpty()) {
-                    LogUtil.d(TAG, "没有需要删除的在线卡组，不回传任何记录");
-                    return false;
-                }
-
-                UploadMyDecks(DeckUtil.toDeckItemList(matchedDecks), loginToken);
-                //云端记录已删，作废在线备份缓存并重拉，列表不再残留已删条目
-                refreshOnlineDeckList();
                 return true;
             }
         }).fail((e) -> {
@@ -892,6 +872,130 @@ public class DeckSquareApiUtil {
             LogUtil.d(TAG, "卡组删除同步完成");
         });
     }
-
+    
+    /**
+     * 分类删除的完整同步：先按 ydk 内 deckId 精确删掉这些卡组对应的云端记录，再清扫该分类下
+     * 仍存在的云端记录（本地从未下载过的那部分）。
+     * <p>
+     * 少了第二步，玩家删掉的分类会在下一次同步被连目录一起重建回来（saveFileToPath 会 mkdirs），
+     * 表现为“删了又长回来”。ydkFiles 必须在磁盘目录被删之前构造，deckId 是从 ydk 里读的。
+     * 未登录时内部直接跳过。
+     */
+    public static void syncCategoryDeleteAsync(final List<DeckFile> ydkFiles, final String categoryName) {
+        if (emptyIfNull(categoryName).isEmpty() || SharedPreferenceUtil.getServerToken() == null) {
+            LogUtil.w(TAG, "分类名为空或未登录，跳过分类删除同步");
+            return;
+        }
+        LoginToken loginToken = new LoginToken(
+                SharedPreferenceUtil.getServerUserId(),
+                SharedPreferenceUtil.getServerToken()
+        );
+        VUiKit.defer().when(() -> {
+            synchronized (SYNC_LOCK) {
+                boolean deleted = pushDeckDeletes(ydkFiles, loginToken);
+                boolean swept = pushOnlineDeckCategoryDeletes(categoryName, loginToken);
+                if (deleted || swept) {
+                    refreshOnlineDeckList();
+                }
+                return deleted || swept;
+            }
+        }).fail((e) -> {
+            LogUtil.e(TAG, "删除分类失败!", e);
+        }).done((result) -> {
+            LogUtil.d(TAG, "分类删除同步完成: " + categoryName);
+        });
+    }
+    
+    /**
+     * 把待删除的本地卡组对到云端记录上并回传删除（阻塞方法，调用方需已持有 {@link #SYNC_LOCK}）。
+     * <p>
+     * 只回传被标记删除的记录：旧写法把整份云端列表（DeckUtil.toDeckItemList）一起上传，
+     * 其余记录的本地路径是按“分类/卡组名”现拼的，拼不到实体文件（云端独有尚未下载、
+     * 本地已改名或换了分类）会被 UploadMyDecks 当成删除，删一个卡组连带误删别的在线备份。
+     *
+     * @return 是否真的发出了删除请求（一条都没匹配到时返回 false）
+     */
+    private static boolean pushDeckDeletes(List<DeckFile> deckFileList, LoginToken loginToken) throws IOException {
+        if (deckFileList == null || deckFileList.isEmpty()) {
+            return false;
+        }
+        MyDeckResponse result = DeckSquareApiUtil.getUserDecks(loginToken);
+        if (result == null || result.getData() == null) {
+            throw new RuntimeException("获取用户卡组信息失败");
+        }
+    
+        List<MyOnlineDeckDetail> onlineDecks = result.getData();
+    
+        List<DeckFile> validDeckFiles = deckFileList.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+    
+        List<MyOnlineDeckDetail> matchedDecks = new ArrayList<>();
+    
+        for (DeckFile deleteDeckFile : validDeckFiles) {
+            String deckId = deleteDeckFile.getDeckId();
+            String name = onlineDeckNameOf(deleteDeckFile.getName());
+            //本地卡组按所在目录名推分类（未分类为空串），与云端存的 deckType 同一口径；
+            //getDeckTypeName 返回的是界面显示名，对不上服务端
+            File localFile = deleteDeckFile.getPathFile();
+            String typeName = localFile != null
+                    ? DeckUtil.deckTypeOfPath(localFile.getAbsolutePath())
+                    : deleteDeckFile.getTypeName();
+    
+            LogUtil.d(TAG, "准备删除卡组：deckId=" + deckId + ", " + typeName + "/" + name);
+    
+            MyOnlineDeckDetail target = findOnlineDeckById(onlineDecks, deckId);
+            if (target == null && !name.isEmpty()) {
+                // ydk 里没有 deckId 的老卡组才按名字 + 分类兜底（空名不参与匹配，否则会错删无名记录）
+                target = findOnlineDeckByName(onlineDecks, name, typeName);
+            }
+            if (target == null) {
+                LogUtil.d(TAG, "云端没有对应记录，跳过删除：" + typeName + "/" + name);
+                continue;
+            }
+            target.setDelete(true);
+            deleteDeckFile.setDeckId(target.getDeckId());
+            //命中即从待匹配列表摘掉，避免另一份本地卡组重复认领同一条记录
+            onlineDecks.remove(target);
+            matchedDecks.add(target);
+            LogUtil.d(TAG, "匹配到在线卡组，标记为删除：deckId=" + target.getDeckId());
+        }
+    
+        if (matchedDecks.isEmpty()) {
+            LogUtil.d(TAG, "没有需要删除的在线卡组，不回传任何记录");
+            return false;
+        }
+    
+        UploadMyDecks(DeckUtil.toDeckItemList(matchedDecks), loginToken);
+        return true;
+    }
+    
+    /**
+     * 清扫云端仍挂在某个分类下的记录（本地没有对应 ydk、尚未下载的那部分）并回传删除（阻塞方法，
+     * 调用方需已持有 {@link #SYNC_LOCK}）。重复标记服务端幂等。
+     *
+     * @return 是否真的发出了删除请求
+     */
+    private static boolean pushOnlineDeckCategoryDeletes(String categoryName, LoginToken loginToken) throws IOException {
+        MyDeckResponse result = getUserDecks(loginToken);
+        if (result == null || result.getData() == null) {
+            LogUtil.e(TAG, "pushOnlineDeckCategoryDeletes 取在线卡组列表失败");
+            return false;
+        }
+        List<MyOnlineDeckDetail> rest = new ArrayList<>();
+        for (MyOnlineDeckDetail deck : result.getData()) {
+            if (categoryName.equals(deck.getDeckType())) {
+                deck.setDelete(true);
+                rest.add(deck);
+            }
+        }
+        if (rest.isEmpty()) {
+            LogUtil.d(TAG, "云端没有分类为 [" + categoryName + "] 的残留记录");
+            return false;
+        }
+        LogUtil.d(TAG, "清扫分类 [" + categoryName + "] 下的云端残留记录 " + rest.size() + " 条");
+        UploadMyDecks(DeckUtil.toDeckItemList(rest), loginToken);
+        return true;
+    }
 
 }

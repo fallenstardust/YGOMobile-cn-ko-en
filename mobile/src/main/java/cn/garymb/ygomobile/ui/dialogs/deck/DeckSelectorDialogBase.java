@@ -36,6 +36,7 @@ import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.bean.events.DeckFile;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
+import cn.garymb.ygomobile.ui.cards.deck.DeckHistory;
 import cn.garymb.ygomobile.ui.cards.deck.MyDeckItem;
 import cn.garymb.ygomobile.ui.cards.deck_square.DeckSquareApiUtil;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.LoginToken;
@@ -154,7 +155,11 @@ abstract class DeckSelectorDialogBase {
 
         CategoryInfo ci = catInfos.get(selectedCategoryPos[0]);
         int priority = ci.sortPriority;
-        boolean isPackOrAi = (priority <= 1);
+        //卡包与人机的根分类靠 priority 挡，但人机目录（windbot/Decks）下的自定义子分类是 priority 3，
+        //只能按 DeckHistory 的目录口径认（与卡组编辑页 isEditable、决斗内编辑器的只读判定同源）：
+        //这些卡组不在 DeckUtil.getAllYdk 扫的 ygocore/deck 里，一旦改名/移动/新建后被推上云端，
+        //下次同步会被当“云端独有”下载回 deck 目录，等于把人机卡组复制进玩家卡组
+        boolean isPackOrAi = (priority <= 1) || isCategoryReadonly(ci);
         boolean isUncategorized = (priority == 2);
         boolean hasDeck = !selectedDeckPath[0].isEmpty();
 
@@ -164,6 +169,20 @@ abstract class DeckSelectorDialogBase {
         setButtonEnabled(btnRenameDeck, !isPackOrAi && hasDeck);
         setButtonEnabled(btnDeleteDeck, !isPackOrAi && hasDeck);
         setButtonEnabled(btnMoveToCategory, !isPackOrAi && hasDeck);
+    }
+
+    /**
+     * 该分类是否落在只读、不参与在线备份同步的目录里：卡包展示、人机（windbot/Decks）
+     * 及其下的自定义子分类。判定走 {@link DeckHistory} 的目录口径，与各编辑器的 isEditable 同源，
+     * 不能只靠 sortPriority（人机子目录与玩家自建分类同为一档）。
+     */
+    protected boolean isCategoryReadonly(CategoryInfo ci) {
+        if (ci == null) {
+            return true;
+        }
+        String dir = ci.isSystem ? ci.baseDirPath
+                : ci.baseDirPath + "/" + ci.category.categoryName;
+        return DeckHistory.isOutsideSyncScope(dir);
     }
 
     protected void setButtonEnabled(Button btn, boolean enabled) {
@@ -491,16 +510,20 @@ abstract class DeckSelectorDialogBase {
     }
 
     /**
-     * 分类重命名后批量同步其下所有卡组（deckType 发生变化，需按各自 deckId 覆盖云端记录）。
+     * 分类重命名后同步其下所有卡组（deckType 发生变化，需按各自 deckId 覆盖云端记录），
+     * 并带上旧/新分类名去清扫云端仍有旧分类的记录（本地没下载过的那部分）。
      *
-     * @param ydkFiles     分类目录改名后的 ydk 文件
-     * @param oldDeckPaths 与 ydkFiles 一一对应的改名前路径（旧分类目录下同相对位置的 ydk）
+     * @param ydkFiles        分类目录改名后的 ydk 文件
+     * @param oldDeckPaths    与 ydkFiles 一一对应的改名前路径（旧分类目录下同相对位置的 ydk）
+     * @param oldCategoryName 改名前的分类名（旧目录名）
+     * @param newCategoryName 改名后的分类名（新目录名）
      */
-    protected void syncUploadDecks(List<File> ydkFiles, List<String> oldDeckPaths) {
-        if (SharedPreferenceUtil.getServerToken() == null || ydkFiles == null || ydkFiles.isEmpty()) {
+    protected void syncUploadDecks(List<File> ydkFiles, List<String> oldDeckPaths,
+                                   String oldCategoryName, String newCategoryName) {
+        if (SharedPreferenceUtil.getServerToken() == null) {
             return;
         }
-        DeckSquareApiUtil.syncDeckIdentityChangeAsync(ydkFiles, oldDeckPaths);
+        DeckSquareApiUtil.syncCategoryRenameAsync(ydkFiles, oldDeckPaths, oldCategoryName, newCategoryName);
     }
 
     /**
@@ -526,6 +549,22 @@ abstract class DeckSelectorDialogBase {
             deckFileList.add(new DeckFile(ydk));
         }
         DeckSquareApiUtil.deleteDecks(deckFileList);
+    }
+
+    /**
+     * 删除整个分类时同步云端：除按 ydk 内 deckId 精确删除对应记录外，还要清扫该分类下
+     * 本地没有 ydk（尚未下载）的云端残留记录，否则下一次同步会把刚删的目录连卡组一起下载回来。
+     * 同样必须在磁盘文件被删之前调用（DeckFile 要从 ydk 里读 deckId）；目录已空时仍需调用，
+     * 因为云端可能还挂着该分类的记录。
+     */
+    protected void syncDeleteCategoryFromCloud(List<File> ydkFiles, String categoryName) {
+        List<DeckFile> deckFileList = new ArrayList<>();
+        if (ydkFiles != null) {
+            for (File ydk : ydkFiles) {
+                deckFileList.add(new DeckFile(ydk));
+            }
+        }
+        DeckSquareApiUtil.syncCategoryDeleteAsync(deckFileList, categoryName);
     }
 
     /**

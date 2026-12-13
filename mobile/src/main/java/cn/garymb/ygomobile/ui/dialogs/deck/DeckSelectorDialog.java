@@ -595,7 +595,7 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
                             //改名前的路径 = 旧分类目录 + 该 ydk 在新分类目录下的相对位置
                             oldPaths.add(oldDirPath + ydk.getAbsolutePath().substring(newDirPath.length()));
                         }
-                        syncUploadDecks(movedYdks, oldPaths);
+                        syncUploadDecks(movedYdks, oldPaths, ci.category.categoryName, newName);
                         reloadAndRefresh();
                         int newCatIndex = displayCategoryNames.indexOf(newName);
                         if (newCatIndex >= 0) {
@@ -635,8 +635,9 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         dialog.setNegativeButtonText(mStringManager.getSystemString(1212, "取消"));
         dialog.setPositiveButton(v -> {
             File dir = new File(ci.baseDirPath, ci.category.categoryName);
-            //分类删除会连带删除其下所有卡组，需先同步删除云端对应记录（必须在删除磁盘文件前构造 DeckFile）
-            syncDeleteDecksFromCloud(listYdkFilesRecursive(dir));
+            //分类删除会连带删除其下所有卡组，需先同步删除云端对应记录（必须在删除磁盘文件前构造 DeckFile），
+            //并顺带清扫该分类下本地没有 ydk 的云端残留记录，否则下次同步会把目录连卡组一起下载回来
+            syncDeleteCategoryFromCloud(listYdkFilesRecursive(dir), ci.category.categoryName);
             if (deleteFolderRecursive(dir)) {
                 YGOUtil.show(Gravity.CENTER, mStringManager.getSystemString(1338, "删除成功"));
                 reloadAndRefresh();
@@ -797,7 +798,10 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         List<String> otherNames = new ArrayList<>();
         List<CategoryInfo> otherInfos = new ArrayList<>();
         for (int i = 0; i < catInfos.size(); i++) {
-            if (i != selectedCategoryPos[0] && catInfos.get(i).sortPriority > 1) {
+            //目标分类限定在玩家自己的卡组目录里（卡包、人机及其子分类不能当目的地，
+            //否则 ydk 一旦进入这些目录就脱离在线备份范围）
+            if (i != selectedCategoryPos[0] && catInfos.get(i).sortPriority > 1
+                    && !isCategoryReadonly(catInfos.get(i))) {
                 otherNames.add(displayCategoryNames.get(i));
                 otherInfos.add(catInfos.get(i));
             }
@@ -860,7 +864,10 @@ public class DeckSelectorDialog extends DeckSelectorDialogBase {
         List<String> otherNames = new ArrayList<>();
         List<CategoryInfo> otherInfos = new ArrayList<>();
         for (int i = 0; i < catInfos.size(); i++) {
-            if (i != selectedCategoryPos[0] && catInfos.get(i).sortPriority > 1) {
+            //目标分类限定在玩家自己的卡组目录里（卡包、人机及其子分类不能当目的地，
+            //否则 ydk 一旦进入这些目录就脱离在线备份范围）
+            if (i != selectedCategoryPos[0] && catInfos.get(i).sortPriority > 1
+                    && !isCategoryReadonly(catInfos.get(i))) {
                 otherNames.add(displayCategoryNames.get(i));
                 otherInfos.add(catInfos.get(i));
             }

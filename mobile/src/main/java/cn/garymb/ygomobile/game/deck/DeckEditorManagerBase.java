@@ -533,6 +533,17 @@ abstract class DeckEditorManagerBase {
             return;
         }
         File deckFile = new File(AppsSettings.get().getDeckDir(), name + ".ydk");
+        // 目标就是正在编辑的这份 ydk（未分类下沿用原名另存）时，语义上是保存而非新建：
+        // 再申请新 deckId 会让原 deckId 的云端记录失去本地对应，下一次同步会把旧内容
+        // 当“云端独有”下载回同名文件，盖掉刚另存的结果
+        boolean ontoCurrentDeck = currentDeckFilePath != null && !currentDeckFilePath.isEmpty()
+                && deckFile.getAbsolutePath().equals(new File(currentDeckFilePath).getAbsolutePath());
+        // DeckUtils.save 先删后写：撞上另一份 ydk 会把它静默毁掉，那份 ydk 里的 deckId 随之丢失，
+        // 其云端记录变成“云端独有”又在下次同步下载回来，看起来像删不掉、改回去
+        if (deckFile.exists() && !ontoCurrentDeck) {
+            YGOUtil.show(Gravity.TOP, activity.getString(R.string.file_exist));
+            return;
+        }
         boolean result = DeckUtils.save(currentDeck, deckFile);
         if (result) {
             currentDeckFilePath = deckFile.getAbsolutePath();
@@ -550,8 +561,9 @@ abstract class DeckEditorManagerBase {
             if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
             YGOUtil.show(Gravity.TOP, "卡组已保存为：" + name);
             if (listener != null) listener.onDeckSaved();
-            //另存为相当于新建卡组：向云端申请新的 deckId 后再上传（萌卡账号已登录时）
-            syncDeckUploadToCloud(deckFile, true);
+            //另存为相当于新建卡组：向云端申请新的 deckId 后再上传（萌卡账号已登录时）；
+            //原地另存（同名同文件）仍按保存走，沿用 ydk 内已有的 deckId
+            syncDeckUploadToCloud(deckFile, !ontoCurrentDeck);
         }
     }
     /**

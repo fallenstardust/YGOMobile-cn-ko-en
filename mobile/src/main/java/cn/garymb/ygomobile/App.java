@@ -275,32 +275,34 @@ public class App extends GameApplication {
         DeckSquareApiUtil.syncDeckIdentityChangeAsync(deckFile, null);
     }
 
+    /**
+     * native 侧删除分类的同步入口（deck_manager.cpp 在删目录之前调过来）：先按 ydk 内 deckId
+     * 精确删掉对应云端记录，再清扫该分类下本地没有 ydk 的云端残留记录——否则下次同步会把
+     * 刚删掉的目录连卡组一起重建回来。目录为空或已被删时仍需清扫。
+     */
     public void deleteCategoryDecksSync(String categoryName) {
         if (categoryName == null || categoryName.isEmpty()) {
             return;
         }
-        
-        // 获取该分类下的所有卡组文件
+
+        // 获取该分类下仍存在的卡组文件（DeckFile 要从 ydk 里读 deckId，必须在目录被删之前构造）
         File categoryDir = new File(AppsSettings.get().getDeckDir(), categoryName);
-        if (!categoryDir.exists() || !categoryDir.isDirectory()) {
-            return;
-        }
-        
-        File[] ydkFiles = categoryDir.listFiles((dir, name) -> name.toLowerCase().endsWith(".ydk"));
-        if (ydkFiles == null || ydkFiles.length == 0) {
-            return;
-        }
-        
-        // 创建 DeckFile 列表
         List<DeckFile> deckFileList = new ArrayList<>();
-        for (File file : ydkFiles) {
-            DeckFile deckFile = new DeckFile(file);
-            deckFile.setTypeName(categoryName);
-            deckFileList.add(deckFile);
+        File[] ydkFiles = categoryDir.isDirectory()
+                ? categoryDir.listFiles((dir, name) -> name.toLowerCase().endsWith(Constants.YDK_FILE_EX))
+                : null;
+        if (ydkFiles == null) {
+            LogUtil.d("App", "分类目录下没有可读的 ydk（可能已被删），仅按分类名清扫云端记录: " + categoryName);
+        } else {
+            for (File file : ydkFiles) {
+                DeckFile deckFile = new DeckFile(file);
+                deckFile.setTypeName(categoryName);
+                deckFileList.add(deckFile);
+            }
         }
-        
-        // 调用批量删除
-        DeckSquareApiUtil.deleteDecks(deckFileList);
+
+        // 精确删除 + 分类清扫一并交给同一个后台任务（内部与双向同步串行）
+        DeckSquareApiUtil.syncCategoryDeleteAsync(deckFileList, categoryName);
     }
 
     /**
