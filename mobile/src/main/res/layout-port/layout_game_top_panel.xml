@@ -25,6 +25,9 @@
         android:padding="2dp"
         android:visibility="gone">
 
+        <!-- 卡详全部文字支持长按选中复制（用户规格，与横屏 layout_card_detail_panel 同口径）：
+             textIsSelectable 会创建 Editor 接管长按选词，描述里的关键词 ClickableSpan
+             点击仍由 CardInfoBinder 设的 movementMethod 处理 -->
         <TextView
             android:id="@+id/tv_card_name"
             android:layout_width="match_parent"
@@ -36,6 +39,7 @@
             android:padding="2dp"
             android:text="Unknown[999999999]"
             android:textColor="@color/white"
+            android:textIsSelectable="true"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -71,12 +75,14 @@
                         android:layout_gravity="left"
                         android:orientation="vertical">
 
+                        <!-- 属性种族/等级攻守/字段：与卡名同口径支持长按选中文本 -->
                         <TextView
                             android:id="@+id/tv_card_attr"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="[怪兽|效果] 种族/属性"
                             android:textColor="@color/holo_green_bright"
+                            android:textIsSelectable="true"
                             android:textSize="10sp" />
 
                         <TextView
@@ -85,6 +91,7 @@
                             android:layout_height="wrap_content"
                             android:text="[★13] 5000/5000"
                             android:textColor="@color/yellow"
+                            android:textIsSelectable="true"
                             android:textSize="10sp" />
 
                         <TextView
@@ -93,6 +100,7 @@
                             android:layout_height="wrap_content"
                             android:text="字段：????"
                             android:textColor="@color/holo_orange_bright"
+                            android:textIsSelectable="true"
                             android:textSize="10sp"
                             android:visibility="visible" />
                     </LinearLayout>
@@ -120,11 +128,14 @@
                     android:layout_marginTop="4dp"
                     android:layout_weight="1">
 
+                    <!-- 效果文本长按选中：setMovementMethod(LinkMovementMethod) 由 CardInfoBinder
+                         在铺标记文本时设置，关键词点击与长按选词共存；呼吸重建帧在选择期间跳过 -->
                     <TextView
                         android:id="@+id/tv_card_desc"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:textColor="@color/white"
+                        android:textIsSelectable="true"
                         android:textSize="10sp" />
                 </ScrollView>
             </LinearLayout>

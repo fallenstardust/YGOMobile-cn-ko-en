@@ -202,6 +202,7 @@ class CardInfoBinder {
     /** 面板隐藏时由 CardDetailPanel.hide() 调用：收起关键词卡片列表弹窗并清理当前卡引用 */
     void dismissKeywordListDialog() {
         stopGlowBreath();
+        clearPendingDescText();
         dismissKeywordDialog();
         currentDisplayCard = null;
         lastShownClientCard = null;
@@ -229,6 +230,7 @@ class CardInfoBinder {
      */
     void showDefault(boolean opponentCover) {
         stopGlowBreath();
+        clearPendingDescText();
         currentCardCode = -1;
         currentDisplayCard = null;
         lastShownClientCard = null;
@@ -425,6 +427,7 @@ class CardInfoBinder {
     void onDestroy() {
         released = true;
         stopGlowBreath();
+        clearPendingDescText();
         // 挂起的标记刷新（scheduleMarksRefresh 的 40ms 防抖）不得到销毁后再绑一次描述
         mainHandler.removeCallbacks(marksRefreshTick);
         // 静态登记簿通知（发动登记/视角切换）不再摸到已销毁的实例
@@ -434,6 +437,7 @@ class CardInfoBinder {
 
     void showUnknownCard() {
         stopGlowBreath();
+        clearPendingDescText();
         currentCardCode = -1;
         currentDisplayCard = null;
         lastShownClientCard = null;
@@ -601,8 +605,12 @@ class CardInfoBinder {
         // 登记还是记账哪一环断了，在此都能一眼看出（ours/opps 空即可发动没登记，usedIds 空即没记账）
         Log.d(EffectActivatableHints.MARK_TAG, "bind code=" + cardData.Code + " side=" + displayedSide
                 + " refs=" + usedIds.size() + " ourGlow=" + ourGlow + " oppGlow=" + oppGlow);
-        // 纯文本立即显示（描述先可读，不等待任何扫描）；刷新态保留旧标记文本不铺纯文本
-        if (plainFirst) tvCardDesc.setText(desc);
+        // 纯文本立即显示（描述先可读，不等待任何扫描）；刷新态保留旧标记文本不铺纯文本；
+        // 首铺属用户主动换卡，同时清掉选择期间暂存的旧描述，防止旧文本事后覆盖新卡
+        if (plainFirst) {
+            clearPendingDescText();
+            tvCardDesc.setText(desc);
+        }
         // 关键词解析 + 高亮 spannable 构建 + queryable 判定（缓存未命中为全卡表扫描）+
         // 关联卡片计算一律在后台线程执行：此前在主线程逐关键词做全表扫描，连续点卡时
         // 主线程被反复阻塞（表现为点卡无响应“卡死”），且与后台线程并发读写普通 HashMap
@@ -623,8 +631,18 @@ class CardInfoBinder {
             List<Card> related = relatedCards(card, keywords);
             mainHandler.post(() -> {
                 if (released || gen != bindGen || tvCardDesc == null) return;
-                tvCardDesc.setText(marked);
-                tvCardDesc.setMovementMethod(LinkMovementMethod.getInstance());
+                // 标记刷新（plainFirst=false）恰逢长按选中文本：不重设文本（setText 会清空
+                // 选区打断复制，用户规格：卡详全部文字可长按选中），暂存到选毕后落地；
+                // 新卡绑定（plainFirst=true）是用户主动换卡，照常立即替换
+                if (!plainFirst && tvCardDesc.hasSelection()) {
+                    pendingDescText = marked;
+                    mainHandler.removeCallbacks(pendingDescApplyTick);
+                    mainHandler.postDelayed(pendingDescApplyTick, PENDING_DESC_POLL_MS);
+                } else {
+                    pendingDescText = null;
+                    tvCardDesc.setText(marked);
+                    tvCardDesc.setMovementMethod(LinkMovementMethod.getInstance());
+                }
                 // 背景呼吸驱动环（新规格1/2）：EffectBgBreathSpan 的相位按 uptimeMillis 现算，
                 // 而 TextView 缓存 Layout、单纯 invalidate 不重跑 updateDrawState，须按帧
                 // 重 setText 重建；本文无呼吸段则停环防无谓重绘（showDefault 等入口已各自停）
@@ -1164,10 +1182,42 @@ class CardInfoBinder {
                     || ((android.text.Spanned) t).getSpans(0, t.length(), EffectBgBreathSpan.class).length == 0) {
                 return;
             }
+            // 长按选中文本期间跳过重建（用户规格：卡详全部文字可长按选中；setText 会清空
+            // 选区打断复制），选区消失后的下一帧自动恢复呼吸
+            if (tvCardDesc.hasSelection()) {
+                mainHandler.postDelayed(this, GLOW_BREATH_FRAME_MS);
+                return;
+            }
             tvCardDesc.setText(new SpannableStringBuilder(t));
             mainHandler.postDelayed(this, GLOW_BREATH_FRAME_MS);
         }
     };
+
+    /** 长按选中描述文本期间暂存的待铺新文本：setText 会清空选区打断复制，
+     *  故标记刷新先存下、等选区消失后再落地 */
+    private CharSequence pendingDescText;
+    /** 暂存文本落地轮询间隔：选择态下复查一次，选毕即铺入并停轮询 */
+    private static final long PENDING_DESC_POLL_MS = 100L;
+    private final Runnable pendingDescApplyTick = new Runnable() {
+        @Override
+        public void run() {
+            if (tvCardDesc == null || pendingDescText == null) return;
+            if (tvCardDesc.hasSelection()) {
+                mainHandler.postDelayed(this, PENDING_DESC_POLL_MS);
+                return;
+            }
+            CharSequence text = pendingDescText;
+            pendingDescText = null;
+            tvCardDesc.setText(text);
+            tvCardDesc.setMovementMethod(LinkMovementMethod.getInstance());
+        }
+    };
+
+    /** 清掉暂存描述文本与落地轮询（换卡/清空面板时调用，防止旧文本事后覆盖新内容） */
+    private void clearPendingDescText() {
+        pendingDescText = null;
+        mainHandler.removeCallbacks(pendingDescApplyTick);
+    }
 
     private void startGlowBreath() {
         mainHandler.removeCallbacks(glowBreathTick);

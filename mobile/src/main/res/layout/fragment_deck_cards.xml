@@ -253,10 +253,13 @@
                     android:orientation="vertical">
                     <!-- 批量模式按钮行：「撤销/重做/批量删除」(layout_deck_undo_redo) 与其右侧的「退出多选模式」按钮。
                          退出键必须摆在本横向容器里而不是 layout_deck_undo_redo 内部：那行矩形同时是整组拖动
-                         “拖到此处删除”的落点区（DeckBatchEditController#setDeleteZone），拖到退出键上不该误删卡片 -->
+                         “拖到此处删除”的落点区（DeckBatchEditController#setDeleteZone），拖到退出键上不该误删卡片。
+                         本行在本列（宽度由下方导航键行决定）内水平居中显示（用户规格：撤回/重做/多选
+                         竖屏下需在所在行布局居中），避免按钮总数少于导航键时整组贴列左缘偏左 -->
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
                         android:layout_marginBottom="20dp"
                         android:clipChildren="false"
                         android:clipToPadding="false"
