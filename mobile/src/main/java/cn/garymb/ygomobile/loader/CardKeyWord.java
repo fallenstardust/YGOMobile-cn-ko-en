@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 
 import ocgcore.DataManager;
+import ocgcore.MultiLangData;
 import ocgcore.data.Card;
 
 public class CardKeyWord {
@@ -104,12 +105,16 @@ public class CardKeyWord {
         private final boolean exclude;
         private final String word;
         private final long setcode;
+        /** 多语言关键词命中集合（用户规格：其他语言卡名/描述含该词）：构造时取一次，
+         *  逐卡检查只做 O(1) 集合查找 */
+        private final java.util.Set<Integer> multiLangHits;
 
         //包含系列，或者包含名字、描述
         public NameFilter(@NonNull String word, boolean exclude, boolean onlyText) {
             this.setcode = onlyText ? 0 : DataManager.get().getStringManager().getSetCode(word, true);
             this.exclude = exclude;
             this.word = word.toLowerCase(Locale.US);
+            this.multiLangHits = MultiLangData.get().findOtherLangCodesByKeyword(this.word);
             if (this.setcode > 0) {
                 Log.d(TAG, "filter:setcode=" + setcode + ", exclude=" + exclude + ", word=" + word);
             }
@@ -117,7 +122,8 @@ public class CardKeyWord {
 
         @Override
         public boolean isValid(Card card) {
-            boolean ret = (setcode != 0 && card.isSetCode(setcode)) || card.containsName(word) || card.containsDesc(word);
+            boolean ret = (setcode != 0 && card.isSetCode(setcode)) || card.containsName(word)
+                    || card.containsDesc(word) || multiLangHits.contains(card.Code);
             if (exclude) {
                 return !ret;
             } else {

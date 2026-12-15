@@ -39,6 +39,7 @@ import cn.garymb.ygomobile.ui.dialogs.deck.EffectCategoryPopupWindow;
 import cn.garymb.ygomobile.ui.dialogs.deck.LinkMarkerPopupWindow;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
+import ocgcore.MultiLangData;
 import ocgcore.PackManager;
 import ocgcore.StringManager;
 import ocgcore.data.Card;
@@ -821,6 +822,10 @@ public abstract class CardSearcherManagerBase {
                 if (card.Desc != null && card.Desc.toLowerCase().contains(searchText))
                     matched = true;
                 if (String.valueOf(card.Code).equals(searchText)) matched = true;
+                // 用户规格：搜索卡片支持用其他语言关键词命中（卡名/描述含其他语言文本，带缓存）
+                if (!matched && MultiLangData.get()
+                        .findOtherLangCodesByKeyword(searchText).contains(card.Code))
+                    matched = true;
             }
             if (exclude && matched) return false;
             if (!exclude && !matched) return false;

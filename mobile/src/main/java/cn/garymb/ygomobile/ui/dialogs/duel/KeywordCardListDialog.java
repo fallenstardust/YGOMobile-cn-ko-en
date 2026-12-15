@@ -35,6 +35,7 @@ import cn.garymb.ygomobile.utils.DialogScale;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import ocgcore.DataManager;
+import ocgcore.MultiLangData;
 import ocgcore.StringManager;
 import ocgcore.data.Card;
 
@@ -411,6 +412,10 @@ public class KeywordCardListDialog {
         if (cards == null) return results;
         long setcode = stringManager.getSetCode(keyword, true);
         Set<Card> matchingCards = new HashSet<>();
+        // 用户规格：高亮词查询支持其他语言关键词（卡名/描述含任一非主语言文本的卡码集合
+        // 带缓存）：外文引号词也能命中卡片并判为可查询（蓝色高亮）
+        Set<Integer> multiLangHits = MultiLangData.get().findOtherLangCodesByKeyword(
+                keyword.toLowerCase(java.util.Locale.ROOT));
         List<Long> cardInfoSetCodes = new ArrayList<>();
         for (int i = 0; i < cards.size(); i++) {
             Card card = cards.valueAt(i);
@@ -423,7 +428,8 @@ public class KeywordCardListDialog {
                 matchingCards.add(card);
             }
             if ((card.Name != null && card.Name.contains(keyword))
-                    || (card.Desc != null && card.Desc.contains(keyword))) {
+                    || (card.Desc != null && card.Desc.contains(keyword))
+                    || multiLangHits.contains(card.Code)) {
                 matchingCards.add(card);
             }
         }
