@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -63,6 +64,11 @@ import ocgcore.enums.LimitType;
  * - {@link DeckEditorHistoryPanel}：侧边按钮列上的撤销/重做（与卡组编辑页共用同一份历史）
  */
 public class DeckEditorManager extends DeckEditorManagerMid implements CardDragHelper.DropHandler {
+
+    /** 非卡组区按下后滑过卡组卡片时的详情浏览是否开启（本次手势） */
+    private boolean hoverBrowseActive;
+    /** 本次按住浏览最近一次展示过详情的卡片视图，仅命中卡片变化时才刷新详情 */
+    private CardView hoverLastCardView;
 
     public DeckEditorManager(Activity activity, ImageLoader imageLoader, CardDetailPanel cardDetailPanel) {
         this.activity = activity;
@@ -210,5 +216,91 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
      */
     public void releaseHistoryListener() {
         if (historyPanel != null) historyPanel.release();
+    }
+
+    /**
+     * 卡组编辑态全局触摸观察（由 YGOProActivity 派发点非消费式转发）：
+     * 手指从非卡组区按下后划过卡组区时，命中路径上的卡片逐个刷新卡片详情。
+     * 起点落在卡组区内（点卡/拖卡/长按多选手势）时不开启；移到空白处保持上一张卡详情。
+     */
+    public void onEditorTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                hoverLastCardView = null;
+                hoverBrowseActive = !isPointInDeckArea(event.getRawX(), event.getRawY());
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (!hoverBrowseActive) return;
+                // 拖拽进行中不改卡片详情（网格内拖卡/搜索列表拖入均走各自拖拽逻辑）
+                if (dragHelper != null && dragHelper.isDragging()) return;
+                CardView hit = findDeckCardViewAt(event.getRawX(), event.getRawY());
+                if (hit != null && hit != hoverLastCardView) {
+                    Card card = hit.getCard();
+                    if (card != null) {
+                        hoverLastCardView = hit;
+                        showCardInfo(card);
+                    }
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                hoverBrowseActive = false;
+                hoverLastCardView = null;
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** 按下点是否在卡组区（三个可见卡组网格的外接范围）；竖屏展开的搜索结果抽屉覆盖区域按非卡组区处理 */
+    private boolean isPointInDeckArea(float rawX, float rawY) {
+        if (layoutSearchDrawer != null && searchDrawerOpen
+                && isPointInScreenBounds(layoutDeckRightPanel, rawX, rawY)) {
+            return false;
+        }
+        return dropHandler != null && dropHandler.insideDeckArea(rawX, rawY);
+    }
+
+    /** 按屏幕坐标命中卡组三区内的卡片视图，未命中返回 null */
+    private CardView findDeckCardViewAt(float rawX, float rawY) {
+        if (layoutSearchDrawer != null && searchDrawerOpen
+                && isPointInScreenBounds(layoutDeckRightPanel, rawX, rawY)) {
+            return null;
+        }
+        CardView hit = findCardViewAt(cgvMain, rawX, rawY);
+        if (hit != null) return hit;
+        hit = findCardViewAt(cgvExtra, rawX, rawY);
+        if (hit != null) return hit;
+        return findCardViewAt(cgvSide, rawX, rawY);
+    }
+
+    private static CardView findCardViewAt(CardGroupView group, float rawX, float rawY) {
+        if (group == null || group.getVisibility() != View.VISIBLE || !group.isShown()) return null;
+        int[] loc = new int[2];
+        group.getLocationOnScreen(loc);
+        float x = rawX - loc[0];
+        float y = rawY - loc[1];
+        if (x < 0 || y < 0 || x >= group.getWidth() || y >= group.getHeight()) return null;
+        for (int i = group.getChildCount() - 1; i >= 0; i--) {
+            View child = group.getChildAt(i);
+            if (!(child instanceof CardView) || child.getVisibility() != View.VISIBLE) continue;
+            if (x >= child.getLeft() && x < child.getRight()
+                    && y >= child.getTop() && y < child.getBottom()) {
+                CardView cardView = (CardView) child;
+                if (cardView.getCard() != null) return cardView;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isPointInScreenBounds(View view, float rawX, float rawY) {
+        if (view == null || view.getVisibility() != View.VISIBLE || !view.isShown()
+                || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            return false;
+        }
+        int[] loc = new int[2];
+        view.getLocationOnScreen(loc);
+        return rawX >= loc[0] && rawX < loc[0] + view.getWidth()
+                && rawY >= loc[1] && rawY < loc[1] + view.getHeight();
     }
 }

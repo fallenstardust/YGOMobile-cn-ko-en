@@ -462,6 +462,10 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
             fieldCtl.onFieldTouchForChat(ev);
             if (down) fieldCtl.hideFieldStatusTip();
         }
+        if (layoutDeckEditor != null && layoutDeckEditor.getVisibility() == View.VISIBLE
+                && deckEditorManager != null) {
+            deckEditorManager.onEditorTouchEvent(ev);
+        }
         if (down) {
             // 屏幕点与 DragFrameLayout 的归属判定同源：由「Activity 视图布局坐标 + 窗口原点」
             // 推导，不与 getRawX/getRawY 混基准——沉浸式切换、虚拟键显隐、窗口平移后 raw
