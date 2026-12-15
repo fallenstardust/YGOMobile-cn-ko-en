@@ -293,8 +293,9 @@ public:
      * 成功后不再读本地副本；失败则保持未打开，由调用方回落本地 <root>/scripts.zip。
      */
     void ensureOpenAsset(const char* assetPath) {
-        if (m_asset != nullptr)
-            return;     // 进程内 APK asset 不可变，已打开即复用
+        if (m_asset != nullptr || m_assetTried)
+            return;     // 已打开复用；进程内 APK asset 不可变，失败也只试一次
+        m_assetTried = true;
         if (g_assetManager == nullptr || assetPath == nullptr || assetPath[0] == '\0')
             return;
         AAsset* asset = AAssetManager_open(g_assetManager, assetPath, AASSET_MODE_RANDOM);
@@ -510,6 +511,8 @@ private:
 
     int m_fd = -1;
     AAsset* m_asset = nullptr;
+    /** asset 主档案是否已尝试打开（同进程只试一次，失败后不再反复 AAssetManager_open） */
+    bool m_assetTried = false;
     std::string m_path;
     off_t m_size = 0;
     time_t m_mtime = 0;
@@ -767,8 +770,9 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
         // ③ 主脚本档案 scripts.zip：主源改为 APK assets/data/scripts.zip（经 AssetManager
         // 直读，顺序仍在卡包之后、主散目录之前）；asset 不可用时回落本地 <root>/scripts.zip
         g_scriptsZip.ensureOpenAsset(SCRIPTS_ZIP_ASSET);
-        if (!g_scriptsZip.isOpen())
-            g_scriptsZip.ensureOpen(g_scriptsZipPath);
+        // asset 已打开时 ensureOpen 开头直接返回；asset 不可用时走本地旧档（保持原有
+        // size+mtime 变化自查，与原 scripts.zip 读取行为一致）
+        g_scriptsZip.ensureOpen(g_scriptsZipPath);
         ref = g_scriptsZip.findScript(bare);
         if (ref != nullptr) {
             const int n = g_scriptsZip.read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
