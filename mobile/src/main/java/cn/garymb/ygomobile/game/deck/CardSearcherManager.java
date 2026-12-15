@@ -25,10 +25,12 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.loader.CardLoader;
 import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerAdapter;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerItem;
+import cn.garymb.ygomobile.ui.cards.CardFavorites;
 import cn.garymb.ygomobile.ui.dialogs.deck.EffectCategoryPopupWindow;
 import cn.garymb.ygomobile.ui.dialogs.deck.LinkMarkerPopupWindow;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -47,8 +49,9 @@ import ocgcore.enums.LimitType;
 * */
 public class CardSearcherManager extends CardSearcherManagerBase {
 
-    public CardSearcherManager(Activity activity) {
+    public CardSearcherManager(Activity activity, CardLoader cardLoader) {
         super(activity);
+        this.cardLoader = cardLoader;
     }
 
     public void bindViews(View root) {
@@ -61,6 +64,7 @@ public class CardSearcherManager extends CardSearcherManagerBase {
         spinnerFilterLimit = root.findViewById(R.id.spinner_filter_limit);
         spinnerSortType = root.findViewById(R.id.spinner_sort_type);
         btnResultViewMode = root.findViewById(R.id.btn_deck_result_view_mode);
+        btnFavorite = root.findViewById(R.id.btn_deck_favorite);
         etAttack = root.findViewById(R.id.et_filter_attack);
         etDefense = root.findViewById(R.id.et_filter_defense);
         etStar = root.findViewById(R.id.et_filter_star);
@@ -93,6 +97,7 @@ public class CardSearcherManager extends CardSearcherManagerBase {
         // 新建/旋转重建的适配器都从 0 档起步，按当前禁限下拉补一次独有标识档位
         applyAvailDisplay();
         refreshResultViewModeIcon();
+        refreshFavoriteButton();
         applyResultLayout();
         // 新建视图树时按当前结果数先刷一次计数格：空结果也走「搜索结果: 0」前缀口径，
         // 不残留 XML 默认的裸数字
@@ -296,11 +301,17 @@ public class CardSearcherManager extends CardSearcherManagerBase {
             if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
             toggleResultViewMode();
         });
+        if (btnFavorite != null) btnFavorite.setOnClickListener(v -> {
+            if (soundManager != null) soundManager.playSoundEffect(SoundManager.SFX.BUTTON);
+            toggleFavoriteResults();
+        });
+        refreshFavoriteButton();
         setupKeywordInput();
     }
 
     // === 对应 deck_con.cpp: StartFilter / FilterCards ===
     public void startFilter() {
+        resetFavoriteState();
         if (pendingKeywordSearch != null) {
             mainHandler.removeCallbacks(pendingKeywordSearch);
             pendingKeywordSearch = null;
@@ -479,6 +490,7 @@ public class CardSearcherManager extends CardSearcherManagerBase {
      * 防抖关键词搜索，并用新搜索代号同步提交，避免与进行中的异步筛选互相覆盖。
      */
     public void showRelatedCards(List<Card> cards) {
+        resetFavoriteState();
         notifySearchStarted();
         if (pendingKeywordSearch != null) {
             mainHandler.removeCallbacks(pendingKeywordSearch);
@@ -487,5 +499,29 @@ public class CardSearcherManager extends CardSearcherManagerBase {
         List<Card> results = cards == null ? new ArrayList<>() : new ArrayList<>(cards);
         Collections.sort(results, buildSortComparator());
         applySearchResults(searchGeneration.incrementAndGet(), results);
+    }
+
+    /** 收藏夹与搜索结果列表互切：退出收藏时按当前筛选条件重跑搜索还原结果列表 */
+    private void toggleFavoriteResults() {
+        if (showFavorite) {
+            showFavorite = false;
+            refreshFavoriteButton();
+            startFilter();
+            return;
+        }
+        showFavorite = true;
+        refreshFavoriteButton();
+        showFavoriteResults();
+    }
+
+    /** 展示收藏夹列表：取消挂起的防抖搜索，按当前排序档位展示收藏卡片 */
+    private void showFavoriteResults() {
+        if (pendingKeywordSearch != null) {
+            mainHandler.removeCallbacks(pendingKeywordSearch);
+            pendingKeywordSearch = null;
+        }
+        List<Card> favorites = CardFavorites.get().getCards(cardLoader);
+        Collections.sort(favorites, buildSortComparator());
+        applySearchResults(searchGeneration.incrementAndGet(), favorites);
     }
 }

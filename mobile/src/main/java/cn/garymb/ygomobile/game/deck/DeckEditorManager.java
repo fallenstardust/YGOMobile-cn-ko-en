@@ -74,7 +74,7 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
         // 供拖拽拾起/放置音效（CARD_PICK/CARD_DROP）使用
         this.soundManager = ((YGOProActivity) activity).getSoundManager();
         this.dragHelper = new CardDragHelper(activity, this, soundManager);
-        this.cardSearcherManager = new CardSearcherManager(activity);
+        this.cardSearcherManager = new CardSearcherManager(activity, cardLoader);
         this.gridLayout = new DeckGridLayoutApplier(this);
         this.statsPanel = new DeckStatsPanel(this);
         this.dropHandler = new DeckDropHandler(this);

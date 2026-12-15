@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.loader.CardLoader;
 import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerAdapter;
@@ -95,6 +96,11 @@ public abstract class CardSearcherManagerBase {
      * 图标始终表示当前模式，开关状态按本页设置项持久化
      */
     protected ImageButton btnResultViewMode;
+    /** 搜索结果列的收藏夹开关键：空心星=搜索结果，实心星=展示收藏列表，点击两态互切 */
+    protected ImageButton btnFavorite;
+    protected boolean showFavorite;
+    /** 收藏夹加载用的卡牌加载器（由 DeckEditorManager 注入，与卡组读取共用） */
+    protected CardLoader cardLoader;
     protected SimpleSpinnerAdapter attrAdapter, raceAdapter;
     protected EditText etAttack, etDefense, etStar, etScale, etKeyword;
     protected Button btnFilterEffect, btnFilterSearch, btnFilterClear, btnFilterMarks;
@@ -191,6 +197,23 @@ public abstract class CardSearcherManagerBase {
         if (btnResultViewMode == null || searchAdapter == null) return;
         btnResultViewMode.setImageResource(searchAdapter.isGridLayout()
                 ? R.drawable.ic_view_grid_24 : R.drawable.ic_view_list_24);
+    }
+
+    /** 收藏星标按钮的图标状态：实心星=正在展示收藏列表，空心星=搜索结果 */
+    protected void refreshFavoriteButton() {
+        if (btnFavorite != null) {
+            btnFavorite.setSelected(showFavorite);
+        }
+    }
+
+    /** 普通搜索/清空/跳转结果时退出收藏列表态并复位星标按钮 */
+    protected void resetFavoriteState() {
+        showFavorite = false;
+        refreshFavoriteButton();
+    }
+
+    public boolean isShowFavorite() {
+        return showFavorite;
     }
 
     public DeckCardAdapter getSearchAdapter() {
@@ -542,6 +565,7 @@ public abstract class CardSearcherManagerBase {
         if (linkMarkerPopup != null && linkMarkerPopup.isShowing()) linkMarkerPopup.dismiss();
         if (effectCategoryPopup != null && effectCategoryPopup.isShowing())
             effectCategoryPopup.dismiss();
+        resetFavoriteState();
         searchResults.clear();
         showSearchResultCount(0);
         if (searchAdapter != null) searchAdapter.setCards(searchResults);

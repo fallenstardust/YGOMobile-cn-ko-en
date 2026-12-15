@@ -1032,6 +1032,19 @@
                                 android:textColor="@color/white"
                                 android:textSize="8sp" />
 
+                            <!-- 收藏夹开关（与卡查页、卡组编辑页结果区顶行同款）：
+                                 空心星=搜索结果，实心星=正在展示收藏列表，点击在收藏夹与搜索结果间切换 -->
+                            <ImageButton
+                                android:id="@+id/btn_deck_favorite"
+                                android:layout_width="15dp"
+                                android:layout_height="match_parent"
+                                android:layout_marginStart="2dp"
+                                android:background="@drawable/ic_radius_bg"
+                                android:contentDescription="@string/my_favorites"
+                                android:padding="1dp"
+                                android:scaleType="fitCenter"
+                                android:src="@drawable/selector_favorite" />
+
                             <!-- 搜索结果展现模式切换键（与卡查页、卡组编辑页同一语义）：
                                  图标始终显示当前模式（列表态 ic_view_list_24，宫格态 ic_view_grid_24），
                                  开关状态按本页设置项持久化，接线与显隐见 CardSearcherManager -->
