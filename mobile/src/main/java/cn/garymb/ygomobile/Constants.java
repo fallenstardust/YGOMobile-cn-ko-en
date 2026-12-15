@@ -160,6 +160,13 @@ public interface Constants {
     String CORE_REPLAY_PATH = "replay";
     String CORE_SCRIPTS_ZIP = "scripts.zip";
     String CORE_PICS_ZIP = "pics.zip";
+    /**
+     * native 档案挂载列表的 asset 标记前缀："asset:" 后接 assets 内相对路径（如
+     * "asset:data/pics.zip"）。主资源 pics.zip / scripts.zip 改为直接读 APK assets，
+     * gframe（game.cpp）对带该前缀的条目经 irrlicht AndroidAssetFileArchive 打开后按
+     * ZIP 挂载；仍排在卡包档案之后，优先级顺序不变
+     */
+    String ASSET_ARCHIVE_PREFIX = "asset:";
     String CORE_SKIN_COVER = "cover.jpg";
     String CORE_SKIN_COVER2 = "cover2.jpg";
     String CORE_SKIN_BG = "bg.jpg";

@@ -12,9 +12,10 @@
  *     prefer_expansion_script=1 时的“expansions 散文件 ＞ 卡包档案 ＞ 主脚本档案 ＞
  *     主散目录”语义）：卡片脚本先查 <root>/expansions/script/（手工调试散文件），再按
  *     包名字典序**降序**就地查各卡包 zip/ypk 里 script 目录下的 lua（靠后的包优先），再查
- *     <root>/scripts.zip（主脚本档案），最后回落 <root>/script/；非卡片脚本（single/ 等）
- *     保持主目录优先、expansions 兜底。所有档案都只扫中央目录建索引 + pread/inflate
- *     就地取，不需要任何落地解压。
+ *     主脚本档案（主源改为 APK assets/data/scripts.zip，经 JNI 传入的 AssetManager
+ *     直读；asset 不可用时回落 <root>/scripts.zip），最后回落 <root>/script/；非卡片
+ *     脚本（single/ 等）保持主目录优先、expansions 兜底。所有档案都只扫中央目录建索引 +
+ *     pread/AAsset/inflate 就地取，不需要任何落地解压。
  * 决斗消息循环由 Java 侧（ServerDuel）驱动，本层只做无状态转发。
  */
 #include <jni.h>
@@ -34,6 +35,8 @@
 #include <unistd.h>
 #include <zlib.h>
 #include <android/log.h>
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
 #include <signal.h>
 #include <unwind.h>
 #include <time.h>
@@ -66,6 +69,10 @@ constexpr uint32_t CD_SIG = 0x02014b50u;           // 中央目录条目
 constexpr uint32_t LF_SIG = 0x04034b50u;           // 本地文件头
 constexpr uint16_t ZIP_STORED = 0;
 constexpr uint16_t ZIP_DEFLATED = 8;
+// APK assets 内的主脚本档案（scripts.zip 主源）：由 JNI 传入的 AssetManager 直读；
+// asset 不可用时回落本地 g_scriptsZipPath（<root>/scripts.zip）
+constexpr const char* SCRIPTS_ZIP_ASSET = "data/scripts.zip";
+AAssetManager* g_assetManager = nullptr;
 
 inline uint16_t rd16(const unsigned char* p) {
     return static_cast<uint16_t>(p[0] | (p[1] << 8));
@@ -251,9 +258,11 @@ public:
     /**
      * 按 size+mtime 自查后保证索引就绪：档案换了（升级覆盖、首装时拷贝晚于引擎 init）就
      * 重建；档案还不存在则清空索引，让读取回落到实体目录。不缓存“失败”，代价只是一次
-     * stat（微秒级）。
+     * stat（微秒级）。已用 asset 直读主档案时不再切回本地副本。
      */
     void ensureOpen(const std::string& path) {
+        if (m_asset != nullptr)
+            return;
         struct stat st{};
         if (path.empty() || ::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
             reset();
@@ -265,8 +274,8 @@ public:
         const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
         if (fd < 0)
             return;
-        if (buildIndex(fd, st.st_size)) {
-            m_fd = fd;
+        m_fd = fd;
+        if (buildIndex(st.st_size)) {
             m_path = path;
             m_size = st.st_size;
             m_mtime = st.st_mtime;
@@ -275,10 +284,42 @@ public:
             return;
         }
         reset();
-        ::close(fd);
     }
 
-    bool isOpen() const { return m_fd >= 0; }
+    /**
+     * 打开 APK assets 内的 ZIP 档案（主脚本 data/scripts.zip）并建索引：经 JNI 传入的
+     * AssetManager 用 AAssetManager_open(AASSET_MODE_RANDOM) 直读（APK 中 zip 为
+     * noCompress stored 资产，AAsset_seek 支持随机读，与本地 fd 的 pread 等价）。
+     * 成功后不再读本地副本；失败则保持未打开，由调用方回落本地 <root>/scripts.zip。
+     */
+    void ensureOpenAsset(const char* assetPath) {
+        if (m_asset != nullptr)
+            return;     // 进程内 APK asset 不可变，已打开即复用
+        if (g_assetManager == nullptr || assetPath == nullptr || assetPath[0] == '\0')
+            return;
+        AAsset* asset = AAssetManager_open(g_assetManager, assetPath, AASSET_MODE_RANDOM);
+        if (asset == nullptr)
+            return;
+        const off_t size = AAsset_getLength(asset);
+        if (size <= 0) {
+            AAsset_close(asset);
+            return;
+        }
+        reset();        // 若之前开过本地副本，先释放（asset 为主源）
+        m_asset = asset;
+        m_path = assetPath;
+        m_size = size;
+        m_mtime = 0;
+        if (buildIndex(size)) {
+            __android_log_print(ANDROID_LOG_INFO, ENGINE_TAG,
+                                "asset 档案索引 lua %zu 条、cdb %zu 条：%s",
+                                m_index.size(), m_cdbs.size(), assetPath);
+            return;
+        }
+        reset();
+    }
+
+    bool isOpen() const { return m_fd >= 0 || m_asset != nullptr; }
 
     const std::vector<std::pair<std::string, ZipEntryRef>>& cdbs() const { return m_cdbs; }
 
@@ -296,17 +337,17 @@ public:
 
     /** 就地解出条目到 out（容量 cap），返回字节数；失败返回 -1（调用方回落实体目录） */
     int read(const ZipEntryRef& ref, unsigned char* out, size_t cap) const {
-        if (m_fd < 0 || ref.rawSize >= cap)
+        if (!isOpen() || ref.rawSize >= cap)
             return -1;
         if (ref.method == ZIP_STORED) {
-            // stored：档案里就是原始字节，一次 pread 搞定，连 inflate 都没有
-            return preadAll(m_fd, out, ref.compSize, static_cast<off_t>(ref.dataOffset))
+            // stored：档案里就是原始字节，一次 pread/AAsset 读搞定，连 inflate 都没有
+            return readAt(out, ref.compSize, ref.dataOffset)
                     ? static_cast<int>(ref.compSize) : -1;
         }
         if (ref.method != ZIP_DEFLATED)
             return -1;
         std::vector<unsigned char> comp(ref.compSize);
-        if (!preadAll(m_fd, comp.data(), comp.size(), static_cast<off_t>(ref.dataOffset)))
+        if (!readAt(comp.data(), comp.size(), ref.dataOffset))
             return -1;
         z_stream zs{};
         if (inflateInit2(&zs, -MAX_WBITS) != Z_OK)    // raw deflate（zip 条目无 zlib 头）
@@ -322,10 +363,34 @@ public:
     }
 
 private:
+    /** 从档案绝对偏移 off 读满 n 字节：文件 fd 走 pread，asset 走 seek+分块 read */
+    bool readAt(void* buf, size_t n, uint64_t off) const {
+        unsigned char* p = static_cast<unsigned char*>(buf);
+        if (m_asset != nullptr) {
+            if (off > static_cast<uint64_t>(m_size))
+                return false;
+            if (AAsset_seek(m_asset, static_cast<off_t>(off), SEEK_SET) < 0)
+                return false;
+            while (n > 0) {
+                const size_t chunk = n > 0x10000u ? 0x10000u : n;
+                const int got = AAsset_read(m_asset, p, chunk);
+                if (got <= 0)
+                    return false;
+                p += got;
+                n -= static_cast<size_t>(got);
+            }
+            return true;
+        }
+        return m_fd >= 0 && preadAll(m_fd, p, n, static_cast<off_t>(off));
+    }
+
     void reset() {
         if (m_fd >= 0)
             ::close(m_fd);
         m_fd = -1;
+        if (m_asset != nullptr)
+            AAsset_close(m_asset);
+        m_asset = nullptr;
         m_path.clear();
         m_size = 0;
         m_mtime = 0;
@@ -338,10 +403,10 @@ private:
      * 条目名布局全兼容：裸文件名、script/ 前缀、./script/ 前缀；pics/ 与 pack/ 等其
      * 它条目不进决斗索引（卡图由 Java 侧查包，卡组列表另有入口）。
      */
-    bool buildIndex(int fd, off_t size) {
+    bool buildIndex(off_t size) {
         const size_t tailLen = size < 0x11000 ? static_cast<size_t>(size) : 0x11000u;
         std::vector<unsigned char> tail(tailLen);
-        if (!preadAll(fd, tail.data(), tailLen, size - static_cast<off_t>(tailLen)))
+        if (!readAt(tail.data(), tailLen, static_cast<uint64_t>(size - static_cast<off_t>(tailLen))))
             return false;
         const unsigned char* eocd = nullptr;
         for (size_t i = tail.size(); i >= 22; --i) {
@@ -361,13 +426,13 @@ private:
             if (cdOffset < 20)
                 return false;
             unsigned char loc[20];
-            if (!preadAll(fd, loc, sizeof loc, static_cast<off_t>(cdOffset) - 20))
+            if (!readAt(loc, sizeof loc, cdOffset - 20))
                 return false;
             if (rd32(loc) != EOCD64_LOC_SIG)
                 return false;
             const uint64_t z64Off = rd64(loc + 8);
             unsigned char z64[56];
-            if (!preadAll(fd, z64, sizeof z64, static_cast<off_t>(z64Off)))
+            if (!readAt(z64, sizeof z64, z64Off))
                 return false;
             if (rd32(z64) != EOCD64_SIG)
                 return false;
@@ -379,7 +444,7 @@ private:
                 || cdOffset + cdSize > static_cast<uint64_t>(size))
             return false;
         std::vector<unsigned char> cd(static_cast<size_t>(cdSize));
-        if (!preadAll(fd, cd.data(), cd.size(), static_cast<off_t>(cdOffset)))
+        if (!readAt(cd.data(), cd.size(), cdOffset))
             return false;
         size_t pos = 0;
         for (uint64_t i = 0; i < entries; ++i) {
@@ -415,7 +480,7 @@ private:
             if (method != ZIP_STORED && method != ZIP_DEFLATED)
                 continue;     // 不支持的方法：交给实体目录兜底
             unsigned char lh[30];
-            if (!preadAll(fd, lh, sizeof lh, static_cast<off_t>(localOff))
+            if (!readAt(lh, sizeof lh, localOff)
                     || rd32(lh) != LF_SIG)
                 continue;
             // 数据起点按本地头的 name/extra 长度算（流式打包时两者可与中央目录不同）
@@ -444,6 +509,7 @@ private:
     }
 
     int m_fd = -1;
+    AAsset* m_asset = nullptr;
     std::string m_path;
     off_t m_size = 0;
     time_t m_mtime = 0;
@@ -698,8 +764,11 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
                 return g_scriptBuffer;
             }
         }
-        // ③ 主脚本档案 scripts.zip
-        g_scriptsZip.ensureOpen(g_scriptsZipPath);
+        // ③ 主脚本档案 scripts.zip：主源改为 APK assets/data/scripts.zip（经 AssetManager
+        // 直读，顺序仍在卡包之后、主散目录之前）；asset 不可用时回落本地 <root>/scripts.zip
+        g_scriptsZip.ensureOpenAsset(SCRIPTS_ZIP_ASSET);
+        if (!g_scriptsZip.isOpen())
+            g_scriptsZip.ensureOpen(g_scriptsZipPath);
         ref = g_scriptsZip.findScript(bare);
         if (ref != nullptr) {
             const int n = g_scriptsZip.read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
@@ -1015,6 +1084,14 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeInstallCrashHandler(JNIEnv* 
     installNativeCrashHandler(env, logDirs);
 }
 
+/* 传入 APK AssetManager：主脚本档案改直读 assets/data/scripts.zip（不依赖本地副本） */
+JNIEXPORT void JNICALL
+Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeSetAssetManager(JNIEnv* env, jclass /*clazz*/,
+                                                                    jobject assetManager) {
+    g_assetManager = assetManager != nullptr
+            ? AAssetManager_fromJava(env, assetManager) : nullptr;
+}
+
 /*
  * class     cn.garymb.ygomobile.engine.OcgDuelEngine
  * 初始化引擎：装载卡片数据并挂上脚本/卡片读取回调。
@@ -1034,8 +1111,8 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeInit(JNIEnv* env, jclass /*c
     const char* rp = env->GetStringUTFChars(rootPath, nullptr);
     g_rootPath = rp ? rp : "";
     if (rp) env->ReleaseStringUTFChars(rootPath, rp);
-    // 主脚本档案路径与 Java 侧 Constants.CORE_SCRIPTS_ZIP 一致；索引由首次读脚本时
-    // 懒建（ensureOpen 按 size+mtime 自查），所以拷贝晚于本次 init 也不会错过新档案
+    // 主脚本档案本地兜底路径（asset 不可用时回落）；主源为 assets/data/scripts.zip，
+    // 索引由首次读脚本时懒建（ensureOpen/ensureOpenAsset 自查），拷贝晚于本次 init 也不会错过新档案
     g_scriptsZipPath = g_rootPath.empty() ? std::string() : g_rootPath + "/scripts.zip";
 
     g_cardData.clear();

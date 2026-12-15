@@ -331,6 +331,10 @@ abstract class AppsSettingsBase {
      * 最后加入 pics.zip、scripts.zip（主资源优先级最低）——与 cdb/script/pics 统一优先级
      * “expansions 散文件 ＞ 卡包 zip/ypk（后名优先）＞ 主资源 ＞ 主散目录”一致
      *（参考 game.cpp、data_manager.cpp、image_manager.cpp）。
+     * 主资源 pics.zip / scripts.zip 的来源已改为 APK assets（data/pics.zip、data/scripts.zip）：
+     * 这两条以 {@link Constants#ASSET_ARCHIVE_PREFIX} 标记传给 gframe，game.cpp 经 irrlicht 的
+     * AndroidAssetFileArchive 打开 asset 后按 ZIP 挂载（AAsset 对未压缩资产支持随机读，
+     * 扫描中央目录与读条目与本地 zip 一致），位置仍在卡包之后，优先级顺序不变。
      * 卡包档案同时带着包内 {@code *.cdb} 与 {@code script/*.lua} 进入 gframe：
      * {@code LoadExpansions} 对档案内 cdb 走 {@code LoadDB}（sqlite3_deserialize 只读内存库），
      * {@code ScriptReaderEx} 对 {@code script/cXXX.lua} 走 {@code ReadScriptFromIrrFS}，
@@ -356,8 +360,10 @@ abstract class AppsSettingsBase {
                 pathList.add(all.get(i).getAbsolutePath());
             }
         }
-        pathList.add(new File(getResourcePath(), Constants.CORE_PICS_ZIP).getAbsolutePath());
-        pathList.add(new File(getResourcePath(), Constants.CORE_SCRIPTS_ZIP).getAbsolutePath());
+        // 主资源档案：直接读 APK assets（不再读/依赖 files/ygocore 下的本地副本）；
+        // asset 标记由 gframe game.cpp 解析后以 asset 流按 ZIP 挂载，顺序仍在卡包之后
+        pathList.add(Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH + Constants.CORE_PICS_ZIP);
+        pathList.add(Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH + Constants.CORE_SCRIPTS_ZIP);
     }
 
     /***

@@ -10,6 +10,7 @@
 #include "netserver.h"
 #include "single_mode.h"
 #include <algorithm>
+#include <cstring>
 #include <thread>
 #include <chrono>
 #include <spawn.h>
@@ -252,11 +253,27 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
 	int len = options->getArchiveCount();
 	for(int i=0;i<len;i++){
 		irr::io::path zip_path = zips[i];
-        if (dataManager.IrrFileSystem->addFileArchive(zip_path.c_str(), false, false, EFAT_ZIP)) {
-            ALOGD("cc game: add arrchive ok:%s", zip_path.c_str());
-        } else {
-            ALOGW("cc game: add arrchive fail:%s", zip_path.c_str());
-        }
+		bool added = false;
+		// 主资源 pics.zip / scripts.zip 的来源已改为 APK assets：列表中以 "asset:" 前缀
+		// 标记（后接 asset 相对路径，如 "asset:data/pics.zip"）。经 irrlicht 的
+		// AndroidAssetFileArchive 以只读流打开后再按 ZIP 挂载（APK 中 zip 资产未压缩，
+		// AAsset 支持随机 seek，CZipReader 可正常扫中央目录与读条目）；挂载位置仍在卡包
+		// 之后，优先级顺序不变
+		if (std::strncmp(zip_path.c_str(), "asset:", 6) == 0) {
+			irr::io::path asset_path = zip_path.c_str() + 6;
+			irr::io::IReadFile* rf = dataManager.IrrFileSystem->createAndOpenFile(asset_path);
+			if (rf != nullptr) {
+				added = dataManager.IrrFileSystem->addFileArchive(rf, false, false, EFAT_ZIP);
+				rf->drop();
+			}
+		} else {
+			added = dataManager.IrrFileSystem->addFileArchive(zip_path.c_str(), false, false, EFAT_ZIP);
+		}
+		if (added) {
+			ALOGD("cc game: add arrchive ok:%s", zip_path.c_str());
+		} else {
+			ALOGW("cc game: add arrchive fail:%s", zip_path.c_str());
+		}
 	}
 	// 初始化各种游戏状态变量
 	waitFrame = 0;

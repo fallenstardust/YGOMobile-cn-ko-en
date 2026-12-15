@@ -83,7 +83,6 @@ import cn.garymb.ygomobile.adapter.DialogImageAdapter;
 import cn.garymb.ygomobile.base.BaseFragemnt;
 import cn.garymb.ygomobile.bean.ImageItem;
 import cn.garymb.ygomobile.bean.events.ExCardEvent;
-import cn.garymb.ygomobile.engine.NativeScriptBootstrap;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
@@ -565,6 +564,17 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         }
     }
 
+    /** 回收旧版从 assets 拷到资源根目录的主资源档案（pics.zip / scripts.zip）及其校验文件 */
+    private void deleteLegacyCoreArchive(File zip) {
+        if (zip.isFile() && zip.delete()) {
+            Log.i("SettingFragment", "回收旧版本地主资源档案（已改为直读 assets）: " + zip.getAbsolutePath());
+        }
+        File sig = new File(zip.getParentFile(), "." + zip.getName() + ".sig");
+        if (sig.isFile()) {
+            sig.delete();
+        }
+    }
+
     public void updateImages() {
         // 与初始化 app 时的资源检查（ResCheckTask）同款顶部进度条浮窗：
         // 非模态，重置期间仍可操作其他界面；挂载不上时退回原模态对话框
@@ -582,15 +592,11 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 //实体目录只剩兜底档，重建时不必再生成（顺带回收 31.5MB）
                 File scriptDir = new File(mSettings.getResourcePath(), Constants.CORE_SCRIPT_PATH);
                 FileUtils.delFile(scriptDir.getAbsolutePath());
-                //复制卡图包
-                if (IOUtils.hasAssets(getContext(), getDatapath(Constants.CORE_PICS_ZIP))) {
-                    IOUtils.copyFilesFromAssets(getContext(), getDatapath(Constants.CORE_PICS_ZIP), mSettings.getResourcePath(), true);
-                }
+                // 主资源卡图包 pics.zip / scripts.zip 已改为各端直读 APK assets，重置资源时
+                // 不再复制到 files/ygocore；回收旧版本地副本
+                deleteLegacyCoreArchive(new File(mSettings.getResourcePath(), Constants.CORE_PICS_ZIP));
                 updateResProgress(getString(R.string.check_things, getString(R.string.scripts)), 30);
-                //主脚本：只把包内 scripts.zip 重拷一份（CRC 未变则不碰盘）；native 侧按
-                //size+mtime 自查并重建索引，Java 不再做解压也不需要等待
-                NativeScriptBootstrap.copyScriptsZipFromAssets(getContext(),
-                        getDatapath(Constants.CORE_SCRIPTS_ZIP), scriptDir.getParentFile(), true, null);
+                deleteLegacyCoreArchive(new File(mSettings.getResourcePath(), Constants.CORE_SCRIPTS_ZIP));
                 updateResProgress(getString(R.string.check_things, getString(R.string.game_skins)), 55);
                 //复制textures下的贴图文件
                 IOUtils.copyFilesFromAssets(getContext(), getDatapath(Constants.CORE_SKIN_PATH), mSettings.getCoreSkinPath(), false);

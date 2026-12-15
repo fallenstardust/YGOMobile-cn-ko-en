@@ -1,6 +1,6 @@
 package cn.garymb.ygomobile.engine;
 
-import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -22,11 +22,11 @@ import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.NativeInitOptions;
 import cn.garymb.ygomobile.utils.CrashHandler;
-import cn.garymb.ygomobile.utils.IOUtils;
 
 /**
  * native 决斗引擎（libygoengine.so）的启动引导：档案直读下的引擎初始化。
@@ -38,7 +38,8 @@ import cn.garymb.ygomobile.utils.IOUtils;
  *   <li>libygoengine.so（本类引导）：{@code ygo_engine_jni.cpp} 自己扫
  *       {@code <root>/*.zip|*.ypk} 与 {@code <root>/expansions/*.zip|*.ypk} 的中央目录建索引，
  *       按需 pread+inflate 就地读包内 {@code script/*.lua} 与 {@code *.cdb}；主脚本走
- *       {@code <root>/scripts.zip} 同一套机制；</li>
+ *       {@code assets/data/scripts.zip}（经 assetManager 直读）同一套机制，不可用时回落
+ *       {@code <root>/scripts.zip}；</li>
  *   <li>libYGOMobile.so（gframe）：靠 {@code AppsSettings#makeZipList} 把同一批档案挂进
  *       irrlicht FileArchives，脚本与 cdb 由 gframe 就地读。</li>
  * </ul>
@@ -49,10 +50,15 @@ import cn.garymb.ygomobile.utils.IOUtils;
  * 因此卡包档案内 cdb 与 script 的效力恒高于 {@code ygocore/cards.cdb} 与
  * {@code scripts.zip}，且都不需要落地解压。
  *
- * <p>Java 侧只负责三件事：① 把包内 {@code scripts.zip} 拷到资源根目录
- *（{@link #copyScriptsZipFromAssets}）；② 一次性清掉旧版本"卡包物化"落地的残留
+ * <p>主资源档案 {@code scripts.zip} 的主源改为 APK assets（{@code data/scripts.zip}）：
+ * Java 侧已不再把它拷到资源根目录，两套 C++ 均直读 asset（libygoengine.so 由 JNI 传入的
+ * AssetManager 通过 {@code AAssetManager_open} 直读；gframe 由 {@code makeZipList} 的
+ * asset 标记经 irrlicht AndroidAssetFileArchive 挂载），asset 缺失时回落旧的
+ * {@code <root>/scripts.zip}。
+ *
+ * <p>Java 侧只负责两件事：① 一次性清掉旧版“卡包物化”落地的残留
  *（{@link #pruneLegacyMaterialized}，残留副本会盖住档案里的新内容，必须清）；
- * ③ 引导与热重载：卡包增删/覆写不改变 cdb 列表，故用
+ * ② 引导与热重载：卡包增删/覆写不改变 cdb 列表，故用
  *{@link #packsFingerprint} 单独判定并触发 {@code reloadCards}（native 侧重扫档案），
  * 无需重启应用。
  */
@@ -112,7 +118,7 @@ public final class NativeScriptBootstrap {
             long t2 = SystemClock.uptimeMillis();
             // 诊断：档案直读三段来源的当前态
             Log.i(TAG, "engine bootstrap root=" + rootPath
-                    + " scripts.zip=" + sizeOrMissing(new File(rootPath, Constants.CORE_SCRIPTS_ZIP))
+                    + " scripts.zip=" + assetScriptsSize()
                     + " cards.cdb=" + sizeOrMissing(new File(rootPath, Constants.DATABASE_NAME))
                     + " 卡包=" + countOf(collectPacks(rootPath))
                     + " readExpansions=" + readExpansions
@@ -146,7 +152,7 @@ public final class NativeScriptBootstrap {
             }
             ScriptLoadStatus.engineProgress(0.20d, 0.90d);
             long i0 = SystemClock.uptimeMillis();
-            if (OcgDuelEngine.init(rootPath, cdbPaths, readExpansions)) {
+            if (OcgDuelEngine.init(rootPath, cdbPaths, readExpansions, assetManager())) {
                 Log.i(TAG, "引擎 init 完成，耗时=" + (SystemClock.uptimeMillis() - i0)
                         + "ms cdb数=" + cdbPaths.length + " 卡包数=" + countOf(collectPacks(rootPath)));
                 sInitedRootPath = rootPath;
@@ -176,7 +182,9 @@ public final class NativeScriptBootstrap {
         return true;
     }
 
-    /** 资源指纹：主 cdb 列表与 scripts.zip 的大小+mtime；变化即需热重载引擎卡数据。 */
+    /** 资源指纹：主 cdb 列表与 scripts.zip 的大小+mtime；变化即需热重载引擎卡数据。
+     *  scripts.zip 现直读 APK assets：进程内 asset 不可变（升级会重启进程），
+     *  这里仅拼入其长度作指纹。 */
     private static String resourcesFingerprint(String rootPath, String[] cdbPaths) {
         StringBuilder sb = new StringBuilder(128);
         for (String path : cdbPaths) {
@@ -184,10 +192,34 @@ public final class NativeScriptBootstrap {
             sb.append(path).append(':').append(f.isFile() ? f.length() : -1)
                     .append(':').append(f.isFile() ? f.lastModified() : 0).append(';');
         }
-        File zip = new File(rootPath, Constants.CORE_SCRIPTS_ZIP);
-        sb.append("scripts:").append(zip.isFile() ? zip.length() : -1)
-                .append(':').append(zip.isFile() ? zip.lastModified() : 0);
+        sb.append("scripts:").append(assetScriptsLength());
         return sb.toString();
+    }
+
+    /** APK assets 中主脚本档案（data/scripts.zip）的长度；不可用返回 -1 */
+    private static long assetScriptsLength() {
+        App app = App.get();
+        if (app == null) {
+            return -1;
+        }
+        try (AssetFileDescriptor afd = app.getAssets().openFd(
+                Constants.ASSETS_PATH + Constants.CORE_SCRIPTS_ZIP)) {
+            return afd.getLength();
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** 诊断用：assets 主脚本档案大小描述；缺失返回"缺失" */
+    private static String assetScriptsSize() {
+        long len = assetScriptsLength();
+        return len > 0 ? "asset(" + len + "B)" : "缺失";
+    }
+
+    /** APK AssetManager（供 native 直读 assets/data/scripts.zip）；拿不到返回 null */
+    private static android.content.res.AssetManager assetManager() {
+        App app = App.get();
+        return app != null ? app.getAssets() : null;
     }
 
     /**
@@ -227,18 +259,6 @@ public final class NativeScriptBootstrap {
         t.setDaemon(true);
         CrashHandler.getInstance().hookThread(t, scene);
         t.start();
-    }
-
-    /**
-     * 把包内 {@code scripts.zip} 落到资源根目录：单条大档案一次流式拷贝，只在内容变化时重写
-     *（保留 mtime，native 侧的 size+mtime 自查因此不会反复重建索引），进度按字节上报。
-     * 主脚本与卡包脚本都由 native 直接读档案，不再解压成 {@code script/} 下的散文件。
-     *
-     * @param update true 才做“内容变了就重写”；false 时目标存在就不动（正常启动靠它零开销）
-     */
-    public static void copyScriptsZipFromAssets(Context context, String assetZip, File resDir,
-            boolean update, IOUtils.CopyProgress progress) throws IOException {
-        IOUtils.copyFileFromAssetsIfChanged(context, assetZip, resDir, update, progress);
     }
 
     /**

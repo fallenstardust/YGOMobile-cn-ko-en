@@ -18,7 +18,8 @@ public final class NativeInitOptions {
     // /data/data/cards.cdb;a.cdb;b.cdb
     public final List<String> mDbList;
 
-    //pics.zip;scripts.zip;a.zip;b.zip（libYGOMobile.so 靠本列表把 scripts.zip 挂进 irrlicht
+    //asset:pics/scripts 标记（主资源 pics.zip/scripts.zip 现直读 APK assets，如 asset:data/pics.zip）；
+    //卡包 zip/ypk 为本地绝对路径（libYGOMobile.so 靠本列表把 scripts.zip 挂进 irrlicht
     //FileArchives 读主卡片脚本；libygoengine.so 薄 JNI 引擎另走自身直读，不依赖本列表）
     public final List<String> mArchiveList;
 

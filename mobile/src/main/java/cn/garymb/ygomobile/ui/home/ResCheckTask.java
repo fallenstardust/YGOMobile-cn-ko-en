@@ -54,7 +54,6 @@ import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.AppsSettings.languageEnum;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.WindBotService;
-import cn.garymb.ygomobile.engine.NativeScriptBootstrap;
 import cn.garymb.ygomobile.engine.ScriptLoadStatus;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
@@ -675,41 +674,27 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
      * 先占完坑、大单元排在后面会拉高总耗时。
      *
      * <p>单元之间必须互不依赖：卡组/卡包/音效/皮肤/字体/人机/语言资料各写各自的子目录，
-     * 卡图包与脚本 zip 是资源根目录下两个不同名的单档案（各自的 {@code .sig} 也不同名），
-     * 整理卡图只搬运 {@code pics/} 里已有的散图，与其他单元写的路径无交集；脚本单元内部自己
-     * 按“zip 落地 → 起解压 → 等解压”顺序跑（解压又是多段并行）。
+     * 主资源卡图包与脚本档案（pics.zip / scripts.zip）已改为各端直读 APK assets，资源检查
+     * 不再拷贝它们（只回收旧版本地副本）；整理卡图只搬运 {@code pics/} 里已有的散图，
+     * 与其他单元写的路径无交集。
      */
     private void buildUnits(final String resPath, final boolean needsUpdate) {
         mUnits.clear();
         mScriptUnit = -1;
         mCdbUnit = -1;
         addUnit(R.string.images, W_PICS, (unit) -> {
-            //复制卡图压缩包：只在内容真变化时重写，避免升级白拷数百 MB 并扰动卡图时间戳
-            if (IOUtils.hasAssets(mContext, getDatapath(Constants.CORE_PICS_ZIP))) {
-                IOUtils.copyFileFromAssetsIfChanged(mContext, getDatapath(Constants.CORE_PICS_ZIP),
-                        new File(resPath), needsUpdate, progressRange(unit, 0, 1));
-            }
+            // 卡图包 pics.zip 主源改为 APK assets（ImageLoader 与 gframe 均直读
+            // assets/data/pics.zip），不再拷贝到 files/ygocore；回收旧版本地副本，
+            // 避免白白占用数百 MB 存储
+            deleteLegacyCoreArchive(resPath, Constants.CORE_PICS_ZIP);
         });
         mScriptUnit = addUnit(R.string.scripts, W_SCRIPT, (unit) -> {
             //上一版散文件方案的完成标记，与本方案无关，顺手清掉
             deleteStaleScriptsCopyMark(resPath);
-            //包内 scripts.zip 落到资源根目录（CRC 未变不碰盘）：native 直接读这个档案，
-            //不再需要解压成 script/ 下的上万个 lua
-            if (IOUtils.hasAssets(mContext, getDatapath(Constants.CORE_SCRIPTS_ZIP))) {
-                IOUtils.CopyProgress copyProgress = progressRange(unit, 0, SCRIPT_COPY_RATIO);
-                if (needsUpdate) {
-                    // 覆盖安装：以目标文件回读内容为准强制核对一次。华为/荣耀上曾出现校验和
-                    // 记录与磁盘上的目标对不上、增量判定误认为“未变”而跳过重拷，旧 scripts.zip
-                    // 就留在 files/ygocore 里，局域网对局读不到新版本新增的 lua；不一致即重拷，
-                    // 拷完再回读校验，仍不一致会抛异常使版本号不提交、下次启动重试
-                    IOUtils.verifyOrReplaceFileFromAssets(mContext,
-                            getDatapath(Constants.CORE_SCRIPTS_ZIP), new File(resPath), copyProgress);
-                } else {
-                    NativeScriptBootstrap.copyScriptsZipFromAssets(mContext,
-                            getDatapath(Constants.CORE_SCRIPTS_ZIP), new File(resPath), false,
-                            copyProgress);
-                }
-            }
+            // 主脚本档案 scripts.zip 同样改为直读 APK assets（两套引擎从 asset 读，
+            // 顺序仍为 卡包 > scripts.zip > 主散目录），不再拷贝到 files/ygocore；
+            // 回收旧版本地副本
+            deleteLegacyCoreArchive(resPath, Constants.CORE_SCRIPTS_ZIP);
             advanceUnit(unit, SCRIPT_COPY_RATIO);
             //老安装里解压落地的 script/ 目录：让位给档案直读，顺便回占的 31.5MB
             pruneLegacyScriptsDir(resPath, unit);
@@ -811,6 +796,19 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         File mark = new File(resPath, Constants.CORE_SCRIPT_PATH + "/" + OLD_SCRIPT_COPY_MARK);
         if (mark.isFile() && FileUtils.deleteFile(mark)) {
             Log.i(TAG, "已清理旧的脚本拷贝完成标记");
+        }
+    }
+
+    /** 回收旧版从 assets 拷到资源根目录的主资源档案（pics.zip / scripts.zip）及其校验文件：
+     *  两者现改为各端直读 APK assets（data/*.zip），本地副本不再使用，删除回收存储空间 */
+    private void deleteLegacyCoreArchive(String resPath, String name) {
+        File zip = new File(resPath, name);
+        if (zip.isFile() && zip.delete()) {
+            Log.i(TAG, "回收旧版本地主资源档案（已改为直读 assets）: " + zip.getAbsolutePath());
+        }
+        File sig = new File(resPath, "." + name + ".sig");
+        if (sig.isFile()) {
+            sig.delete();
         }
     }
 

@@ -1,5 +1,6 @@
 package cn.garymb.ygomobile.engine;
 
+import android.content.res.AssetManager;
 import android.util.Log;
 
 import cn.garymb.ygomobile.utils.CrashHandler;
@@ -16,7 +17,7 @@ import cn.garymb.ygomobile.utils.CrashHandler;
  *
  * <p>典型驱动顺序（无状态转发，与 gframe single_duel.cpp 对偶）：
  * <pre>
- *   OcgDuelEngine.init(rootPath, cdbPaths, readExpansions);
+ *   OcgDuelEngine.init(rootPath, cdbPaths, readExpansions[, assets]);
  *   long duel = OcgDuelEngine.createDuelV2(seed8);
  *   OcgDuelEngine.setPlayerInfo(duel, 0, lp, hand, draw);
  *   OcgDuelEngine.setPlayerInfo(duel, 1, lp, hand, draw);
@@ -136,6 +137,9 @@ public final class OcgDuelEngine {
     private static native boolean nativeInit(String rootPath, String[] cdbPaths,
             boolean readExpansions);
 
+    /** 传入 APK AssetManager：native 主脚本档案改直读 assets/data/scripts.zip */
+    private static native void nativeSetAssetManager(AssetManager assetManager);
+
     /** 安装原生崩溃信号处理器（信号处理器会落盘日志并回调 {@link CrashHandler#onNativeCrash()}） */
     private static native void nativeInstallCrashHandler(String[] logDirs);
 
@@ -205,24 +209,40 @@ public final class OcgDuelEngine {
     }
 
     /**
+     * 初始化引擎（不传 AssetManager：主脚本档案读 {@code <root>/scripts.zip}）。
+     * 兼容旧调用的重载，等价于 {@link #init(String, String[], boolean, AssetManager)} 传 null。
+     */
+    public static boolean init(String rootPath, String[] cdbPaths, boolean readExpansions) {
+        return init(rootPath, cdbPaths, readExpansions, null);
+    }
+
+    /**
      * 初始化引擎。
      *
-     * @param rootPath        资源根目录（ygocore/，其下含 single/、scripts.zip、卡包 zip/ypk，
-     *                        可选 expansions/）
+     * @param rootPath        资源根目录（ygocore/，其下含 single/、可选 expansions/ 与卡包
+     *                        zip/ypk、以及 asset 不可用时回落的本地 scripts.zip）
      * @param cdbPaths        主资源档卡片数据库绝对路径，按优先级从低到高（主 cards.cdb 等）；
      *                        扩展卡数据（卡包档案内 cdb 与 expansions 散 cdb）由 native 自己
      *                        扫档案就地加载，均在本列表之后装载，故优先级恒高于主库
      * @param readExpansions  是否读取扩展卡包（用户开关 {@code isReadExpansions}）；
      *                        false 时 native 不扫任何卡包档案、也不读包内 cdb
+     * @param assetManager    APK 资产管理器（App#getAssets）：传入后 native 主脚本档案
+     *                        （scripts.zip）改直读 {@code assets/data/scripts.zip}（卡包
+     *                        ＞ scripts.zip ＞ 主散目录的优先级不变）；null 或 asset
+     *                        不可用时回落本地 {@code <root>/scripts.zip}
      * @return 成功返回 true；库不可用或加载失败返回 false
      */
-    public static boolean init(String rootPath, String[] cdbPaths, boolean readExpansions) {
+    public static boolean init(String rootPath, String[] cdbPaths, boolean readExpansions,
+            AssetManager assetManager) {
         if (notReady("init") || rootPath == null) {
             return false;
         }
         // 先装原生崩溃捕获再进 native：init 本身到后续所有 process/query 崩溃都能落盘+弹错
         installNativeCrashHandler();
         try {
+            if (assetManager != null) {
+                nativeSetAssetManager(assetManager);
+            }
             return nativeInit(rootPath, cdbPaths == null ? new String[0] : cdbPaths,
                     readExpansions);
         } catch (Throwable t) {
