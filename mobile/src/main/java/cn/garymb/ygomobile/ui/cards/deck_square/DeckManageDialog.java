@@ -73,9 +73,9 @@ public class DeckManageDialog extends DialogFragment implements YGODeckDialogUti
         if (viewPager != null && tabPosition > 0 && tabPosition < 3) {
             viewPager.setCurrentItem(tabPosition, false);
         }
-        //对话框为隐藏复用，重新打开时同步本地页签的选中高亮，
-        //避免残留此前加载的本地卡组高亮（当前可能已切换到在线卡组）导致其无法被点击重新加载
-        refreshLocalDeckSelection();
+        //对话框为隐藏复用，重新打开时刷新本地卡组分类与卡组列表（外部修改 deck 目录后同步），
+        //同时按当前实际加载的卡组重算选中高亮，避免残留此前高亮导致无法被点击重新加载
+        refreshLocalDeckList();
     }
 
     /**
@@ -212,6 +212,8 @@ public class DeckManageDialog extends DialogFragment implements YGODeckDialogUti
         if (initialTabPosition > 0 && initialTabPosition < 3) {
             viewPager.setCurrentItem(initialTabPosition, false);
         }
+        //首次打开同样刷新一次本地分类与卡组列表，使外部修改 deck 目录即时可见
+        view.post(this::refreshLocalDeckList);
     }
 
     @Override
