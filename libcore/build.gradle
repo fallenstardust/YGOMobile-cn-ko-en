@@ -41,7 +41,7 @@ tasks.register('buildYgoCore', Exec) {
     group = 'ygo'
     description = '使用 ndk-build 编译 libYGOMobile.so 与 libygoengine.so'
     workingDir file('jni')
-    commandLine "${android.ndkDirectory}/${ndkBuildCmd}", '-j'
+    commandLine "${android.ndkDirectory}/${ndkBuildCmd}", "-j${gradle.startParameter.maxWorkerCount}"
 }
 
 // 清理内核构建产物: ndk-build clean
