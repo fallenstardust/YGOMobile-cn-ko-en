@@ -424,7 +424,9 @@
                         android:visibility="invisible" />
                 </FrameLayout>
 
-                <ScrollView
+                <!-- 效果文本滚动区：用 FadingEdgeScrollView 做上下边缘虚化渐变（用户规格：
+                     未滚到顶/底时对应边缘文字渐隐，到顶/到底取消该侧渐变） -->
+                <cn.garymb.ygomobile.ui.widget.FadingEdgeScrollView
                     android:id="@+id/sv_card_desc"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
@@ -432,15 +434,107 @@
                     android:layout_weight="1">
 
                     <!-- 效果文本长按选中：setMovementMethod(LinkMovementMethod) 由 CardInfoBinder
-                         在铺标记文本时设置，关键词点击与长按选词共存；呼吸重建帧在选择期间跳过 -->
+                         在铺标记文本时设置，关键词点击与长按选词共存；呼吸重建帧在选择期间跳过。
+                         ScrollView 直接子 View 高度必须 wrap_content（match_parent 在部分
+                         测量路径会被限成视口高，过长文本的下半截会被 TextView 自己裁掉、
+                         永远滚不出来） -->
                     <TextView
                         android:id="@+id/tv_card_desc"
                         android:layout_width="match_parent"
-                        android:layout_height="match_parent"
+                        android:layout_height="wrap_content"
                         android:textColor="@color/white"
                         android:textIsSelectable="true"
                         android:textSize="11sp" />
-                </ScrollView>
+                </cn.garymb.ygomobile.ui.widget.FadingEdgeScrollView>
+
+                <!-- 多语言卡详 tab（用户规格：效果详情下方 6 种语言切换显示卡名/属性/种族/
+                     类型/字段/效果文本）：顺序对齐 MultiLangData.TAB_ORDER（中/日/韩/英/西/葡），
+                     选中态与未就绪半透明由 CardInfoBinder.refreshLangTabs 点亮；
+                     标签用各语言自称短写，不随界面语言变化 -->
+                <LinearLayout
+                    android:id="@+id/layout_card_lang_tabs"
+                    android:layout_width="match_parent"
+                    android:layout_height="16dp"
+                    android:layout_marginTop="2dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_0"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="中"
+                        android:textColor="@color/white"
+                        android:textSize="7sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_1"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="日"
+                        android:textColor="@color/white"
+                        android:textSize="7sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_2"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="한"
+                        android:textColor="@color/white"
+                        android:textSize="7sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="EN"
+                        android:textColor="@color/white"
+                        android:textSize="7sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_4"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="ES"
+                        android:textColor="@color/white"
+                        android:textSize="7sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_5"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="PT"
+                        android:textColor="@color/white"
+                        android:textSize="7sp" />
+                </LinearLayout>
             </LinearLayout>
     </LinearLayout>
     </LinearLayout>

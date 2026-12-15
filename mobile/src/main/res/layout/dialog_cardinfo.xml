@@ -212,10 +212,97 @@
                 android:layout_height="15dp"
                 android:layout_gravity="center"
                 android:layout_marginLeft="5dp" />
-            <View
+
+            <!-- 多语言卡详 tab（用户规格）：放在等级与收藏按钮之间，用 0dp+weight=1
+                 吃掉行内剩余宽度（tab 子项再 0dp+weight=1 均分），收藏按钮 image_fav
+                 固定 30dp 不被挤出；垂直居中入行（行高由 30dp 收藏按钮决定） -->
+            <LinearLayout
+                android:id="@+id/layout_card_lang_tabs"
                 android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                android:layout_height="18dp"
+                android:layout_weight="1"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="4dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btn_card_lang_0"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@drawable/button_radius_black_transparents"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="中"
+                    android:textColor="@color/white"
+                    android:textSize="8sp" />
+
+                <TextView
+                    android:id="@+id/btn_card_lang_1"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="1dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/button_radius_black_transparents"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="日"
+                    android:textColor="@color/white"
+                    android:textSize="8sp" />
+
+                <TextView
+                    android:id="@+id/btn_card_lang_2"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="1dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/button_radius_black_transparents"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="한"
+                    android:textColor="@color/white"
+                    android:textSize="8sp" />
+
+                <TextView
+                    android:id="@+id/btn_card_lang_3"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="1dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/button_radius_black_transparents"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="EN"
+                    android:textColor="@color/white"
+                    android:textSize="8sp" />
+
+                <TextView
+                    android:id="@+id/btn_card_lang_4"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="1dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/button_radius_black_transparents"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="ES"
+                    android:textColor="@color/white"
+                    android:textSize="8sp" />
+
+                <TextView
+                    android:id="@+id/btn_card_lang_5"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="1dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/button_radius_black_transparents"
+                    android:gravity="center"
+                    android:maxLines="1"
+                    android:text="PT"
+                    android:textColor="@color/white"
+                    android:textSize="8sp" />
+            </LinearLayout>
 
             <ImageView
                 android:id="@+id/image_fav"
@@ -469,7 +556,9 @@
             android:background="@drawable/red"
             android:orientation="vertical">
 
-            <ScrollView
+            <!-- 效果文本滚动区：用 FadingEdgeScrollView 做上下边缘虚化渐变（用户规格：
+                 未滚到顶/底时对应边缘文字渐隐，到顶/到底取消该侧渐变） -->
+            <cn.garymb.ygomobile.ui.widget.FadingEdgeScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
@@ -487,7 +576,7 @@
                     android:textColor="@color/white"
                     android:textIsSelectable="true"
                     tools:text="@string/tip_card_info_diff" />
-            </ScrollView>
+            </cn.garymb.ygomobile.ui.widget.FadingEdgeScrollView>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -570,7 +659,6 @@
                 </FrameLayout>
             </LinearLayout>
         </LinearLayout>
-
     </LinearLayout>
 
     <Button
