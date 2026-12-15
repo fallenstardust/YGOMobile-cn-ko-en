@@ -398,7 +398,6 @@ public class SingleModeDialog {
                     selectedDeckPath = deckPath;
                     selectedDeckName = deckName;
                     selectedDeckCategory = categoryName;
-                    AppsSettings.get().setLastDeckPath(deckPath);
                     updateBotDeckButton(selectedPosition[0]);
                 }
 
@@ -417,7 +416,6 @@ public class SingleModeDialog {
                         selectedDeckPath = deckPaths.get(0);
                         selectedDeckName = deckNames.isEmpty() || deckNames.get(0) == null ? "" : deckNames.get(0);
                         selectedDeckCategory = categoryNames.isEmpty() || categoryNames.get(0) == null ? "" : categoryNames.get(0);
-                        AppsSettings.get().setLastDeckPath(selectedDeckPath);
                     }
                     updateBotDeckButton(selectedPosition[0]);
                 }
