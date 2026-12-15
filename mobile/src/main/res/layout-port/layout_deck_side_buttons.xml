@@ -7,7 +7,7 @@
     android:gravity="bottom|center_horizontal"
     android:visibility="visible">
 
-    <!-- 左组：设置/音乐靠左贴边 -->
+    <!-- 左组：设置/音乐/模拟起手/撤回/重做/多选整组靠左贴边 -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -47,22 +47,13 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_related"
             app:tint="@color/holo_blue_bright" />
-    </LinearLayout>
 
-    <!-- 中组：退出多选 + 撤回/重做整组在屏幕底部水平居中（用户规格：撤回/重做/多选
-         竖屏下需在所在行布局居中）。用 center_horizontal 而非 center：只锁水平方向，
-         各组高度日后不一致时也不会因垂直居中而上下错位 -->
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:orientation="horizontal">
-
-        <!-- 撤销/重做：由 DeckEditorHistoryPanel 按共享卡组历史点亮，重做键 scaleX=-1 镜像 -->
+        <!-- 撤销/重做：与模拟起手同行靠左对齐，由 DeckEditorHistoryPanel 按共享卡组历史点亮，重做键 scaleX=-1 镜像 -->
         <ImageButton
             android:id="@+id/btn_deck_undo"
             android:layout_width="30dp"
             android:layout_height="30dp"
+            android:layout_marginStart="5dp"
             android:layout_marginEnd="5dp"
             android:background="@drawable/rotate"
             android:padding="8dp"
