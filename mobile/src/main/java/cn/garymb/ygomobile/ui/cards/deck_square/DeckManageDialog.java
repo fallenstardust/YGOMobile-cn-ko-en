@@ -36,6 +36,8 @@ public class DeckManageDialog extends DialogFragment implements YGODeckDialogUti
     //对话框是否处于“手动隐藏”状态。DialogFragment.onStart()会无条件调用mDialog.show()，
     //因此当Activity重新可见时（从后台/历史记录切回、息屏再亮屏），需要依据本标记把对话框重新隐藏
     private boolean keepHidden = false;
+    /** 从隐藏恢复显示时在线备份列表页尚未创建的话，待其创建时强制刷新一次服务器列表 */
+    private boolean pendingOnlineRefresh = false;
 
     /**
      * 打开卡组管理对话框：若该对话框之前已打开过且只是被隐藏，则直接恢复显示；否则创建新的对话框
@@ -76,6 +78,8 @@ public class DeckManageDialog extends DialogFragment implements YGODeckDialogUti
         //对话框为隐藏复用，重新打开时刷新本地卡组分类与卡组列表（外部修改 deck 目录后同步），
         //同时按当前实际加载的卡组重算选中高亮，避免残留此前高亮导致无法被点击重新加载
         refreshLocalDeckList();
+        //每次从隐藏变成显示都刷新一次在线备份列表
+        refreshOnlineDeckList();
     }
 
     /**
@@ -120,6 +124,31 @@ public class DeckManageDialog extends DialogFragment implements YGODeckDialogUti
                 break;
             }
         }
+    }
+
+    /**
+     * 刷新“我的在线备份”页签：视图已创建则直接强制重拉服务器列表；
+     * 尚未创建（或视图已销毁）则记下待刷新标记，交由页面创建时消费。
+     */
+    public void refreshOnlineDeckList() {
+        pendingOnlineRefresh = true;
+        if (getChildFragmentManager() == null) {
+            return;
+        }
+        for (Fragment fragment : getChildFragmentManager().getFragments()) {
+            if (fragment instanceof DeckSquareMyDeckFragment && fragment.getView() != null) {
+                pendingOnlineRefresh = false;
+                ((DeckSquareMyDeckFragment) fragment).refreshOnlineDeckList();
+                return;
+            }
+        }
+    }
+
+    /** 在线备份页创建时取走并清除待强制刷新标记 */
+    public boolean consumeOnlineRefreshPending() {
+        boolean pending = pendingOnlineRefresh;
+        pendingOnlineRefresh = false;
+        return pending;
     }
 
     private YGODeckDialogUtil.OnDeckMenuListener mOnDeckMenuListener;

@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.bean.events.DeckDeleteEvent;
 import cn.garymb.ygomobile.bean.events.DeckFile;
 import cn.garymb.ygomobile.bean.events.DeckUploadedEvent;
 import cn.garymb.ygomobile.lite.R;
@@ -840,11 +841,66 @@ public class DeckSquareApiUtil {
         cache.addAll(decks);
     }
 
+    /**
+     * 本地删除卡组时立即同步在线备份列表里对应卡组的删除显示样式（卡盒变黑、隐藏操作键等）：
+     * 不等网络删除返回，先在共享缓存里把命中的在线备份记录标为已删除并通知列表重建；
+     * 删除结果以在线备份列表重新刷新（DeckManageDialog 重新显示/下拉刷新）时的服务器数据为准。
+     */
+    public static void markOnlineDecksDeletedStyle(List<DeckFile> deckFileList) {
+        if (deckFileList == null || deckFileList.isEmpty()) {
+            return;
+        }
+        final List<DeckFile> snapshot = new ArrayList<>(deckFileList);
+        Runnable task = () -> {
+            List<MyOnlineDeckDetail> onlineDecks = DeckManagerFragment.getOriginalData();
+            boolean changed = false;
+            for (DeckFile deckFile : snapshot) {
+                if (deckFile == null) {
+                    continue;
+                }
+                String deckId = deckFile.getDeckId();
+                String name = onlineDeckNameOf(deckFile.getName());
+                File localFile = deckFile.getPathFile();
+                String typeName = localFile != null
+                        ? DeckUtil.deckTypeOfPath(localFile.getAbsolutePath())
+                        : emptyIfNull(deckFile.getTypeName());
+                for (MyOnlineDeckDetail onlineDeck : onlineDecks) {
+                    boolean matched = false;
+                    if (deckId != null && !deckId.isEmpty()
+                            && deckId.equals(onlineDeck.getDeckId())) {
+                        matched = true;
+                    } else if (!name.isEmpty()
+                            && onlineDeckNameOf(onlineDeck.getDeckName()).equals(name)
+                            && emptyIfNull(onlineDeck.getDeckType()).equals(typeName)) {
+                        matched = true;
+                    }
+                    if (matched) {
+                        if (!onlineDeck.isDelete()) {
+                            onlineDeck.setDelete(true);
+                            changed = true;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (changed) {
+                EventBus.getDefault().post(new DeckDeleteEvent());
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            VUiKit.post(task);
+        }
+    }
+
     public static void deleteDecks(List<DeckFile> deckFileList) {
         if (deckFileList == null || deckFileList.isEmpty()) {
             LogUtil.w(TAG, "尝试删除卡组但列表为空");
             return;
         }
+        // 本地卡组删除先同步在线备份列表里的删除显示样式，不等网络往返
+        markOnlineDecksDeletedStyle(deckFileList);
 
         String serverToken = SharedPreferenceUtil.getServerToken();
         if (serverToken == null) {
@@ -860,10 +916,8 @@ public class DeckSquareApiUtil {
         VUiKit.defer().when(() -> {
             // 与双向同步/改名同步串行：两边同时拉同一份云端列表各自回写会互相覆盖
             synchronized (SYNC_LOCK) {
-                if (pushDeckDeletes(deckFileList, loginToken)) {
-                    //云端记录已删，作废在线备份缓存并重拉，列表不再残留已删条目
-                    refreshOnlineDeckList();
-                }
+                //不发刷新事件清掉本地刚标好的删除样式，交给在线备份列表重新显示/下拉刷新时向服务器同步
+                pushDeckDeletes(deckFileList, loginToken);
                 return true;
             }
         }).fail((e) -> {

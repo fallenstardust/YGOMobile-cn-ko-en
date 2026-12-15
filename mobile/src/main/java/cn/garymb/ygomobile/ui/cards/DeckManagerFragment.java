@@ -277,30 +277,12 @@ public class DeckManagerFragment extends DeckManagerFragmentMenu {
 
     @Override
     public void onDeckDel(List<DeckFile> deckFileList) {
+        // 立即同步在线备份列表中对应卡组的删除显示样式（卡盒变黑等），不等网络返回
+        DeckSquareApiUtil.markOnlineDecksDeletedStyle(deckFileList);
         File deck = mDeckAdapater.getYdkFile();
         if (deck == null)
             return;
         String currentDeckPath = deck.getAbsolutePath();
-
-        for (DeckFile deckFile : deckFileList) {
-            String deckId = deckFile.getDeckId();
-            for (MyOnlineDeckDetail onlineDeck : originalData) {
-                boolean matched = false;
-                if (deckId != null && !deckId.isEmpty()
-                        && deckId.equals(onlineDeck.getDeckId())) {
-                    matched = true;
-                } else if (deckFile.getName() != null && deckFile.getTypeName() != null
-                        && deckFile.getName().equals(onlineDeck.getDeckName())
-                        && deckFile.getTypeName().equals(onlineDeck.getDeckType())) {
-                    matched = true;
-                }
-                if (matched) {
-                    onlineDeck.setDelete(true);
-                    break;
-                }
-            }
-        }
-        EventBus.getDefault().post(new DeckDeleteEvent());
 
         for (DeckFile deckFile : deckFileList) {
             LogUtil.w(TAG, "要删除的卡组：" + "\n卡组分类: " + deckFile.getTypeName() + "\n卡组名称：" + deckFile.getFileName() + "\n卡组id: " + deckFile.getDeckId());

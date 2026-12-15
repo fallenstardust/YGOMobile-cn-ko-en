@@ -88,7 +88,10 @@ public class DeckSquareMyDeckFragment extends Fragment {
         deckListAdapter.setSwipeRefreshLayout(binding.srlRefresh);
         binding.srlRefresh.setColorSchemeColors(YGOUtil.c(R.color.colorAccent));
         binding.srlRefresh.setOnRefreshListener(() -> deckListAdapter.loadData(true));
-        deckListAdapter.loadData();
+        Fragment parent = getParentFragment();
+        boolean forceRefresh = parent instanceof DeckManageDialog
+                && ((DeckManageDialog) parent).consumeOnlineRefreshPending();
+        deckListAdapter.loadData(forceRefresh);
 
         //其实仅仅是清除掉本机的token
         binding.llMcLogout.setOnClickListener(new View.OnClickListener() {
@@ -151,6 +154,14 @@ public class DeckSquareMyDeckFragment extends Fragment {
         if (deckListAdapter != null) {
             deckListAdapter.rebuildGroupedList(DeckManagerFragment.getOriginalData());
         }
+    }
+
+    /** 从服务器强制刷新一次在线备份列表（DeckManageDialog 从隐藏恢复显示时调用） */
+    public void refreshOnlineDeckList() {
+        if (deckListAdapter == null || SharedPreferenceUtil.getServerToken() == null) {
+            return;
+        }
+        deckListAdapter.loadData(true);
     }
 
     @Subscribe(threadMode = ThreadMode.MAIN)
