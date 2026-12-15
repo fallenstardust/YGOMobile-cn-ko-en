@@ -615,6 +615,8 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
             layoutDeckRightPanel.setVisibility(View.INVISIBLE);
         }
         if (cardDetailPanel != null) cardDetailPanel.hideDeckControl();
+        // 用户规格：换副卡组中不显示卡详多语言 tab（仅普通编辑卡组显示）
+        if (cardDetailPanel != null) cardDetailPanel.setCardLangTabsEnabled(false);
         // 换侧把右侧搜索结果面板收起/隐藏改变了网格几何：按新实测重算卡面尺寸，
         // 否则沿用换侧前窄网格算出的小尺寸（竖屏表现为卡组区整片偏小）
         if (gridLayout != null) gridLayout.requestUpdate();
@@ -725,6 +727,9 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
             layoutDeckRightPanel.setVisibility(View.VISIBLE);
         }
         if (cardDetailPanel != null) cardDetailPanel.showDeckControl();
+        // 换侧会话结束回到普通卡组编辑态：恢复卡详多语言 tab（随后若整页退出，
+        // exitDeckEditorMode 会再置回隐藏）
+        if (cardDetailPanel != null) cardDetailPanel.setCardLangTabsEnabled(true);
         // 与进入换侧同一口径：右侧搜索结果面板恢复后网格宽度变小，按新实测重算卡面尺寸
         if (gridLayout != null) gridLayout.requestUpdate();
     }

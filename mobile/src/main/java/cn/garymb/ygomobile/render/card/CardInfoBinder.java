@@ -14,6 +14,7 @@ import android.text.Layout;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.TextPaint;
+import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
 import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
@@ -53,6 +54,7 @@ import cn.garymb.ygomobile.ui.dialogs.duel.KeywordCardListDialog;
 import cn.garymb.ygomobile.utils.CardUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
+import ocgcore.MultiLangData;
 import ocgcore.StringManager;
 import ocgcore.data.Card;
 import ocgcore.enums.CardType;
@@ -77,6 +79,23 @@ class CardInfoBinder {
     /** 对方卡背（cover2.jpg）缓存：点对方未公开信息的卡时贴，对齐 tCover[1] */
     private Bitmap coverBitmapOpp;
     private StringManager mStringManager = DataManager.get().getStringManager();
+
+    /** 卡详多语言 tab：当前显示语言（下标对齐 AppsSettings.languageEnum，默认跟随主数据语言） */
+    private int displayLang = MultiLangData.resolveMainLangIndex();
+    /** 语言 tab 视图（横竖屏布局同 ID 结构；attachViews 重绑新视图树时重建） */
+    private TextView[] langTabs;
+    /** 语言 tab 整行容器（layout_card_lang_tabs）与显隐开关：用户规格只在编辑卡组时显示，
+     *  决斗中（含更换副卡组）不显示；默认关闭 */
+    private View langTabsContainer;
+    private boolean langTabsEnabled;
+    private static final int[] LANG_TAB_IDS = {
+            R.id.btn_card_lang_0, R.id.btn_card_lang_1, R.id.btn_card_lang_2,
+            R.id.btn_card_lang_3, R.id.btn_card_lang_4, R.id.btn_card_lang_5};
+    /** 卡表卡（非场卡）展示路径：卡名按规则同名卡取（bindCardNameByGameCode），
+     *  语言重绑时需按原路径重建卡名 */
+    private boolean nameByGameCode;
+    /** 多语言数据就绪回调：刷新 tab 可用态（未就绪半透明）；attachViews 注册、onDestroy 摘除 */
+    private final MultiLangData.Listener multiLangListener = lang -> refreshLangTabs();
 
     // 关键词卡片列表弹窗支撑（详情描述「」/""高亮点击后在 layout_game_right 最左侧停靠显示命中列表）：
     // context/anchor 由 attachViews 注入，currentDisplayCard 用于 queryable 判定（唯一命中即自身则不可点）
@@ -129,8 +148,9 @@ class CardInfoBinder {
      *  连续快速点卡时旧任务不再把过期的高亮/关联卡状态覆盖到新卡上 */
     private volatile int bindGen = 0;
 
-    // 异步线程池用于关联卡片和高亮词存在性检查
-    private final ExecutorService executorService = Executors.newSingleThreadExecutor();
+    // 异步线程池用于关联卡片和高亮词存在性检查；2 线程：换卡/切语言的新过滤任务不被旧任务阻塞
+    // （过期任务的结果按 bindGen 代际丢弃）
+    private final ExecutorService executorService = Executors.newFixedThreadPool(2);
     /** 已随 Activity 销毁释放（见 {@link #onDestroy()}）：此后迟到的 Handler 回调（防抖计时）与
      *  静态登记簿通知一律不再提交后台任务、也不再碰视图——池已 shutdown，再 execute 会抛
      *  RejectedExecutionException 直接崩主线程（用户反馈的 FATAL） */
@@ -185,10 +205,160 @@ class CardInfoBinder {
                 : (panelRoot != null ? panelRoot.getContext() : null);
         // 关键词卡片列表弹窗已改用 DraggablePopupHelper：旋转重排/重居中由其 relayoutActivePopupsForOrientation
         //（YGOProActivity 旋转重建末尾统一调用）按 dialogId 处理，本处无需再手动重锚。
+        // 卡详多语言 tab（用户规格）：横竖屏布局同 ID 结构，按固定下标数组绑定，
+        // 点击切显示语言；数据就绪回调使未就绪 tab 从半透明恢复、可点。
+        // 数组下标为显示位置，位置→语言经 MultiLangData.TAB_ORDER 换算（中/日/韩/英/西/葡）
+        langTabsContainer = layout != null ? layout.findViewById(R.id.layout_card_lang_tabs) : null;
+        langTabs = new TextView[MultiLangData.LANG_COUNT];
+        for (int pos = 0; pos < langTabs.length; pos++) {
+            TextView tab = layout != null ? layout.findViewById(LANG_TAB_IDS[pos]) : null;
+            langTabs[pos] = tab;
+            if (tab != null) {
+                final int lang = MultiLangData.TAB_ORDER[pos];
+                tab.setOnClickListener(v -> onLangTabClicked(lang));
+            }
+        }
+        refreshLangTabs();
+        MultiLangData.get().addListener(multiLangListener);
     }
 
     void setImageLoader(ImageLoader imageLoader) {
         this.imageLoader = imageLoader;
+    }
+
+    // ==================== 卡详多语言 tab（用户新规格） ====================
+
+    /** 当前语言是否为主数据语言（主语言走原有绑定管线：关键词高亮/发动标记/呼吸） */
+    private boolean isMainLang() {
+        return displayLang == MultiLangData.resolveMainLangIndex();
+    }
+
+    /** 当前语言下的卡名（直接取主表卡上的 6 语言缓存槽，无该语言文本时回退主语言 Name） */
+    private String localizedName(Card mainCard) {
+        return mainCard != null ? mainCard.getNameForLang(displayLang) : null;
+    }
+
+    /** 当前语言下的字符串管理器（属性/种族/类型/字段名）：主语言用主 strings.conf，缺数据回退 */
+    private StringManager localizedStringManager() {
+        if (!isMainLang()) {
+            StringManager localized = MultiLangData.get().getStringManager(displayLang);
+            if (localized != null) return localized;
+        }
+        return mStringManager = DataManager.get().getStringManager();
+    }
+
+    /** 当前语言下展示卡（cardData 为主表卡）的描述文本（6 语言缓存槽，无回退主语言 Desc） */
+    private String localizedDesc(Card cardData) {
+        String desc = cardData != null ? cardData.getDescForLang(displayLang) : null;
+        return desc != null ? desc : "";
+    }
+
+    /** 语言 tab 点击：切到该语言并重绑当前卡的卡名/属性/种族/类型/字段/效果文本 */
+    private void onLangTabClicked(int lang) {
+        if (lang == displayLang) return;
+        if (lang != MultiLangData.resolveMainLangIndex() && !MultiLangData.get().isReady(lang)) {
+            // 后台尚未载入完该语言：提示并忽略本次点击，载完后 tab 恢复不透明可点
+            YGOUtil.show("该语言数据载入中，请稍候");
+            return;
+        }
+        displayLang = lang;
+        refreshLangTabs();
+        rebindShownLanguageTexts();
+    }
+
+    /** 换卡时回到“资料语言”默认显示（用户规格：语言 tab 切换只对当前这张卡生效，
+     *  点开其他卡片时按设置里的资料语言显示、tab 选中也回到该语言） */
+    private void resetLangToMain() {
+        displayLang = MultiLangData.resolveMainLangIndex();
+        refreshLangTabs();
+    }
+
+    /** 语言 tab 显隐开关（用户规格：只在编辑卡组时显示，决斗中/更换副卡组不显示） */
+    void setLangTabsEnabled(boolean enabled) {
+        langTabsEnabled = enabled;
+        refreshLangTabs();
+    }
+
+    /** 刷新语言 tab：选中项白框金字，未就绪的非主语言半透明（提示暂不可用）；
+     *  当前卡在非主语言 cdb 里没有对应文本时该语言 tab 用 INVISIBLE 占位隐藏（用户规格：
+     *  不用 GONE，保持行内宽度与其余 tab 位置稳定）；整行容器按编辑态开关显隐 */
+    private void refreshLangTabs() {
+        if (langTabs == null) return;
+        int main = MultiLangData.resolveMainLangIndex();
+        int code = currentCardCode;
+        // 用户规格：语言切换仅在编辑卡组时显示，且当前卡只有一种语言文本时整行也 GONE
+        // 隐藏（点到多种语言卡后再重新显示）；决斗中（含换副卡组）同理不占高度
+        boolean showRow = langTabsEnabled && hasMultiLangText(code);
+        if (langTabsContainer != null) {
+            langTabsContainer.setVisibility(showRow ? View.VISIBLE : View.GONE);
+        }
+        for (int pos = 0; pos < langTabs.length; pos++) {
+            TextView tab = langTabs[pos];
+            if (tab == null) continue;
+            // 位置→语言换算（用户规格：tab 显示顺序中/日/韩/英/西/葡）
+            int lang = MultiLangData.TAB_ORDER[pos];
+            boolean selected = lang == displayLang;
+            boolean usable = lang == main || MultiLangData.get().isReady(lang);
+            // 该语言已就绪却查不到当前卡的文本：隐藏 tab（INVISIBLE 占位不改变布局宽度）
+            boolean show = !usable || hasLangText(lang, code);
+            tab.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+            tab.setBackgroundResource(selected ? R.drawable.selected
+                    : R.drawable.button_radius_black_transparents);
+            tab.setTextColor(selected ? YGOUtil.c(R.color.gold) : YGOUtil.c(R.color.white));
+            tab.setAlpha(usable ? 1f : 0.35f);
+        }
+    }
+
+    /** 指定卡在指定语言是否有对应文本（用户规格：无文本则该语言 tab 隐藏）。
+     *  文本随主表初始化缓存在每张 Card 的 6 语言槽位上，直接读槽位 O(1)；
+     *  主语言与无展示卡（code<=0）按有文本处理 */
+    private boolean hasLangText(int lang, int code) {
+        if (code <= 0) return true;
+        int main = MultiLangData.resolveMainLangIndex();
+        if (lang == main) return true;
+        Card mainCard = DataManager.get().getCardManager().getCard(code);
+        return mainCard != null && mainCard.hasLangText(lang, main);
+    }
+
+    /** 当前卡是否具备多语言文本（除主语言外至少还有一个语言有文本）：用户规格——
+     *  只有一种语言文本时整个语言 tab 行 GONE 隐藏，点开有多种语言的卡再重新显示；
+     *  无展示卡（code<=0）视为无多语言 */
+    private boolean hasMultiLangText(int code) {
+        if (code <= 0) return false;
+        Card mainCard = DataManager.get().getCardManager().getCard(code);
+        if (mainCard == null) return false;
+        int main = MultiLangData.resolveMainLangIndex();
+        for (int lang = 0; lang < MultiLangData.LANG_COUNT; lang++) {
+            if (lang == main) continue;
+            if (mainCard.hasLangText(lang, main)) return true;
+        }
+        return false;
+    }
+
+    /** 语言切换/回切后按当前语言重绑正在展示卡的全部文本（非主语言只铺纯文本，无高亮/标记） */
+    private void rebindShownLanguageTexts() {
+        if (currentDisplayCard == null || currentCardCode <= 0) return;
+        Card cardData = currentDisplayCard;
+        if (nameByGameCode) bindCardNameByGameCode(cardData);
+        else bindCardName(cardData, currentCardCode);
+        bindCardSetname(cardData);
+        bindCardAttr(cardData);
+        bindCardLevel(cardData);
+        // 主/非主语言统一走 bindCardDesc：非主语言内部改铺该语言文本并做引号高亮
+        //（不叠发动标记/呼吸，偏移按主语言 desc 登记不可复用）
+        boolean deckEditing = deckCardListHandler != null;
+        ClientCard shown = lastShownClientCard != null
+                && lastShownClientCard.displayCode() == currentCardCode ? lastShownClientCard : null;
+        List<Integer> none = Collections.emptyList();
+        bindCardDesc(cardData,
+                deckEditing ? Collections.<EffectRef>emptyList()
+                        : collectEffectRefs(currentCardCode, cardData, displayedSide, shown),
+                shown != null && !deckEditing
+                        ? EffectActivatableHints.offsetsFor(currentCardCode, cardData.Alias, 0) : none,
+                shown != null && !deckEditing
+                        ? EffectActivatableHints.offsetsFor(currentCardCode, cardData.Alias, 1) : none,
+                true);
+        if (svCardDesc != null) svCardDesc.fullScroll(ScrollView.FOCUS_UP);
     }
 
     int getCurrentCardCode() {
@@ -232,6 +402,8 @@ class CardInfoBinder {
         stopGlowBreath();
         clearPendingDescText();
         currentCardCode = -1;
+        // 面板清空/无卡状态：语言 tab 回到“资料语言”默认选中（放在清卡码之后，tab 刷新按无卡态处理）
+        resetLangToMain();
         currentDisplayCard = null;
         lastShownClientCard = null;
         displayedSide = -1;
@@ -305,6 +477,9 @@ class CardInfoBinder {
                 && sameApplyingClause(clause, clauseOffset, code)) {
             return;
         }
+        // 用户规格：语言 tab 切换只对当前这张卡生效——换卡（卡码变化）时回到“资料语言”
+        // 默认显示；同卡重复点卡（上面已早退）与同卡不同子句重绑不重置，保留玩家刚切的语言。
+        // 重置放在 currentCardCode 更新之后：tab 显隐刷新要按新卡码判定各语言有无文本
         // 高亮随本次展示写入：卡码一并记下（见 applyingClauseCode），换卡后自动失效，
         // 不靠各入口逐个清除，避免残染到下一张卡
         applyingClause = clause;
@@ -317,7 +492,9 @@ class CardInfoBinder {
             return;
         }
 
+        boolean langCardChanged = code != currentCardCode;
         currentCardCode = code;
+        if (langCardChanged) resetLangToMain();
         if (layout != null) {
             layout.setVisibility(View.VISIBLE);
         }
@@ -363,7 +540,10 @@ class CardInfoBinder {
 
         //卡图使用card.Code对应的文件名id（异画卡显示自己的卡图，不受RealCode影响）
         int imageCode = card.Code;
+        // 用户规格：语言 tab 切换只对当前这张卡生效——换卡时回到“资料语言”默认显示
+        boolean langCardChanged = imageCode != currentCardCode;
         currentCardCode = imageCode;
+        if (langCardChanged) resetLangToMain();
         if (layout != null) {
             layout.setVisibility(View.VISIBLE);
         }
@@ -428,6 +608,7 @@ class CardInfoBinder {
         released = true;
         stopGlowBreath();
         clearPendingDescText();
+        MultiLangData.get().removeListener(multiLangListener);
         // 挂起的标记刷新（scheduleMarksRefresh 的 40ms 防抖）不得到销毁后再绑一次描述
         mainHandler.removeCallbacks(marksRefreshTick);
         // 静态登记簿通知（发动登记/视角切换）不再摸到已销毁的实例
@@ -439,6 +620,8 @@ class CardInfoBinder {
         stopGlowBreath();
         clearPendingDescText();
         currentCardCode = -1;
+        // 无有效卡展示：语言 tab 回到“资料语言”默认选中（放在清卡码之后，tab 刷新按无卡态处理）
+        resetLangToMain();
         currentDisplayCard = null;
         lastShownClientCard = null;
         displayedSide = -1;
@@ -480,7 +663,10 @@ class CardInfoBinder {
 
     private void bindCardName(Card cardData, int code) {
         if (tvCardName == null) return;
-        String name = cardData.Name;
+        nameByGameCode = false;
+        // 多语言 tab：当前语言取该语言的卡名（Card 上 6 语言缓存槽，缺该语言回退主表卡）
+        String name = localizedName(cardData);
+        if (name == null) name = cardData.Name;
         if (name == null || name.isEmpty()) name = "Unknown Card";
         // 卡组编辑检索词非空时，卡名里完全匹配的那段也铺灰底（用户新规格，与 CardSearcher 一致）
         tvCardName.setText(paintKeywordMatches(name + "[" + code + "]"));
@@ -489,24 +675,32 @@ class CardInfoBinder {
     //卡名根据getGameCode()判断显示（规则同名卡显示本家卡名），卡图仍使用card.Code
     private void bindCardNameByGameCode(Card cardData) {
         if (tvCardName == null) return;
+        nameByGameCode = true;
         int gameCode = cardData.getGameCode();
+        // 多语言 tab：按目标卡码取当前语言的卡名（主表卡上的 6 语言缓存槽，缺该语言回退主表）
         Card gameCard = DataManager.get().getCardManager().getCard(gameCode);
-        String name = (gameCard != null && gameCard.Name != null && !gameCard.Name.isEmpty())
-                ? gameCard.Name : cardData.Name;
+        String name = null;
+        if (gameCard != null) {
+            String localizedGameName = gameCard.getNameForLang(displayLang);
+            if (localizedGameName != null && !localizedGameName.isEmpty()) name = localizedGameName;
+        }
+        if (name == null || name.isEmpty()) name = localizedName(cardData);
+        if (name == null || name.isEmpty()) name = cardData.Name;
         if (name == null || name.isEmpty()) name = "Unknown Card";
         tvCardName.setText(paintKeywordMatches(name + "[" + gameCode + "]"));
     }
 
     private void bindCardSetname(Card cardData) {
         if (tvCardSetname == null) return;
-        mStringManager = DataManager.get().getStringManager();
+        // 多语言 tab：字段名（!setname）取当前语言的 strings.conf
+        StringManager stringManager = localizedStringManager();
         long[] setCodes = cardData.getSetCode();
         StringBuilder sb = new StringBuilder();
         boolean hasSet = false;
         for (long sc : setCodes) {
             if (sc == 0) continue;
             if (hasSet) sb.append("|");
-            sb.append(mStringManager.getSetName(sc));
+            sb.append(stringManager.getSetName(sc));
             hasSet = true;
         }
         if (hasSet) {
@@ -519,15 +713,16 @@ class CardInfoBinder {
 
     private void bindCardAttr(Card cardData) {
         if (tvCardAttr == null) return;
-        mStringManager = DataManager.get().getStringManager();
+        // 多语言 tab：卡片类型/种族/属性的系统串取当前语言的 strings.conf（数值仍取主表卡）
+        StringManager stringManager = localizedStringManager();
         StringBuilder sb = new StringBuilder();
 
-        String typeStr = CardUtils.getAllTypeString(cardData, mStringManager).replace("/", "|");
+        String typeStr = CardUtils.getAllTypeString(cardData, stringManager).replace("/", "|");
         sb.append("[").append(typeStr).append("]");
 
         if (cardData.isType(CardType.Monster)) {
-            String raceStr = mStringManager.getRaceString(cardData.Race);
-            String attrStr = mStringManager.getAttributeString(cardData.Attribute);
+            String raceStr = stringManager.getRaceString(cardData.Race);
+            String attrStr = stringManager.getAttributeString(cardData.Attribute);
             sb.append(" ").append(raceStr).append("/").append(attrStr);
         }
 
@@ -605,11 +800,16 @@ class CardInfoBinder {
         // 登记还是记账哪一环断了，在此都能一眼看出（ours/opps 空即可发动没登记，usedIds 空即没记账）
         Log.d(EffectActivatableHints.MARK_TAG, "bind code=" + cardData.Code + " side=" + displayedSide
                 + " refs=" + usedIds.size() + " ourGlow=" + ourGlow + " oppGlow=" + oppGlow);
+        // 多语言 tab：主语言走原管线（引号高亮+发动标记+呼吸）；非主语言只铺该语言文本并
+        // 做引号高亮（用户规格：切语言也要高亮变色；发动标记/呼吸偏移按主语言 desc 登记不可复用）
+        final boolean mainAtBind = isMainLang();
+        final String langDesc = mainAtBind ? null : localizedDesc(cardData);
         // 纯文本立即显示（描述先可读，不等待任何扫描）；刷新态保留旧标记文本不铺纯文本；
-        // 首铺属用户主动换卡，同时清掉选择期间暂存的旧描述，防止旧文本事后覆盖新卡
+        // 首铺属用户主动换卡，同时清掉选择期间暂存的旧描述，防止旧文本事后覆盖新卡；
+        // 多语言 tab 非主语言时先铺该语言的纯文本
         if (plainFirst) {
             clearPendingDescText();
-            tvCardDesc.setText(desc);
+            tvCardDesc.setText(mainAtBind ? desc : langDesc);
         }
         // 关键词解析 + 高亮 spannable 构建 + queryable 判定（缓存未命中为全卡表扫描）+
         // 关联卡片计算一律在后台线程执行：此前在主线程逐关键词做全表扫描，连续点卡时
@@ -621,16 +821,44 @@ class CardInfoBinder {
         executorService.execute(() -> {
             if (gen != bindGen) return;
             List<String> keywords = new ArrayList<>();
-            // 关键词高亮构建后再叠加已发动效果标记（命中行灰+绿勾，用户规格），
-            // 最后依次铺持续适用列表子句与卡组编辑检索词的半透明灰底（用户新规格，
-            // 都只做完全匹配，需在插完打勾前缀的最终文本上定位）
-            final CharSequence marked = paintKeywordMatches(
-                    applyApplyingClauseHighlight(
-                            markUsedEffects(buildStyledDesc(desc, card, keywords), desc,
-                                    usedIds, ourGlow, oppGlow)), searchTerms);
+            final CharSequence marked;
+            if (mainAtBind) {
+                // 关键词高亮构建后再叠加已发动效果标记（命中行灰+绿勾，用户规格），
+                // 最后依次铺持续适用列表子句与卡组编辑检索词的半透明灰底（用户新规格，
+                // 都只做完全匹配，需在插完打勾前缀的最终文本上定位）
+                marked = paintKeywordMatches(
+                        applyApplyingClauseHighlight(
+                                markUsedEffects(buildStyledDesc(desc, card, keywords), desc,
+                                        usedIds, ourGlow, oppGlow)), searchTerms);
+            } else {
+                // 非主语言：对当前语言 desc 做引号高亮（「」/""/“”，可查询判定走多语言
+                // 关键词查询，命中为蓝色可点）；主语言 desc 仍解析一次关键词供关联卡状态复用
+                marked = buildStyledDesc(langDesc != null ? langDesc : "", card, new ArrayList<>());
+                buildStyledDesc(desc, card, keywords);
+            }
             List<Card> related = relatedCards(card, keywords);
             mainHandler.post(() -> {
                 if (released || gen != bindGen || tvCardDesc == null) return;
+                // 多语言 tab 非主语言：描述显示当前语言文本 + 引号高亮（不铺发动标记/呼吸，
+                // 其偏移均按主语言 desc 文本登记）；后台结果仍刷新关键词/关联卡状态，
+                // 供按钮与后续回切复用；长按选中期间同主语言走暂存落地保护选区
+                if (!isMainLang()) {
+                    stopGlowBreath();
+                    if (tvCardDesc.hasSelection()) {
+                        pendingDescText = marked;
+                        mainHandler.removeCallbacks(pendingDescApplyTick);
+                        mainHandler.postDelayed(pendingDescApplyTick, PENDING_DESC_POLL_MS);
+                    } else {
+                        pendingDescText = null;
+                        tvCardDesc.setText(marked);
+                        tvCardDesc.setMovementMethod(LinkMovementMethod.getInstance());
+                    }
+                    spanStringList.clear();
+                    spanStringList.addAll(keywords);
+                    lastRelatedCards = related;
+                    updateRelatedButtonVisibility();
+                    return;
+                }
                 // 标记刷新（plainFirst=false）恰逢长按选中文本：不重设文本（setText 会清空
                 // 选区打断复制，用户规格：卡详全部文字可长按选中），暂存到选毕后落地；
                 // 新卡绑定（plainFirst=true）是用户主动换卡，照常立即替换
@@ -1177,6 +1405,9 @@ class CardInfoBinder {
         @Override
         public void run() {
             if (tvCardDesc == null) return;
+            // 多语言 tab 非主语言：描述为无呼吸 span 的纯文本，不重建（选回主语言后由
+            // rebindShownLanguageTexts 重新启环）
+            if (!isMainLang()) return;
             CharSequence t = tvCardDesc.getText();
             if (!(t instanceof android.text.Spanned)
                     || ((android.text.Spanned) t).getSpans(0, t.length(), EffectBgBreathSpan.class).length == 0) {
@@ -1338,6 +1569,9 @@ class CardInfoBinder {
      *  场卡/临时卡两条路语义一致（用户规格3） */
     private void refreshShownMarks() {
         if (released) return;
+        // 多语言 tab 非主语言：卡详显示纯文本无标记可刷（切回主语言时由
+        // rebindShownLanguageTexts 按主语言完整重绑并重算标记）
+        if (!isMainLang()) return;
         if (deckCardListHandler != null || currentDisplayCard == null || currentCardCode <= 0) return;
         ClientCard cc = lastShownClientCard != null && lastShownClientCard.displayCode() == currentCardCode
                 ? lastShownClientCard : null;
@@ -1357,9 +1591,11 @@ class CardInfoBinder {
     // 供卡详标记与持续适用效果提示同源复用。
 
     /**
-     * 将描述中「」与 "" 之间的文本渲染为高亮可点击文字（对齐 CardDetail.setHighlightTextWithClickableSpans）：
+     * 将描述中「」、"" 与中文弯引号“”之间的文本渲染为高亮可点击文字（对齐 CardDetail.setHighlightTextWithClickableSpans）：
      * 命中卡集合可查（多于一个、或唯一命中非当前卡）→ holo_blue_bright 蓝色带下划线，点击在
      * layout_game_right 最左侧停靠弹出关键词卡片列表；不可查 → 白色带下划线，点击仅提示已到结尾。
+     * <p>弯引号“”（中文卡表里视觉上就是英文双引号引述）单独成对时同样高亮（用户规格：
+     * 与 carddetail 一致）；外层已有「」包裹时仍由「」分支整段接管，不重复切分。
      * <p>本方法在后台线程执行（queryable 判定含全卡表扫描），只读写入参局部对象与线程安全
      * 的关键词缓存，不触碰任何视图；解析出的关键词经 {@code outKeywords} 带回主线程。
      */
@@ -1381,6 +1617,11 @@ class CardInfoBinder {
                         currentQuoteType = QuoteType.DOUBLE_QUOTE;
                         start = i + 1;
                         stack.push(i);
+                    } else if (c == '\u201c') {
+                        // “ （中文弯双引号）：中文卡表里的“英文双引号”引述
+                        currentQuoteType = QuoteType.CURLY_QUOTE;
+                        start = i + 1;
+                        stack.push(i);
                     }
                     break;
                 case ANGLE_QUOTE:
@@ -1400,6 +1641,21 @@ class CardInfoBinder {
                     break;
                 case DOUBLE_QUOTE:
                     if (c == '"' && !stack.isEmpty()) {
+                        stack.pop();
+                        if (stack.isEmpty()) {
+                            String quotedText = text.substring(start, i).trim();
+                            applySpan(spannableString, start, i, quotedText,
+                                    KeywordCardListDialog.isQueryable(quotedText, card)
+                                            ? YGOUtil.c(R.color.holo_blue_bright) : Color.WHITE);
+                            outKeywords.add(quotedText);
+                            currentQuoteType = QuoteType.NONE;
+                        } else {
+                            stack.push(i);
+                        }
+                    }
+                    break;
+                case CURLY_QUOTE:
+                    if (c == '\u201d' && !stack.isEmpty()) {
                         stack.pop();
                         if (stack.isEmpty()) {
                             String quotedText = text.substring(start, i).trim();
@@ -1623,7 +1879,7 @@ class CardInfoBinder {
     }
 
     // 引用文本解析状态（对齐 CardDetail.QuoteType）
-    private enum QuoteType {NONE, DOUBLE_QUOTE, ANGLE_QUOTE}
+    private enum QuoteType {NONE, DOUBLE_QUOTE, ANGLE_QUOTE, CURLY_QUOTE}
 
     private Bitmap getCoverBitmap(boolean opponent) {
         // 对齐 TextureLoader.getCardCover(opponent)：tCover[0]=cover.jpg、tCover[1]=cover2.jpg，

@@ -420,6 +420,8 @@ abstract class CardDetailPanelMid extends CardDetailPanelBase {
 
     public void exitDeckEditorMode() {
         if (layoutDeckControl != null) layoutDeckControl.setVisibility(View.GONE);
+        // 退出编辑回决斗/主菜单：语言 tab 一并收起（下次进编辑由 DeckEditorManager 重新开启）
+        binder.setLangTabsEnabled(false);
         hide();
         if (btnNote != null) btnNote.setVisibility(View.VISIBLE);
         if (btnSpeed != null) btnSpeed.setVisibility(View.VISIBLE);

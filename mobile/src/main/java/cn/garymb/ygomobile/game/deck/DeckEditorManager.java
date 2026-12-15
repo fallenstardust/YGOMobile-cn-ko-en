@@ -173,6 +173,9 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
             // 卡组编辑态（用户新规格）：检索词不为空时，卡详的卡名与描述里完全匹配该词的子段
             // 铺半透明灰底（与 CardSearcher 同款）；每次绑定现取，改完词再点下一张卡就是新词
             cardDetailPanel.setKeywordHighlightSource(cardSearcherManager::getKeywordText);
+            // 卡详多语言 tab（用户规格）：仅编辑卡组时显示；换副卡组中不显示
+            // （换侧初始化时 isSiding 可能尚未置位，随后的 applySidingScreenState 会再压回隐藏）
+            cardDetailPanel.setCardLangTabsEnabled(!isSiding);
         }
         setupDeckSelectorDialog();
     }

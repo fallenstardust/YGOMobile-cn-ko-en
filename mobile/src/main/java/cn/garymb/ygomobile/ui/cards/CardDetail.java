@@ -58,6 +58,7 @@ import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
+import ocgcore.MultiLangData;
 import ocgcore.PackManager;
 import ocgcore.StringManager;
 import ocgcore.data.Card;
@@ -174,6 +175,22 @@ public class CardDetail extends CardDetailMid {
                 showPackList(cardInfo);
             }
         });
+        // 卡详多语言 tab（用户规格，与决斗内卡详同口径）：6 种语言切换卡名/属性/种族/
+        // 类型/字段/效果文本；dialog_cardinfo 与横屏卡详同 ID 结构（layout_card_lang_tabs）；
+        // 数组下标为显示位置，位置→语言经 MultiLangData.TAB_ORDER 换算（中/日/韩/英/西/葡）
+        langTabsContainer = findViewById(R.id.layout_card_lang_tabs);
+        langTabs = new TextView[MultiLangData.LANG_COUNT];
+        int[] langTabIds = {R.id.btn_card_lang_0, R.id.btn_card_lang_1, R.id.btn_card_lang_2,
+                R.id.btn_card_lang_3, R.id.btn_card_lang_4, R.id.btn_card_lang_5};
+        for (int pos = 0; pos < langTabs.length; pos++) {
+            TextView tab = findViewById(langTabIds[pos]);
+            langTabs[pos] = tab;
+            if (tab != null) {
+                final int lang = MultiLangData.TAB_ORDER[pos];
+                tab.setOnClickListener(v -> onLangTabClicked(lang));
+            }
+        }
+        refreshLangTabs();
     }
     public void bind(Card cardInfo, final int position, final CardListProvider provider) {
         curPosition = position;

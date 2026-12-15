@@ -59,6 +59,7 @@ import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
+import ocgcore.MultiLangData;
 import ocgcore.PackManager;
 import ocgcore.StringManager;
 import ocgcore.data.Card;
@@ -143,6 +144,18 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
     protected OnFavoriteChangedListener mOnFavoriteChangedListener;
     protected String mCurrentSearchKeyword = null;
     protected boolean mHideRelatedButton = false;
+
+    /** 卡详多语言 tab（用户规格，与决斗内卡详同口径）：当前显示语言下标（对齐 languageEnum） */
+    protected int displayLang = MultiLangData.resolveMainLangIndex();
+    /** dialog_cardinfo 的 6 个语言 tab（CardDetail 构造注入；横竖屏同套布局仅此一份） */
+    protected TextView[] langTabs;
+    /** 语言 tab 整行容器（layout_card_lang_tabs，CardDetail 构造注入）：只有一种语言文本时整行 GONE */
+    protected View langTabsContainer;
+    /** 卡详引号高亮/关键词过滤后台执行（用户规格：切语言/开卡详不再阻塞主线程等全表过滤） */
+    private static final java.util.concurrent.ExecutorService FILTER_EXECUTOR =
+            java.util.concurrent.Executors.newFixedThreadPool(2);
+    /** 绑定的代际：切换卡/切语言/再次绑定时自增，后台过滤任务完成时过期即丢弃 */
+    private volatile int langBindSeq;
     public void toggleAnimation(ShimmerTextView target) {
         if (shimmer != null && shimmer.isAnimating()) {
             shimmer.cancel();
@@ -227,6 +240,253 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
         Integer idToUse = cardInfo.getCode();
         mListener.onShowCardList(packManager.getCards(cardLoader, idToUse), false);
     }
+
+    // ==================== 卡详多语言 tab（用户新规格，与 CardInfoBinder 同口径） ====================
+
+    /** 当前语言是否为主数据语言（主语言保留关键词高亮/引号点击的原有管线） */
+    protected boolean isMainLang() {
+        return displayLang == MultiLangData.resolveMainLangIndex();
+    }
+
+    /** 当前语言下的字符串管理器（属性/种族/类型/字段名）：主语言用主 strings.conf，缺数据回退 */
+    protected StringManager localizedStringManager() {
+        if (!isMainLang()) {
+            StringManager localized = MultiLangData.get().getStringManager(displayLang);
+            if (localized != null) return localized;
+        }
+        return mStringManager != null ? mStringManager : DataManager.get().getStringManager();
+    }
+
+    /** 语言 tab 点击：切到该语言并按新语言重绑当前卡的显示文本 */
+    protected void onLangTabClicked(int lang) {
+        if (lang == displayLang) return;
+        if (lang != MultiLangData.resolveMainLangIndex() && !MultiLangData.get().isReady(lang)) {
+            // 后台尚未载入完该语言：提示并忽略本次点击（下次开启卡详时刷新后即可点）
+            YGOUtil.show("该语言数据载入中，请稍候");
+            return;
+        }
+        displayLang = lang;
+        refreshLangTabs();
+        bindLocalizedTexts(mCardInfo);
+    }
+
+    /** 换卡时回到“资料语言”默认显示（用户规格：语言 tab 切换只对当前这张卡生效，
+     *  点开其他卡片时按设置里的资料语言显示、tab 选中也回到该语言） */
+    protected void resetLangToMain() {
+        displayLang = MultiLangData.resolveMainLangIndex();
+        refreshLangTabs();
+    }
+
+    /** 刷新语言 tab：选中项白框金字，未就绪的非主语言半透明（提示暂不可用）；
+     *  当前卡在非主语言 cdb 里没有对应文本时该语言 tab 直接隐藏（用户规格） */
+    protected void refreshLangTabs() {
+        if (langTabs == null) return;
+        int main = MultiLangData.resolveMainLangIndex();
+        int code = mCardInfo != null ? mCardInfo.Code : -1;
+        // 用户规格（仅 dialog_cardinfo）：当前卡只有一种语言文本时整行 tab 用 INVISIBLE
+        // 占位隐藏（不 GONE，行高不随语言数变化；点到多种语言卡再显示）
+        if (langTabsContainer != null) {
+            langTabsContainer.setVisibility(hasMultiLangText(code) ? View.VISIBLE : View.INVISIBLE);
+        }
+        for (int pos = 0; pos < langTabs.length; pos++) {
+            TextView tab = langTabs[pos];
+            if (tab == null) continue;
+            // 位置→语言换算（用户规格：tab 显示顺序中/日/韩/英/西/葡）
+            int lang = MultiLangData.TAB_ORDER[pos];
+            boolean selected = lang == displayLang;
+            boolean usable = lang == main || MultiLangData.get().isReady(lang);
+            // 该语言已就绪却查不到当前卡的文本：隐藏 tab（INVISIBLE 占位不改变布局宽度）
+            boolean show = !usable || hasLangText(lang, code);
+            tab.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+            tab.setBackgroundResource(selected ? R.drawable.selected
+                    : R.drawable.button_radius_black_transparents);
+            tab.setTextColor(selected ? YGOUtil.c(R.color.gold) : YGOUtil.c(R.color.white));
+            tab.setAlpha(usable ? 1f : 0.35f);
+        }
+    }
+
+    /** 指定卡在指定语言是否有对应文本（用户规格：无文本则该语言 tab 隐藏）。
+     *  文本随主表初始化缓存在每张 Card 的 6 语言槽位上，直接读槽位 O(1)；
+     *  主语言与无展示卡（code<=0）按有文本处理 */
+    private boolean hasLangText(int lang, int code) {
+        if (code <= 0) return true;
+        int main = MultiLangData.resolveMainLangIndex();
+        if (lang == main) return true;
+        Card mainCard = cardManager != null ? cardManager.getCard(code) : null;
+        return mainCard != null && mainCard.hasLangText(lang, main);
+    }
+
+    /** 当前卡是否具备多语言文本（除主语言外至少还有一个语言有文本）：用户规格——
+     *  只有一种语言文本时整个语言 tab 行 GONE 隐藏，点开有多种语言的卡再重新显示；
+     *  无展示卡（code<=0）视为无多语言 */
+    private boolean hasMultiLangText(int code) {
+        if (code <= 0) return false;
+        Card mainCard = mCardInfo != null && mCardInfo.Code == code ? mCardInfo
+                : (cardManager != null ? cardManager.getCard(code) : null);
+        if (mainCard == null) return false;
+        int main = MultiLangData.resolveMainLangIndex();
+        for (int lang = 0; lang < MultiLangData.LANG_COUNT; lang++) {
+            if (lang == main) continue;
+            if (mainCard.hasLangText(lang, main)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 按当前语言绑定卡名/卡片类型/属性/种族/字段/效果文本（setCardInfo 与 tab 切换共用）。
+     * 用户规格（性能）：卡名/属性/字段与纯文本描述先同步上屏，耗时的引号高亮可查询判定
+     * （全表过滤）与相关卡计算放子线程，完成后回主线程替换文本并刷新关联按钮；
+     * 切语言/换卡时旧任务按 langBindSeq 代际丢弃。
+     */
+    protected void bindLocalizedTexts(Card cardInfo) {
+        if (cardInfo == null || name == null) return;
+        // 6 语言文本随主表初始化缓存在卡上槽位（缺该语言回退主语言），O(1) 取值
+        String langName = cardInfo.getNameForLang(displayLang);
+        String langDesc = cardInfo.getDescForLang(displayLang);
+        boolean unknown = "Unknown".equals(cardInfo.Name);
+        final String descText = unknown ? context.getString(R.string.tip_card_info_diff)
+                : (langDesc != null ? langDesc : "");
+        final String keyword = mCurrentSearchKeyword;
+        final int seq = ++langBindSeq;
+        // 卡名与纯文本描述先同步上屏（无过滤开销）
+        if (keyword != null && !keyword.isEmpty()) {
+            name.setText(highlightKeywordBackground(langName, keyword));
+        } else {
+            name.setText(langName);
+        }
+        if (desc != null) desc.setText(descText);
+        StringManager stringManager = localizedStringManager();
+        if (type != null) {
+            type.setText(CardUtils.getAllTypeString(cardInfo, stringManager).replace("/", "|"));
+        }
+        if (attrView != null) attrView.setText(stringManager.getAttributeString(cardInfo.Attribute));
+        if (race != null) race.setText(stringManager.getRaceString(cardInfo.Race));
+        if (setName != null) {
+            setName.setText("");
+            int index = 0;
+            for (long set : cardInfo.getSetCode()) {
+                if (set > 0) {
+                    if (index != 0) setName.append("\n");
+                    setName.append(stringManager.getSetName(set));
+                    index++;
+                }
+            }
+            boolean hasSet = !TextUtils.isEmpty(setName.getText());
+            setName.setVisibility(hasSet ? View.VISIBLE : View.INVISIBLE);
+            if (lbSetCode != null) lbSetCode.setVisibility(hasSet ? View.VISIBLE : View.INVISIBLE);
+        }
+        // 每次绑定顺带刷新 tab 可用态（数据可能刚就绪；本弹窗未注册全局监听，避免静态单例持引用）
+        refreshLangTabs();
+        // 子线程过滤任务：引号解析 + 可查询判定（全表过滤）+ 相关卡计算，不触视图
+        final Card card = cardInfo;
+        FILTER_EXECUTOR.execute(() -> {
+            if (seq != langBindSeq) return;
+            List<String> keywords = new ArrayList<>();
+            final SpannableString spannable = buildHighlightSpans(descText, keyword, keywords);
+            if (seq != langBindSeq) return;
+            final List<Card> related = relatedCards(card, keywords);
+            handler.post(() -> {
+                if (seq != langBindSeq || desc == null) return;
+                spanStringList.clear();
+                spanStringList.addAll(keywords);
+                desc.setText(spannable);
+                desc.setMovementMethod(LinkMovementMethod.getInstance());
+                // 关联卡按钮显隐隨后台结果刷新（原在 setCardInfo 主线程同步算，现已下沉子线程）
+                if (!mHideRelatedButton && btn_related != null) {
+                    btn_related.setVisibility(related != null && !related.isEmpty()
+                            ? View.VISIBLE : View.INVISIBLE);
+                }
+            });
+        });
+    }
+
+    /**
+     * 引号高亮构建（用户规格：切语言/开卡详的关键词过滤放子线程，本方法不触碰视图、
+     * 不写共享字段，后台线程可调）：解析「」、ASCII "" 与弯引号“”引用文本，
+     * queryable 判可查为蓝色可点、否则白色带下划线；searchKeyword 非空时再叠搜索词灰底。
+     * 解析出的引用词写入 outKeywords。
+     */
+    protected SpannableString buildHighlightSpans(String text, String searchKeyword, List<String> outKeywords) {
+        SpannableString spannableString = new SpannableString(text);
+        outKeywords.clear();
+        QuoteType currentQuoteType = QuoteType.NONE;
+        Stack<Integer> stack = new Stack<>();
+        int start = -1;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (currentQuoteType) {
+                case NONE:
+                    if (c == '「') {
+                        currentQuoteType = QuoteType.ANGLE_QUOTE;
+                        start = i + 1;
+                        stack.push(i);
+                    } else if (c == '"') {
+                        currentQuoteType = QuoteType.DOUBLE_QUOTE;
+                        start = i + 1;
+                        stack.push(i);
+                    } else if (c == '\u201c') {
+                        // “ （中文弯双引号）：中文卡表里的“英文双引号”引述，与 "" 同口径高亮
+                        currentQuoteType = QuoteType.CURLY_QUOTE;
+                        start = i + 1;
+                        stack.push(i);
+                    }
+                    break;
+                case ANGLE_QUOTE:
+                    if (c == '「') {
+                        stack.push(i);
+                    } else if (c == '」' && !stack.isEmpty()) {
+                        stack.pop();
+                        if (stack.isEmpty()) {
+                            String quotedText = text.substring(start, i).trim();
+                            applySpanForCombined(spannableString, start, i,
+                                    queryable(quotedText) ? YGOUtil.c(R.color.holo_blue_bright) : Color.WHITE);
+                            outKeywords.add(quotedText);
+                            currentQuoteType = QuoteType.NONE;
+                        }
+                    }
+                    break;
+                case DOUBLE_QUOTE:
+                    if (c == '"' && !stack.isEmpty()) {
+                        stack.pop();
+                        if (stack.isEmpty()) {
+                            String quotedText = text.substring(start, i).trim();
+                            applySpanForCombined(spannableString, start, i,
+                                    queryable(quotedText) ? YGOUtil.c(R.color.holo_blue_bright) : Color.WHITE);
+                            outKeywords.add(quotedText);
+                            currentQuoteType = QuoteType.NONE;
+                        } else {
+                            stack.push(i);
+                        }
+                    }
+                    break;
+                case CURLY_QUOTE:
+                    if (c == '\u201d' && !stack.isEmpty()) {
+                        stack.pop();
+                        if (stack.isEmpty()) {
+                            String quotedText = text.substring(start, i).trim();
+                            applySpanForCombined(spannableString, start, i,
+                                    queryable(quotedText) ? YGOUtil.c(R.color.holo_blue_bright) : Color.WHITE);
+                            outKeywords.add(quotedText);
+                            currentQuoteType = QuoteType.NONE;
+                        } else {
+                            stack.push(i);
+                        }
+                    }
+                    break;
+            }
+        }
+        if (searchKeyword != null && !searchKeyword.isEmpty()) {
+            SpannableString keywordHighlighted = highlightKeywordBackground(text, searchKeyword);
+            BackgroundColorSpan[] spans = keywordHighlighted.getSpans(0, text.length(), BackgroundColorSpan.class);
+            for (BackgroundColorSpan span : spans) {
+                int spanStart = keywordHighlighted.getSpanStart(span);
+                int spanEnd = keywordHighlighted.getSpanEnd(span);
+                spannableString.setSpan(new BackgroundColorSpan(YGOUtil.c(R.color.item_bg)), spanStart, spanEnd, SpannableString.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return spannableString;
+    }
+
     public void setHighlightTextWithClickableSpans(String text) {
         SpannableString spannableString = new SpannableString(text);
         spanStringList.clear(); // 清空之前的高亮文本列表
@@ -246,6 +506,11 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
                         stack.push(i);
                     } else if (c == '"') {
                         currentQuoteType = QuoteType.DOUBLE_QUOTE;
+                        start = i + 1;
+                        stack.push(i);
+                    } else if (c == '\u201c') {
+                        // “ （中文弯双引号）：中文卡表里的“英文双引号”引述，与 "" 同口径高亮
+                        currentQuoteType = QuoteType.CURLY_QUOTE;
                         start = i + 1;
                         stack.push(i);
                     }
@@ -277,6 +542,20 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
                         } else {
                             stack.push(i);
                             // 对于嵌套的情况，只增加/减少栈中的元素而不应用样式
+                        }
+                    }
+                    break;
+
+                case CURLY_QUOTE:
+                    if (c == '\u201d' && !stack.isEmpty()) {
+                        stack.pop();
+                        if (stack.isEmpty()) {
+                            String quotedText = text.substring(start, i).trim();
+                            applySpan(spannableString, start, i, queryable(quotedText) ? YGOUtil.c(R.color.holo_blue_bright) : Color.WHITE);
+                            spanStringList.add(quotedText);
+                            currentQuoteType = QuoteType.NONE;
+                        } else {
+                            stack.push(i);
                         }
                     }
                     break;
@@ -372,6 +651,11 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
                         currentQuoteType = QuoteType.DOUBLE_QUOTE;
                         start = i + 1;
                         stack.push(i);
+                    } else if (c == '\u201c') {
+                        // “ （中文弯双引号）：中文卡表里的“英文双引号”引述，与 "" 同口径高亮
+                        currentQuoteType = QuoteType.CURLY_QUOTE;
+                        start = i + 1;
+                        stack.push(i);
                     }
                     break;
 
@@ -393,6 +677,22 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
 
                 case DOUBLE_QUOTE:
                     if (c == '"' && !stack.isEmpty()) {
+                        stack.pop();
+                        if (stack.isEmpty()) {
+                            String quotedText = text.substring(start, i).trim();
+                            if (!isAlreadyHighlighted(spannableString, start, i)) {
+                                applySpanForCombined(spannableString, start, i, queryable(quotedText) ? YGOUtil.c(R.color.holo_blue_bright) : Color.WHITE);
+                            }
+                            spanStringList.add(quotedText);
+                            currentQuoteType = QuoteType.NONE;
+                        } else {
+                            stack.push(i);
+                        }
+                    }
+                    break;
+
+                case CURLY_QUOTE:
+                    if (c == '\u201d' && !stack.isEmpty()) {
                         stack.pop();
                         if (stack.isEmpty()) {
                             String quotedText = text.substring(start, i).trim();
@@ -465,6 +765,9 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
         if (cards == null) {
             return new ArrayList<>();
         }
+        // 用户规格：其他语言关键词也能命中（卡名/描述含任一非主语言文本的卡码集合，带缓存）
+        Set<Integer> multiLangHits = MultiLangData.get().findOtherLangCodesByKeyword(
+                keyword == null ? "" : keyword.toLowerCase(java.util.Locale.ROOT));
         // 使用 HashSet 来保存匹配的卡片，避免重复并提高查找效率
         Set<Card> matchingCards = new HashSet<>();
         // 建立CardInfo拥有的字段表
@@ -483,9 +786,10 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
             if (setcode > 0 && cardInfoSetCodes.contains(setcode)) {
                 matchingCards.add(card);
             }
-            // 检查关键词是否存在于卡片名字或描述中
+            // 检查关键词是否存在于卡片名字或描述中（含其他语言卡名/描述命中，用户规格）
             if ((card.Name != null && card.Name.contains(keyword)) ||
-                    (card.Desc != null && card.Desc.contains(keyword))) {
+                    (card.Desc != null && card.Desc.contains(keyword)) ||
+                    multiLangHits.contains(card.Code)) {
                 matchingCards.add(card);
             }
         }
@@ -519,11 +823,15 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
     }
 
     protected List<Card> relatedCards(Card cardInfo) {
+        return relatedCards(cardInfo, new ArrayList<>(spanStringList));
+    }
+
+    /** 带显式关键词快照的版本（后台线程计算相关卡用，不读共享字段 spanStringList，只读线程安全） */
+    protected List<Card> relatedCards(Card cardInfo, List<String> highlightedTexts) {
         SparseArray<Card> cards = cardManager.getAllCards();
         // 使用 HashSet 来保存匹配的卡片，避免重复并提高查找效率
         Set<Card> matchingCards = new HashSet<>();
-        // 新创建一个表避免外部修改原本的表
-        List<String> highlightedTexts = new ArrayList<>(spanStringList);
+        // highlightedTexts 由调用方给出快照，本方法只读不写
         // 将 cardInfo 的 setCode 转换为 Set<Long>
         Set<Long> cardInfoSetCodes = new HashSet<>();
         for (long setCode : cardInfo.getSetCode()) {
@@ -560,7 +868,7 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
         return new ArrayList<>(matchingCards);
     }
     // 定义引号类型
-    protected enum QuoteType {NONE, DOUBLE_QUOTE, ANGLE_QUOTE}
+    protected enum QuoteType {NONE, DOUBLE_QUOTE, ANGLE_QUOTE, CURLY_QUOTE}
 
     public interface OnFavoriteChangedListener {
         void onFavoriteChange(Card card, boolean favorite);

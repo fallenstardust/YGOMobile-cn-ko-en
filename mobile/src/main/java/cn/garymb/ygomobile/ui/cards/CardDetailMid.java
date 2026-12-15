@@ -10,7 +10,6 @@ import android.os.Handler;
 import android.os.Message;
 import android.text.SpannableString;
 import android.text.TextPaint;
-import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ClickableSpan;
@@ -53,7 +52,6 @@ import cn.garymb.ygomobile.ui.adapters.BaseAdapterPlus;
 import cn.garymb.ygomobile.ui.widget.Shimmer;
 import cn.garymb.ygomobile.ui.widget.ShimmerTextView;
 import cn.garymb.ygomobile.utils.BitmapUtil;
-import cn.garymb.ygomobile.utils.CardUtils;
 import cn.garymb.ygomobile.utils.DownloadUtil;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -77,7 +75,13 @@ abstract class CardDetailMid extends CardDetailBase {
 
     protected void setCardInfo(Card cardInfo, View view) {
         if (cardInfo == null) return;
+        // 用户规格：语言 tab 切换只对当前这张卡生效——换卡回到“资料语言”默认显示与选中；
+        // mCardInfo 先行更新，重置里的 tab 刷新才能按新卡码判定各语言有无文本
+        boolean langCardChanged = mCardInfo == null || mCardInfo.Code != cardInfo.Code;
         mCardInfo = cardInfo;
+        if (langCardChanged) {
+            resetLangToMain();
+        }
         imageLoader.bindImage(cardImage, cardInfo, ImageLoader.Type.middle);
         dialog = DialogUtils.getdx(context);
         cardImage.setOnClickListener((v) -> {
@@ -85,18 +89,9 @@ abstract class CardDetailMid extends CardDetailBase {
         });
         packName.setText(packManager.getCardPackDisplayText(cardInfo));
 
-        if (mCurrentSearchKeyword != null && !mCurrentSearchKeyword.isEmpty()) {
-            name.setText(highlightKeywordBackground(cardInfo.Name, mCurrentSearchKeyword));
-            String descText = cardInfo.Name.equals("Unknown") ? context.getString(R.string.tip_card_info_diff) : cardInfo.Desc;
-            desc.setText(applyBothHighlights(descText, mCurrentSearchKeyword));
-        } else {
-            name.setText(cardInfo.Name);
-            setHighlightTextWithClickableSpans(cardInfo.Name.equals("Unknown") ? context.getString(R.string.tip_card_info_diff) : cardInfo.Desc);
-        }
-
-        if (!mHideRelatedButton) {
-            btn_related.setVisibility(relatable(cardInfo) ? View.VISIBLE : View.INVISIBLE);
-        }
+        // 卡名/卡片类型/属性/种族/字段/效果文本按当前显示语言绑定（多语言 tab，用户新规格）：
+        // 引号高亮的可查询判定/相关卡计算在子线程完成后回调更新，关联卡按钮显隐也在回调里刷新
+        bindLocalizedTexts(cardInfo);
         cardCode.setText(String.format("%08d", cardInfo.getCode()));
         if (cardInfo.isType(CardType.Token)) {
             faq.setVisibility(View.INVISIBLE);
@@ -117,8 +112,6 @@ abstract class CardDetailMid extends CardDetailBase {
         //按是否存在于收藏夹切换显示图标
         mImageFav.setSelected(CardFavorites.get().hasCard(cardInfo.Code));
 
-        type.setText(CardUtils.getAllTypeString(cardInfo, mStringManager).replace("/", "|"));
-
         // 属性
         if (cardInfo.Attribute == CardAttribute.Dark.getId())
             icon_attribute.setImageBitmap(BitmapUtil.getBitmapFormAssets(context, ASSET_ATTR_RACE + "dark.png", 0, 0));
@@ -134,29 +127,8 @@ abstract class CardDetailMid extends CardDetailBase {
             icon_attribute.setImageBitmap(BitmapUtil.getBitmapFormAssets(context, ASSET_ATTR_RACE + "fire.png", 0, 0));
         if (cardInfo.Attribute == CardAttribute.Divine.getId())
             icon_attribute.setImageBitmap(BitmapUtil.getBitmapFormAssets(context, ASSET_ATTR_RACE + "divine.png", 0, 0));
-        attrView.setText(mStringManager.getAttributeString(cardInfo.Attribute));
 
         otView.setText(mStringManager.getOtString(cardInfo.Ot, true));
-        long[] sets = cardInfo.getSetCode();
-        setName.setText("");
-        int index = 0;
-        for (long set : sets) {
-            if (set > 0) {
-                if (index != 0) {
-                    setName.append("\n");
-                }
-                setName.append(mStringManager.getSetName(set));
-                index++;
-            }
-        }
-
-        if (TextUtils.isEmpty(setName.getText())) {
-            setName.setVisibility(View.INVISIBLE);
-            lbSetCode.setVisibility(View.INVISIBLE);
-        } else {
-            setName.setVisibility(View.VISIBLE);
-            lbSetCode.setVisibility(View.VISIBLE);
-        }
 
         if (cardInfo.isType(CardType.Monster)) {
             atkdefView.setVisibility(View.VISIBLE);
@@ -246,7 +218,7 @@ abstract class CardDetailMid extends CardDetailBase {
                 icon_race.setImageBitmap(BitmapUtil.getBitmapFormAssets(context, ASSET_ATTR_RACE + "cyberse.png", 0, 0));
             if (cardInfo.Race == CardRace.Illusion.value())
                 icon_race.setImageBitmap(BitmapUtil.getBitmapFormAssets(context, ASSET_ATTR_RACE + "illusion.png", 0, 0));
-            race.setText(mStringManager.getRaceString(cardInfo.Race));
+            // 种族文本已随当前显示语言在 bindLocalizedTexts 中绑定
             icon.setVisibility(View.GONE);
         } else {
             icon.setVisibility(View.VISIBLE);

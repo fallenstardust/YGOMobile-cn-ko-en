@@ -128,6 +128,11 @@ abstract class CardDetailPanelBase {
         binder.setDeckCardListHandler(handler);
     }
 
+    /** 卡详多语言 tab 显隐开关（用户规格：只在编辑卡组时显示，决斗中/更换副卡组不显示） */
+    public void setCardLangTabsEnabled(boolean enabled) {
+        binder.setLangTabsEnabled(enabled);
+    }
+
     /** 卡组编辑检索词供体（由 DeckEditorManager 注入、退出编辑置空）：非空且当前词不为空时，
      *  卡名与描述里完全匹配该词的子段铺半透明灰底（与 CardSearcher 同款，用户新规格） */
     public void setKeywordHighlightSource(java.util.function.Supplier<String> source) {
