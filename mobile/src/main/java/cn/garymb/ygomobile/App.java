@@ -34,6 +34,7 @@ import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.ProcessUtils;
 import cn.garymb.ygomobile.utils.TxEndpoint;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
+import ocgcore.MultiLangData;
 
 public class App extends GameApplication {
 
@@ -86,6 +87,10 @@ public class App extends GameApplication {
             AppSelfUpdate.init(this);
             TxEndpoint.refreshAsync();
             NativeScriptBootstrap.warmUpAsync("AppEngineWarmUp", "App启动-引擎预热");
+            // 卡详多语言切 tab（用户新规格）：子线程解析其余 5 种语言的 strings.conf；
+            // 6 语言 cards.cdb 卡名/描述由 CardManager.loadCards 初始化时一次性缓存在每张 Card 上；
+            // 只主进程需要（:game 等子进程不渲染卡详）
+            MultiLangData.initAsync(this);
         }
     }
 

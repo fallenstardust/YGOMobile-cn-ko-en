@@ -31,6 +31,41 @@ public class Card extends CardData implements Parcelable {
 
     public int RealCode;
 
+    /** 多语言卡文本槽位数（对齐 MultiLangData 语言下标：0 中 / 1 韩 / 2 英 / 3 西 / 4 日 / 5 葡） */
+    public static final int LANG_SLOTS = 6;
+
+    /**
+     * 六语言卡名/描述缓存（用户规格：卡库初始化时一次性缓存 6 种语言 cdb 全部数据在卡上）：
+     * 下标对齐语言下标；主语言槽位填 Name/Desc 自身，某语言无此卡文本时该槽为 null
+     * （读取时回退主语言）；数组为 null 表示尚未附加（Parcel 传输/旧数据）。
+     */
+    public String[] LangNames;
+    public String[] LangDescs;
+
+    /** 指定语言的卡名（无该语言文本/未附加时回退主语言 Name） */
+    public String getNameForLang(int lang) {
+        if (LangNames != null && lang >= 0 && lang < LangNames.length && LangNames[lang] != null) {
+            return LangNames[lang];
+        }
+        return Name;
+    }
+
+    /** 指定语言的描述（无该语言文本/未附加时回退主语言 Desc） */
+    public String getDescForLang(int lang) {
+        if (LangDescs != null && lang >= 0 && lang < LangDescs.length && LangDescs[lang] != null) {
+            return LangDescs[lang];
+        }
+        return Desc;
+    }
+
+    /** 指定语言是否有该卡文本（卡名或描述非空，不回落主语言）；主语言按 Name/Desc 判定 */
+    public boolean hasLangText(int lang, int mainLang) {
+        if (lang == mainLang) return !TextUtils.isEmpty(Name) || !TextUtils.isEmpty(Desc);
+        String name = (LangNames != null && lang >= 0 && lang < LangNames.length) ? LangNames[lang] : null;
+        String desc = (LangDescs != null && lang >= 0 && lang < LangDescs.length) ? LangDescs[lang] : null;
+        return !TextUtils.isEmpty(name) || !TextUtils.isEmpty(desc);
+    }
+
     public Card() {
     }
 
@@ -41,6 +76,9 @@ public class Card extends CardData implements Parcelable {
             this.Desc = card.Desc;
             this.Strs = card.Strs;
             this.RealCode = card.RealCode;
+            // 多语言文本槽位与主表卡共享只读数组引用（临时/拷贝卡切语言也能取到）
+            this.LangNames = card.LangNames;
+            this.LangDescs = card.LangDescs;
         }
     }
 

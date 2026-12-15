@@ -162,6 +162,13 @@ public class CardManager {
         SparseArray<Card> map = new SparseArray<>();
         int count = readAllCards(AppsSettings.get().getDatabaseFile(), map);
         Log.i(TAG, "load defualt cdb:" + count);
+        if (count == 0) {
+            // 用户规格：中文（主资料语言）cdb 也要读 assets 中的——本地主库
+            // files/ygocore/cards.cdb 被删/不可用时，回退读 assets 里对应语言的 cards.cdb，
+            // 避免新 UI（卡详/卡查/卡组编辑等）卡名全变 Unknown
+            count = readCardsFromAssets(map);
+            Log.i(TAG, "load asset cdb:" + count);
+        }
         if (!TextUtils.isEmpty(exDbPath)) {
             if (AppsSettings.get().isReadExpansions()) {
                 File dir = new File(exDbPath);
@@ -205,9 +212,87 @@ public class CardManager {
                 }
             }
         }
+        // 用户规格：初始化时一次性把 6 种语言 cdb 的卡名/描述缓存到每张主表卡上（多语言
+        // 卡详切语言与关键词多语言命中都直接取卡上槽位，不再按需扫描多语言全表）
+        attachMultiLangCardTexts(map);
         synchronized (this) {
             cardDataHashMap = map;   // volatile 整表发布（与 getCard 同一把锁，发布后别名计算期间无并发写）
             buildAliasCards();
+        }
+    }
+
+    /**
+     * 把其余 5 种语言 assets cards.cdb 的卡名/描述回填到主表每张卡的
+     * {@link Card#LangNames}/{@link Card#LangDescs} 槽位（主语言槽位填卡自身 Name/Desc）：
+     * 5 个语言并行读取缩短初始化耗时；全部 join 后才发布主表，读取端无竞态。
+     */
+    @WorkerThread
+    private void attachMultiLangCardTexts(SparseArray<Card> map) {
+        int mainLang = MultiLangData.resolveMainLangIndex();
+        App app = App.get();
+        int count = map.size();
+        for (int i = 0; i < count; i++) {
+            Card card = map.valueAt(i);
+            if (card == null) continue;
+            card.LangNames = new String[MultiLangData.LANG_COUNT];
+            card.LangDescs = new String[MultiLangData.LANG_COUNT];
+            card.LangNames[mainLang] = card.Name;
+            card.LangDescs[mainLang] = card.Desc;
+        }
+        if (app != null && count > 0) {
+            List<Thread> workers = new ArrayList<>();
+            for (int lang = 0; lang < MultiLangData.LANG_COUNT; lang++) {
+                if (lang == mainLang) continue;
+                final int attachLang = lang;
+                Thread worker = new Thread(() -> {
+                    long begin = android.os.SystemClock.uptimeMillis();
+                    try {
+                        int filled = MultiLangData.attachLanguageTexts(app, attachLang, map);
+                        Log.i(TAG, "attach lang=" + attachLang + " cards=" + filled
+                                + " cost=" + (android.os.SystemClock.uptimeMillis() - begin) + "ms");
+                    } catch (Throwable e) {
+                        // 单语言失败不拖垮主表：该语言槽位保持 null，读取回退主语言
+                        Log.e(TAG, "attach lang=" + attachLang + " failed", e);
+                    }
+                }, "AttachLang-" + lang);
+                workers.add(worker);
+                worker.start();
+            }
+            for (Thread worker : workers) {
+                try {
+                    worker.join();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+        // 主表即将重建：多语言关键词命中缓存基于旧卡对象，清空
+        MultiLangData.clearKeywordHitCache();
+    }
+
+    /**
+     * 从 assets 读取当前资料语言的 cards.cdb（用户规格：新游戏UI 的卡库直接可读 assets）：
+     * asset 内 SQLite 为压缩存储无法直接打开，先临时物化到 cache 再整表读取，读完立即删临时文件。
+     */
+    @WorkerThread
+    private int readCardsFromAssets(SparseArray<Card> map) {
+        App app = App.get();
+        if (app == null) {
+            return 0;
+        }
+        String assetPath = MultiLangData.assetPrefixForMain()
+                + Constants.ASSETS_PATH + Constants.DATABASE_NAME;
+        File tmp = new File(app.getCacheDir(), "cards_main_asset.cdb");
+        try {
+            MultiLangData.copyAssetToFile(app, assetPath, tmp);
+            return readAllCards(tmp, map);
+        } catch (Throwable e) {
+            Log.e(TAG, "read asset cdb failed:" + assetPath, e);
+            return 0;
+        } finally {
+            if (tmp.exists() && !tmp.delete()) {
+                Log.w(TAG, "delete tmp asset cdb failed:" + tmp);
+            }
         }
     }
 

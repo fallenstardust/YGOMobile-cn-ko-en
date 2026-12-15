@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 
+import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.utils.IOUtils;
@@ -61,8 +62,13 @@ public class StringManager implements Closeable {
         mCounter.clear();
         mVictory.clear();
         mCardSets.clear();
-        File stringFile = new File(AppsSettings.get().getResourcePath(), Constants.CORE_STRING_PATH);
-        boolean rs1 = loadFile(stringFile.getAbsolutePath());
+        // 用户规格：新游戏UI 的 strings.conf 直接读 assets 中对应资料语言的内置版本
+        //（files/ygocore/strings.conf 被删/过期也不影响）；assets 打不开时回退本地文件
+        boolean rs1 = loadMainFromAssets();
+        if (!rs1) {
+            File stringFile = new File(AppsSettings.get().getResourcePath(), Constants.CORE_STRING_PATH);
+            rs1 = loadFile(stringFile.getAbsolutePath());
+        }
         boolean rs2 = true;
         boolean res3 = true;
         if (AppsSettings.get().isReadExpansions()) {
@@ -94,6 +100,21 @@ public class StringManager implements Closeable {
             }
         }
         return rs1 && rs2 && res3;
+    }
+
+    /** 从 assets 读当前资料语言的 strings.conf（"data/conf/strings.conf" 或 "en/data/conf/strings.conf"） */
+    private boolean loadMainFromAssets() {
+        try {
+            App app = App.get();
+            if (app == null) return false;
+            String assetPath = MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH
+                    + "conf/" + Constants.CORE_STRING_PATH;
+            InputStream in = app.getAssets().open(assetPath);
+            return loadFile(in);
+        } catch (Throwable e) {
+            Log.w("StringManager", "load asset strings.conf failed", e);
+            return false;
+        }
     }
 
     public boolean loadFile(InputStream inputStream) {
