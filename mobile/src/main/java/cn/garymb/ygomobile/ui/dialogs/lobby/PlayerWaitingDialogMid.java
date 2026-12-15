@@ -44,6 +44,7 @@ import cn.garymb.ygomobile.network.YGOProtocol;
 import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.AiDeckUtil;
+import cn.garymb.ygomobile.utils.BotUtil;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.SafeToast;
@@ -355,9 +356,10 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         if (deckSelectorDialog != null && deckSelectorDialog.isShowing()) deckSelectorDialog.dismiss();
         List<AiDeckUtil.AiDeckOption> decks = new ArrayList<>();
         decks.add(new AiDeckUtil.AiDeckOption(context.getString(R.string.ai_deck_random), ""));
+        // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，本地缺失不影响）
         decks.addAll(AiDeckUtil.loadNamedCompliantDecks(
                 new File(AppsSettings.get().getAiDeckDir()),
-                new File(AppsSettings.get().getResourcePath(), Constants.CORE_BOT_CONF_PATH),
+                BotUtil.getAssetBotConfFile(),
                 resolveRoomLimitList()));
         if (aiDeckSelectDialog == null) {
             aiDeckSelectDialog = new AiDeckSelectDialog(context);

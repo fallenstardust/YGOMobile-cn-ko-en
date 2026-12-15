@@ -1090,8 +1090,8 @@ public class SingleModeDialog {
             existing.reshow(activity.getDialogContainer());
             return;
         }
-        File botConfFile = new File(AppsSettings.get().getResourcePath(), Constants.CORE_BOT_CONF_PATH);
-        List<BotUtil.BotInfo> botList = BotUtil.parseBotConfig(botConfFile);
+        // 用户规格：新游戏UI 的 bot.conf 直接读 assets（当前资料语言内置版本）
+        List<BotUtil.BotInfo> botList = BotUtil.parseBotConfigFromAssets();
 
         File singleDir = new File(AppsSettings.get().getResourcePath(), Constants.CORE_SINGLE_PATH);
         List<PuzzleUtil.PuzzleInfo> puzzleList = PuzzleUtil.loadPuzzleFiles(singleDir);

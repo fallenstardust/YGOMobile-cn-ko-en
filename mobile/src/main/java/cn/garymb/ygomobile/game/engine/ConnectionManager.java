@@ -16,6 +16,7 @@ import cn.garymb.ygomobile.network.LanDiscoveryManager;
 import cn.garymb.ygomobile.network.YGOProtocol;
 import cn.garymb.ygomobile.network.server.LanGameServer;
 import cn.garymb.ygomobile.utils.AiDeckUtil;
+import cn.garymb.ygomobile.utils.BotUtil;
 import cn.garymb.ygomobile.utils.CrashHandler;
 import ocgcore.DataManager;
 
@@ -484,8 +485,9 @@ public class ConnectionManager {
         final File aiDeckDir = new File(AppsSettings.get().getAiDeckDir());
         final String chosenDeck;
         if (deckName == null || deckName.isEmpty()) {
-            // 纯 /ai：随机挑一个 bot.conf 有人机名且符合房间禁卡表的卡组
-            File botConf = new File(AppsSettings.get().getResourcePath(), Constants.CORE_BOT_CONF_PATH);
+            // 纯 /ai：随机挑一个 bot.conf 有人机名且符合房间禁卡表的卡组；
+            // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，本地缺失不影响）
+            File botConf = BotUtil.getAssetBotConfFile();
             chosenDeck = AiDeckUtil.pickRandomDeckName(aiDeckDir, botConf, AiDeckUtil.resolveLimitList(lflist));
             if (chosenDeck == null) {
                 Log.w(TAG, "/ai random: no compliant bot deck available");

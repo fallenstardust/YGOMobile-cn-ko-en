@@ -1,6 +1,5 @@
 package cn.garymb.ygomobile;
 
-import static cn.garymb.ygomobile.Constants.CORE_BOT_CONF_PATH;
 import static cn.garymb.ygomobile.Constants.DATABASE_NAME;
 
 import android.content.BroadcastReceiver;
@@ -9,7 +8,11 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.util.Log;
 
+import java.io.File;
+
+import cn.garymb.ygomobile.utils.BotUtil;
 import cn.garymb.ygomobile.windbot.WindBotNative;
+import ocgcore.MultiLangData;
 
 /**
  * windbot 全局监听：
@@ -56,9 +59,25 @@ public final class WindBotService {
             Log.i(TAG, "init windbot: " + settings.getResourcePath()
                     + (forceReinit ? " (force reinit)" : ""));
             try {
+                // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存的路径）；
+                // cards.cdb 本地主库被删/不存在时同样回退 assets 的主语言 cdb
+                File botConf = BotUtil.getAssetBotConfFile();
+                File localDb = new File(settings.getDataBasePath(), DATABASE_NAME);
+                String dbPath = localDb.getAbsolutePath();
+                if (!localDb.isFile()) {
+                    File assetDb = new File(context.getCacheDir(), "cards_asset_windbot.cdb");
+                    try {
+                        MultiLangData.copyAssetToFile(context,
+                                MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH + DATABASE_NAME,
+                                assetDb);
+                        dbPath = assetDb.getAbsolutePath();
+                    } catch (Throwable e) {
+                        Log.w(TAG, "materialize asset cdb for windbot failed", e);
+                    }
+                }
                 sInitialized = WindBotNative.initAndroid(settings.getResourcePath(),
-                        settings.getDataBasePath() + "/" + DATABASE_NAME,
-                        settings.getResourcePath() + "/" + CORE_BOT_CONF_PATH);
+                        dbPath,
+                        botConf.getAbsolutePath());
                 if (!sInitialized) {
                     Log.e(TAG, "init windbot failed, see logcat tag WindBot for the C# exception");
                 }

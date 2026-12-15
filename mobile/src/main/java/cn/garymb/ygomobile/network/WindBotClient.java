@@ -183,7 +183,7 @@ public class WindBotClient {
     }
 
     public static File getBotConfig() {
-        return new File(AppsSettings.get().getResourcePath() + "/"
-                + Constants.WINDBOT_PATH, Constants.BOT_CONF);
+        // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，与其它人机入口同源）
+        return cn.garymb.ygomobile.utils.BotUtil.getAssetBotConfFile();
     }
 }

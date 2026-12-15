@@ -35,8 +35,8 @@ public final class OpeningHandBotDuel {
      * 查不到（如非简中资源包没有该条目）时退回固定命令行。
      */
     public static String findYouyouBotCommand() {
-        File conf = new File(AppsSettings.get().getResourcePath(), Constants.CORE_BOT_CONF_PATH);
-        for (BotUtil.BotInfo bot : BotUtil.parseBotConfig(conf)) {
+        // 用户规格：新游戏UI 的 bot.conf 直接读 assets（当前资料语言内置版本，跟随语言包）
+        for (BotUtil.BotInfo bot : BotUtil.parseBotConfigFromAssets()) {
             if (YOUYOU_NAME.equals(bot.name) || YOUYOU_NAME.equals(bot.displayName)) {
                 if (bot.command != null && !bot.command.isEmpty()) {
                     return withOnlyScissors(bot.command);

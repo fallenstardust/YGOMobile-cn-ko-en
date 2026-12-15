@@ -5,8 +5,16 @@ import android.util.Log;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+
+import cn.garymb.ygomobile.App;
+import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.Constants;
+import ocgcore.MultiLangData;
 
 /**
  * 人机对战工具类
@@ -63,14 +71,63 @@ public class BotUtil {
      * @return AI列表
      */
     public static List<BotInfo> parseBotConfig(File configFile) {
-        List<BotInfo> botList = new ArrayList<>();
-
-        if (!configFile.exists()) {
-            Log.w(TAG, "Bot config file not found: " + configFile.getAbsolutePath());
-            return botList;
+        if (configFile == null || !configFile.exists()) {
+            Log.w(TAG, "Bot config file not found: " + (configFile != null ? configFile.getAbsolutePath() : "null"));
+            return new ArrayList<>();
         }
-
         try (BufferedReader reader = new BufferedReader(new FileReader(configFile))) {
+            return parseBotConfig(reader);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to parse bot config", e);
+            return new ArrayList<>();
+        }
+    }
+
+    /** assets 中当前资料语言 bot.conf 的路径（"data/conf/bot.conf" 或 "en/data/conf/bot.conf"） */
+    public static String assetBotConfPath() {
+        return MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH
+                + "conf/" + Constants.CORE_BOT_CONF_PATH;
+    }
+
+    /**
+     * 从 assets 读取当前资料语言的 bot.conf（用户规格：新游戏UI 的 bot.conf 直接读 assets，
+     * 不依赖 files/ygocore/bot.conf）；assets 读不到时回退本地文件。
+     */
+    public static List<BotInfo> parseBotConfigFromAssets() {
+        App app = App.get();
+        if (app != null) {
+            try (InputStream in = app.getAssets().open(assetBotConfPath());
+                 BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                return parseBotConfig(reader);
+            } catch (Throwable e) {
+                Log.w(TAG, "Failed to read asset bot.conf, fallback local", e);
+            }
+        }
+        return parseBotConfig(new File(AppsSettings.get().getResourcePath(), Constants.CORE_BOT_CONF_PATH));
+    }
+
+    /**
+     * assets 的 bot.conf 物化到缓存后的文件（供需要 File 的既有工具：人机卡组禁卡表筛选、
+     * WindBot 初始化等）；物化失败回退本地 files/ygocore/bot.conf。
+     */
+    public static File getAssetBotConfFile() {
+        App app = App.get();
+        if (app != null) {
+            File out = new File(app.getCacheDir(), "bot_asset.conf");
+            try {
+                MultiLangData.copyAssetToFile(app, assetBotConfPath(), out);
+                return out;
+            } catch (Throwable e) {
+                Log.w(TAG, "materialize asset bot.conf failed, fallback local", e);
+            }
+        }
+        return new File(AppsSettings.get().getResourcePath(), Constants.CORE_BOT_CONF_PATH);
+    }
+
+    /** bot.conf 行解析（本地 File 与 assets 流两条入口共用） */
+    private static List<BotInfo> parseBotConfig(BufferedReader reader) {
+        List<BotInfo> botList = new ArrayList<>();
+        try {
             String line;
             BotInfo currentBot = null;
 
