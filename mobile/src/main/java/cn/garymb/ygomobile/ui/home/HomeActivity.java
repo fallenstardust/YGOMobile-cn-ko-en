@@ -191,12 +191,44 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
         } else if (intent.hasExtra(Intent.EXTRA_TEXT)) {
             String strDeck = intent.getStringExtra(Intent.EXTRA_TEXT);
             if (!strDeck.isEmpty()) {
-                mBundle.putString("setDeck", strDeck);
-                fragment_deck_cards.setArguments(mBundle);
+                if (fragment_deck_cards.isAdded()) {
+                    // 卡组页已打开过（显示中或仅隐藏）：先确认是否放弃当前卡组修改，
+                    // 点确定才把外部 ydk 载入卡组区，点取消不再继续执行
+                    final String deckPath = strDeck;
+                    DialogPlus dialog = new DialogPlus(this);
+                    dialog.setTitle(R.string.question);
+                    dialog.setMessage(R.string.deck_discard_switch_tip);
+                    dialog.setMessageGravity(Gravity.CENTER_HORIZONTAL);
+                    dialog.setLeftButtonListener((dlg, v) -> {
+                        dlg.dismiss();
+                        openExternalDeck(deckPath);
+                    });
+                    dialog.setRightButtonListener((dlg, v) -> dlg.dismiss());
+                    dialog.show();
+                } else {
+                    openExternalDeck(strDeck);
+                }
             }
-            switchFragment(fragment_deck_cards, 2, true);
         } else if (mFlag == 1) {
             switchFragment(fragment_search, 1, false);
+        }
+    }
+
+    /**
+     * 在卡组页打开外部 ydk：首次打开走 arguments + 新建视图的既有路径；
+     * 已打开过（显示中或隐藏）则直接展示卡组页并就地载入外部 ydk，不重建视图。
+     */
+    private void openExternalDeck(String deckPath) {
+        if (fragment_deck_cards == null) {
+            return;
+        }
+        if (fragment_deck_cards.isAdded()) {
+            switchFragment(fragment_deck_cards, 2, false);
+            fragment_deck_cards.preLoadFile(deckPath);
+        } else {
+            mBundle.putString("setDeck", deckPath);
+            fragment_deck_cards.setArguments(mBundle);
+            switchFragment(fragment_deck_cards, 2, true);
         }
     }
 
