@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
-import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.GameApplication;
 import cn.garymb.ygomobile.network.LanDiscoveryManager;
 import cn.garymb.ygomobile.network.YGOProtocol;
@@ -449,8 +448,7 @@ public class ConnectionManager {
                     server = localServer;
                 }
 
-                String windbotArgs = "WindBotHost:" + host + " Port:" + port
-                        + " Name:WindBot"                    + (botCommand != null && !botCommand.isEmpty() ? " " + botCommand : "");
+                String windbotArgs = buildWindBotArgs(host, port, botCommand, deckFile, 0);
                 Log.i(TAG, "Launching WindBot: " + windbotArgs);
                 // 人机席位不实现 MSG_RELOAD_FIELD：预先标记本房间，服务端对它的撤回重同步改用整局重放
                 server = localServer;
@@ -546,8 +544,7 @@ public class ConnectionManager {
                 }
                 server = localServer;
             }
-            // WindBot.RunAndroid 以空格拆分参数(保留单引号片段)，再以 '=' 拆 key/value，故参数一律 Key=Value，
-            // 含空格的值用单引号包裹；逐席参数由 buildWindBotArgs 拼装
+            // AndroidEntry 要求每个启动参数都符合 Key=Value 格式，含空白字符的值须用单引号或双引号包裹，否则会识别成不含等号的一组参数，整条命令会被拒绝。
             Log.i(TAG, "Launching " + commands.size() + " WindBot seats");
             // 同上：人机作为决斗位加入本房间，标记它们靠整局重放接受撤回后的重同步
             server = localServer;
@@ -609,6 +606,7 @@ public class ConnectionManager {
         }
         if (deckFile != null && !deckFile.isEmpty()) {
             // DeckFile 覆盖 AI 默认卡组，作为本席位实际使用的卡组
+            // 约定：路径用单引号包裹并放在最后，路径本身包含的单引号不转义
             sb.append(" DeckFile='").append(deckFile).append('\'');
         }
         return sb.toString();

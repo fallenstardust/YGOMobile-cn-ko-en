@@ -15,21 +15,19 @@ namespace WindBot
     /// </summary>
     public class Program
     {
-        internal static Random Rand;
-        internal static bool ServerMode;
+        private static int _randomSeed = Environment.TickCount;
+        private static readonly ThreadLocal<Random> _random = new ThreadLocal<Random>(
+            () => new Random(Interlocked.Increment(ref _randomSeed)));
+
+        internal static Random Rand => _random.Value;
+
         // Android 资源根目录；为空时按桌面端相对路径查找
         internal static string AssetPath;
 
         public static void InitDatas(string databasePath)
         {
-            Rand = new Random();
             DecksManager.Init();
             string absolutePath = Path.GetFullPath(databasePath);
-            if (!File.Exists(absolutePath))
-                // 与上游相同的兜底顺序（windbot 放在 ygopro / ygopro2 子目录时）
-                absolutePath = Path.GetFullPath("../" + databasePath);
-            if (!File.Exists(absolutePath))
-                absolutePath = Path.GetFullPath("../cdb/" + databasePath);
             if (!File.Exists(absolutePath))
             {
                 Logger.WriteErrorLine("Can't find cards database file.", null);
@@ -73,37 +71,26 @@ namespace WindBot
             }
         }
 
-        public static FileStream ReadFile(string directory, string filename, string extension)
+        public static FileStream ReadFile(string directory, string filename, string extension, bool allowPath = false)
         {
-            string tryfilename = filename + "." + extension;
-            if (!string.IsNullOrEmpty(AssetPath))
+            if (string.IsNullOrWhiteSpace(filename) || (!allowPath && filename.IndexOfAny(new[] { '/', '\\', ':' }) >= 0))
+                throw new FileNotFoundException("Invalid file name in " + directory + ".", filename);
+
+            string name = filename.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase)
+                ? filename : filename + "." + extension;
+
+            // 自选牌组可能来自 Java 传入的绝对路径，也可能是 menu_handler 传入的相对路径（如 ./deck/分类/卡组.ydk），后者以资源根目录为准。
+            if (allowPath && Path.IsPathRooted(name))
+                return File.OpenRead(name);
+
+            if (allowPath && (name.Contains('/') || name.Contains('\\')))
             {
-                // Android：资源布局为 <资源根>/windbot/<目录>/<文件>，与 libWindBot 的 AssetPath 行为一致
-                string assetPath = Path.Combine(AssetPath, "windbot", directory, tryfilename);
-                if (!File.Exists(assetPath))
-                    assetPath = filename;
-                if (!File.Exists(assetPath))
-                    assetPath = Path.Combine(AssetPath, filename);
-                if (!File.Exists(assetPath))
-                    assetPath = Path.Combine(AssetPath, "deck", filename);
-                if (!File.Exists(assetPath))
-                    assetPath = Path.Combine(AssetPath, tryfilename);
-                if (!File.Exists(assetPath))
-                    assetPath = Path.Combine(AssetPath, "deck", tryfilename);
-                return new FileStream(assetPath, FileMode.Open, FileAccess.Read);
+                string relativePath = name.Replace('\\', Path.DirectorySeparatorChar);
+                return File.OpenRead(Path.Combine(AssetPath ?? string.Empty, relativePath));
             }
-            string fullpath = Path.Combine(directory, tryfilename);
-            if (!File.Exists(fullpath))
-                fullpath = filename;
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../", filename);
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../deck/", filename);
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../", tryfilename);
-            if (!File.Exists(fullpath))
-                fullpath = Path.Combine("../deck/", tryfilename);
-            return new FileStream(fullpath, FileMode.Open, FileAccess.Read);
+
+            string folder = string.IsNullOrEmpty(AssetPath) ? directory : Path.Combine(AssetPath, "windbot", directory);
+            return File.OpenRead(Path.Combine(folder, name));
         }
     }
 }

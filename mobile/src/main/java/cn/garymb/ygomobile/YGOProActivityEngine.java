@@ -199,7 +199,7 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
             engine.connectToServer("127.0.0.1", 7911, true,
                     "Bot Game", "",
                     5, 0, 5, 8000, 5, 1, 0, true, false);
-            engine.startBotDuel("127.0.0.1", 7911, "WindBot", "");
+            engine.startBotDuel("127.0.0.1", 7911, "", "");
             getMainMenuDialog().hideMainMenu();
             return true;
         }

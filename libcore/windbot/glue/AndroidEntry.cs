@@ -34,12 +34,8 @@ namespace WindBot
         {
             lock (_syncRoot)
             {
-                // 标准库仅在部分路径读取 Config（如 UsePreErrataEffects），这里按无参数初始化，
-                // 与 libWindBot 行为一致（bot.conf 的 Key=Value 参数不进入 Config，避免重复键冲突）
-                Config.Load(new string[0]);
-
-                Program.Rand = new Random();
-                Program.ServerMode = false;
+                // Config 静态类已设置默认值，Android 端不使用 useExternalSettings 故无需初始化。
+                // 如将来需修改部分默认配置，可直接在此设置 `Config.<property> = <value>`。
                 Program.AssetPath = assetPath;
                 Program.InitDatas(databasePath);
                 ReadBots(confPath);
@@ -50,45 +46,43 @@ namespace WindBot
 
         public static void RunAndroid(string arg)
         {
-            IList<string> args = ParseArgs(arg);
+            var options = ParseArgs(arg);
 
-            // bot.conf 中形如 "Random=AI_LV5" 的条目：追加该分类下随机机器人的命令行参数
-            Match match = Regex.Match(arg, "Random=(\\w+)");
-            if (match.Success)
+            // bot.conf 中形如 "Random=AI_LV5" 的条目，昵称、卡组和对话以随机选中的机器人为准，其余参数优先保留宿主的设置。
+            string flag;
+            if (options.TryGetValue("Random", out flag))
             {
-                string command = GetRandomBot(match.Groups[1].Value);
+                options.Remove("Random");
+                string command = GetRandomBot(flag);
                 if (!string.IsNullOrEmpty(command))
                 {
-                    foreach (string param in ParseArgs(command))
-                        args.Add(param);
+                    foreach (var pair in ParseArgs(command))
+                    {
+                        if (!options.ContainsKey(pair.Key) || options.Comparer.Equals(pair.Key, "Name")
+                            || options.Comparer.Equals(pair.Key, "Deck") || options.Comparer.Equals(pair.Key, "Dialog"))
+                            options[pair.Key] = pair.Value;
+                    }
                 }
             }
 
             WindBotInfo info = new WindBotInfo();
-            foreach (string param in args)
-            {
-                int position = param.IndexOf('=');
-                if (position <= 0)
-                    continue;
-                string key = param.Substring(0, position);
-                string value = param.Substring(position + 1).Replace("'", "");
-                if (key == "Name")
-                    info.Name = value;
-                else if (key == "Deck")
-                    info.Deck = value;
-                else if (key == "DeckFile")
-                    info.DeckFile = value;
-                else if (key == "Dialog")
-                    info.Dialog = value;
-                else if (key == "Port")
-                    info.Port = int.Parse(value);
-                else if (key == "Hand")
-                    info.Hand = int.Parse(value);
-                else if (key == "Host")
-                    info.Host = value;
-                else if (key == "HostInfo")
-                    info.HostInfo = value;
-            }
+            string value;
+            if (options.TryGetValue("Name", out value))
+                info.Name = value;
+            if (options.TryGetValue("Deck", out value))
+                info.Deck = value;
+            if (options.TryGetValue("DeckFile", out value))
+                info.DeckFile = value;
+            if (options.TryGetValue("Dialog", out value))
+                info.Dialog = value;
+            if (options.TryGetValue("Port", out value))
+                info.Port = int.Parse(value);
+            if (options.TryGetValue("Hand", out value))
+                info.Hand = int.Parse(value);
+            if (options.TryGetValue("Host", out value))
+                info.Host = value;
+            if (options.TryGetValue("HostInfo", out value))
+                info.HostInfo = value;
 
             Logger.WriteLine("Starting WindBot: Name=" + info.Name
                 + ", Deck=" + (info.Deck ?? "<random>")
@@ -103,10 +97,24 @@ namespace WindBot
             workThread.Start(info);
         }
 
-        /// <summary>按空格拆分参数，保留单引号包裹的片段（与 libWindBot 相同的正则）。</summary>
-        private static IList<string> ParseArgs(string arg)
+        /// <summary>按空白拆分 Key=Value 参数，保留单引号或双引号包裹的参数值中的空格。</summary>
+        private static Dictionary<string, string> ParseArgs(string command)
         {
-            return Regex.Split(arg, @"(?<=^[^']*(?:'[^']*'[^']*)*) (?=(?:[^']*'[^']*')*[^']*$)").ToList();
+            var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            // 脆弱的约定：YGOPro 和 YGOMobile 将 DeckFile 放在最后用单引号包裹，文件名中的单引号未转义，只有末尾的单引号才是结束引号。
+            const string deckFile = @"(?<key>DeckFile)='(?<value>.*\.ydk)'$";
+            const string option = @"(?<key>\w+)=(?:'(?<value>[^""]*?)'|""(?<value>[^""]*)""|(?<value>(?!')[^\s""]*))";
+            const string pattern = @"\G\s*(?:" + deckFile + "|" + option + @")(?=\s|$)";
+            command = command.Trim();
+            int offset = 0;
+            foreach (Match match in Regex.Matches(command, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            {
+                options[match.Groups["key"].Value] = match.Groups["value"].Value;
+                offset += match.Length;
+            }
+            if (offset != command.Length)
+                throw new ArgumentException("Invalid bot options at offset " + offset);
+            return options;
         }
 
         /// <summary>
