@@ -483,11 +483,11 @@ public class ConnectionManager {
         final LanGameServer server = localServer;
         if (server == null || !server.isRunning()) return;
         final File aiDeckDir = new File(AppsSettings.get().getAiDeckDir());
+        // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，本地缺失不影响）
+        final File botConf = BotUtil.getAssetBotConfFile();
         final String chosenDeck;
         if (deckName == null || deckName.isEmpty()) {
-            // 纯 /ai：随机挑一个 bot.conf 有人机名且符合房间禁卡表的卡组；
-            // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，本地缺失不影响）
-            File botConf = BotUtil.getAssetBotConfFile();
+            // 纯 /ai：随机挑一个 bot.conf 有人机名且符合房间禁卡表的卡组
             chosenDeck = AiDeckUtil.pickRandomDeckName(aiDeckDir, botConf, AiDeckUtil.resolveLimitList(lflist));
             if (chosenDeck == null) {
                 Log.w(TAG, "/ai random: no compliant bot deck available");
@@ -508,9 +508,12 @@ public class ConnectionManager {
         }
         // 人机作为决斗位加入本房间：预先标记其靠整局重放接受撤回后的重同步（同 launchWindBot）
         server.markPeerNeedsReplayResync();
-        // 参数格式同 buildWindBotArgs：Key=Value，含空格的路径用单引号包裹
+        // Deck= 才是决定人机操作逻辑的卡组名（bot.conf 的 Deck 值，如 'Rank V'），
+        // DeckFile 只是卡表覆盖、不决定执行器，故按文件基名反查后传入 Deck=
+        String botDeckName = AiDeckUtil.resolveBotDeckName(botConf, chosenDeck);
+        // 参数格式同 buildWindBotArgs：Key=Value，含空格的值用单引号包裹
         String args = "Host=127.0.0.1 Port=" + server.getPort()
-                + " Name=WindBot DeckFile='" + deckFile.getAbsolutePath() + "'";
+                + " Name=WindBot Deck='" + botDeckName + "'";
         try {
             Intent intent = new Intent();
             intent.putExtra("args", args);

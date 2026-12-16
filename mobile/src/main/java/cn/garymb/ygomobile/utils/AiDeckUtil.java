@@ -103,6 +103,23 @@ public final class AiDeckUtil {
         return displayNames;
     }
 
+    /**
+     * 由 /ai 卡组名（AI_<名>.ydk 的文件基名，如 Rank5、Level8）反查 bot.conf 中对应的
+     * Deck= 值（如 'Rank V'、'Level VIII'）供 WindBot 定位人机执行器；查不到时退回原名。
+     */
+    public static String resolveBotDeckName(File botConf, String deckName) {
+        if (deckName == null || deckName.isEmpty()) return deckName;
+        String key = normalizeDeckKey(deckName);
+        if (botConf != null && botConf.isFile()) {
+            for (BotUtil.BotInfo bot : BotUtil.parseBotConfig(botConf)) {
+                String botDeck = extractDeckName(bot.command);
+                if (botDeck == null || botDeck.isEmpty()) continue;
+                if (key.equals(normalizeDeckKey(botDeck))) return botDeck;
+            }
+        }
+        return deckName;
+    }
+
     /** 从 bot.conf 命令行（如 Name=谜之剑士LV4 Deck=Dragunity Dialog=...）取 Deck 值，支持单引号含空格。 */
     private static String extractDeckName(String command) {
         if (command == null) return null;
