@@ -960,6 +960,14 @@ abstract class PlayerWaitingDialogBase {
     /** 刷新一次进度并安排下一轮轮询；就绪时隐藏进度区、解锁开始按钮 */
     private void refreshScriptLoadProgress() {
         pwEmoteHandler.removeCallbacks(scriptLoadPoll);
+        // 用户规格：在线游戏（连接外部服务器）加入/建房时，本局脚本与卡数据由远端
+        // 服务端加载，本地引擎引导状态与本房间无关——不显示进度区与「卡片脚本加载失败，
+        // 请退出后重试」，停止轮询也不据此置灰开始按钮（引擎预热照常后台进行，录像回放仍需要）
+        if (!isLocalHostedRoom()) {
+            scriptLoadReady = true;
+            if (layoutScriptLoading != null) layoutScriptLoading.setVisibility(View.GONE);
+            return;
+        }
         ScriptLoadStatus.Snapshot s = ScriptLoadStatus.snapshot();
         boolean wasReady = scriptLoadReady;
         scriptLoadReady = s.ready;
@@ -984,6 +992,14 @@ abstract class PlayerWaitingDialogBase {
         // 持续轮询：期间若又起了新的资源检查（如 ACTION_RELOAD）也能重新显示进度并锁开始；
         // 就绪后降为 500ms 一次，开销只是一次静态字段读取
         pwEmoteHandler.postDelayed(scriptLoadPoll, s.ready ? 500L : 250L);
+    }
+
+    /** 当前房间是否由本机建房者会话承载（局域网建主/人机对战）：在线游戏与加入
+     *  他人主机时为假（判定实现在 GameEngine#isLocalHostedRoom） */
+    private boolean isLocalHostedRoom() {
+        if (!(context instanceof YGOProActivity)) return false;
+        GameEngine engine = ((YGOProActivity) context).getEngine();
+        return engine != null && engine.isLocalHostedRoom();
     }
 
     /** 当前最拖后腿的加载阶段对应的文案资源 */

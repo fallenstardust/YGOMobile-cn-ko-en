@@ -185,6 +185,15 @@ public class ConnectionManager {
         });
     }
 
+    /** 本房间是否由本机建房者会话承载（局域网建主/人机对战：startLocalServer* 与 botMode 入口
+     * 均同步置 engine.isHost，环回服务端由这些路径启动）。连接外部服务器（在线游戏加入/建房）
+     * 与加入他人局域网主机时为假——那些会话的对局在远端跑，本地引擎引导状态与本房间无关
+     * （等待界面据此不显示脚本加载进度/失败提示）。不用 localServer.isRunning() 参与判定：
+     * 一键人机路径弹窗与服务端启动并发，运行态可能滞后于弹窗一帧，会把本机会话误判为远端。 */
+    public boolean isLocalHostedRoom() {
+        return engine.isHost;
+    }
+
     /** 取 gframe 既有系统串作知会文案（卡表未加载/串号缺失时回退传入的中文兜底），供跨包的
      *  {@code DuelStocHandler} 同样复用，避免在两套代码里各写一套断线文案 */
     public String sysNotice(int sysId, String fallback) {

@@ -620,6 +620,12 @@ public class GameEngine {
         return connection.sysNotice(sysId, fallback);
     }
 
+    /** 本房间是否由本机建房者会话承载（局域网建主/人机对战，实现见 ConnectionManager）：
+     * 在线游戏与加入他人主机时为假，等待界面据此不显示本地脚本加载进度/失败提示 */
+    public boolean isLocalHostedRoom() {
+        return connection.isLocalHostedRoom();
+    }
+
     /**
      * 对局中本端与主机的链路中断（读线程报错/写失败，或求援用尽的应答无响应）：
      * 尝试带原席位号接回原对局，实现见 {@code ConnectionManager#beginLinkResume}。
