@@ -32,8 +32,6 @@ import static cn.garymb.ygomobile.Constants.PREF_ONLY_GAME;
 import static cn.garymb.ygomobile.Constants.PREF_READ_EX;
 import static cn.garymb.ygomobile.Constants.PREF_SENSOR_REFRESH;
 import static cn.garymb.ygomobile.Constants.PREF_WINDOW_TOP_BOTTOM;
-import static cn.garymb.ygomobile.Constants.WINDBOT_DECK_PATH;
-import static cn.garymb.ygomobile.Constants.WINDBOT_PATH;
 import static cn.garymb.ygomobile.Constants.YDK_FILE_EX;
 import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
 
@@ -98,7 +96,9 @@ public class AppsSettings extends AppsSettingsBase {
         if (TextUtils.equals(context.getString(R.string.category_pack), getLastCategory())) {
             path = getResourcePath() + "/" + CORE_PACK_PATH + "/" + getLastDeckName() + YDK_FILE_EX;
         } else if (TextUtils.equals(context.getString(R.string.category_windbot_deck), getLastCategory())) {
-            path = getResourcePath() + "/" + WINDBOT_PATH + "/" + WINDBOT_DECK_PATH + "/" + getLastDeckName() + YDK_FILE_EX;
+            // 人机卡组现直接从 APK assets 读取，最后卡组路径用 assets 虚拟路径表示
+            path = DeckUtil.assetVirtualPath(Constants.ASSET_WINDBOT_DECK_PATH
+                    + "/" + getLastDeckName() + YDK_FILE_EX);
         } else if (TextUtils.equals(context.getString(R.string.category_Uncategorized), getLastCategory())) {
             path = getResourcePath() + "/" + CORE_DECK_PATH + "/" + getLastDeckName() + YDK_FILE_EX;
         } else {
@@ -321,8 +321,6 @@ public class AppsSettings extends AppsSettingsBase {
         String enCdb = ASSETS_EN + getDatapath(DATABASE_NAME);
         //复制数据库
         copyCdbFile(enCdb);
-        //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, enStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, enBotConf, getResourcePath(), true);
@@ -337,8 +335,6 @@ public class AppsSettings extends AppsSettingsBase {
         String esCdb = ASSETS_ES + getDatapath(DATABASE_NAME);
         //复制数据库
         copyCdbFile(esCdb);
-        //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, esStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, esBotConf, getResourcePath(), true);
@@ -354,8 +350,6 @@ public class AppsSettings extends AppsSettingsBase {
         String jpCdb = ASSETS_JP + getDatapath(DATABASE_NAME);
         //复制数据库
         copyCdbFile(jpCdb);
-        //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, jpStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, jpBotConf, getResourcePath(), true);
@@ -371,8 +365,6 @@ public class AppsSettings extends AppsSettingsBase {
         String ptCdb = ASSETS_PT + getDatapath(DATABASE_NAME);
         //复制数据库
         copyCdbFile(ptCdb);
-        //复制人机资源
-        IOUtils.copyFilesFromAssets(context, getDatapath(Constants.WINDBOT_PATH), getResourcePath() + "/" + WINDBOT_PATH, true);
         //复制游戏配置文件
         IOUtils.copyFilesFromAssets(context, ptStringConf, getResourcePath(), true);
         IOUtils.copyFilesFromAssets(context, ptBotConf, getResourcePath(), true);

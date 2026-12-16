@@ -75,9 +75,13 @@ public final class WindBotService {
                         Log.w(TAG, "materialize asset cdb for windbot failed", e);
                     }
                 }
-                sInitialized = WindBotNative.initAndroid(settings.getResourcePath(),
+                // 人机卡组（Decks）与对话（Dialogs）由 libwindbot.so 通过 AssetManager 直读 APK assets，
+                // 不再复制到 files/ygocore/windbot
+                sInitialized = WindBotNative.initAndroid(context.getAssets(),
+                        settings.getResourcePath(),
                         dbPath,
-                        botConf.getAbsolutePath());
+                        botConf.getAbsolutePath(),
+                        context.getCacheDir().getAbsolutePath());
                 if (!sInitialized) {
                     Log.e(TAG, "init windbot failed, see logcat tag WindBot for the C# exception");
                 }

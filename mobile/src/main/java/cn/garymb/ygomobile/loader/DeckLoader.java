@@ -48,7 +48,7 @@ public class DeckLoader {
             deckInfo = readDeck(cardLoader, inputStream);
             if (deckInfo != null) {
                 deckInfo.source = new File(ydkPath);
-                if (isChanged && !DeckUtil.isArchiveYdk(ydkPath)) {
+                if (isChanged && !DeckUtil.isVirtualYdk(ydkPath)) {
                     DeckUtils.save(deckInfo, deckInfo.source);
                     isChanged = false;
                 }

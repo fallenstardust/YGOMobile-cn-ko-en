@@ -79,6 +79,14 @@ namespace WindBot
             string name = filename.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase)
                 ? filename : filename + "." + extension;
 
+            // Java 侧的人机卡组等 assets 虚拟路径（/assets/data/...）：经 AssetManager 直读 APK assets
+            if (allowPath && AndroidAssets.IsVirtualPath(name))
+            {
+                if (!AndroidAssets.IsReady)
+                    throw new FileNotFoundException("AssetManager not initialized for " + name, name);
+                return AndroidAssets.OpenVirtualPath(name);
+            }
+
             // 自选牌组可能来自 Java 传入的绝对路径，也可能是 menu_handler 传入的相对路径（如 ./deck/分类/卡组.ydk），后者以资源根目录为准。
             if (allowPath && Path.IsPathRooted(name))
                 return File.OpenRead(name);
@@ -88,6 +96,11 @@ namespace WindBot
                 string relativePath = name.Replace('\\', Path.DirectorySeparatorChar);
                 return File.OpenRead(Path.Combine(AssetPath ?? string.Empty, relativePath));
             }
+
+            // 人机卡组与对话（Decks/Dialogs）默认直读 APK assets（data/windbot/<directory>/<name>），
+            // 不再依赖 files/ygocore/windbot 下的本地副本；未提供 AssetManager 时退回旧文件系统查找
+            if (AndroidAssets.IsReady)
+                return AndroidAssets.OpenWindbotFile(directory, name);
 
             string folder = string.IsNullOrEmpty(AssetPath) ? directory : Path.Combine(AssetPath, "windbot", directory);
             return File.OpenRead(Path.Combine(folder, name));

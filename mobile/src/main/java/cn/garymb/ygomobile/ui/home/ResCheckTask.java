@@ -745,11 +745,14 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 getDatapath(Constants.FONT_DIRECTORY), mSettings.getFontDirPath(), needsUpdate,
                 progressRange(unit, 0, 1)));
         addUnit(R.string.core_config, W_WINDBOT, (unit) -> {
-            //复制人机资源（无专用标签文案，标签就用单元名“游戏核心”）
-            //assets 为 data/windbot/{Decks,Dialogs}（单层），合并到 resourcePath/windbot 下
-            IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.WINDBOT_PATH),
-                    mSettings.getResourcePath() + "/" + Constants.WINDBOT_PATH, needsUpdate,
-                    progressRange(unit, 0, 1));
+            // 人机资源（Decks/Dialogs）由 libwindbot.so 与 Java 消费端直读 APK assets（data/windbot），
+            // 不再复制到 files/ygocore/windbot；回收旧版本地副本，避免重复占用存储
+            File legacyWindbotDir = new File(resPath, Constants.WINDBOT_PATH);
+            if (legacyWindbotDir.isDirectory()) {
+                Log.i(TAG, "回收旧版人机资源目录（已改为直读 assets）: " + legacyWindbotDir.getAbsolutePath());
+                FileUtils.deleteDir(legacyWindbotDir);
+            }
+            advanceUnit(unit, 1);
         });
         addUnit(R.string.images, W_MOVE_PICS, (unit) -> movePicsToExpansions(unit));
     }
@@ -1007,9 +1010,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 //卡组分享截图文件夹
                 Constants.MOBILE_DECK_SHARE,
                 //额外卡库文件夹
-                Constants.CORE_EXPANSIONS,
-                //人机资源文件夹
-                Constants.WINDBOT_PATH
+                Constants.CORE_EXPANSIONS
         };
         File dirFile = null;
         for (String dir : dirs) {

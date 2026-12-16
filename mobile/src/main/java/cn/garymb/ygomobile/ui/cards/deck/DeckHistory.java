@@ -1,9 +1,11 @@
 package cn.garymb.ygomobile.ui.cards.deck;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.bean.DeckInfo;
 import cn.garymb.ygomobile.utils.DeckUtil;
 
@@ -68,10 +70,21 @@ public final class DeckHistory {
         return INSTANCE;
     }
 
-    /** 人机/AI 卡组目录下的只读卡组 */
+    /** 人机/AI 卡组目录下的只读卡组（现为 APK assets 虚拟目录 /assets/data/windbot/Decks） */
     public static boolean isReadonlyDeck(String path) {
+        if (path == null) return false;
         String aiDeckDir = AppsSettings.get().getAiDeckDir();
-        return path != null && aiDeckDir != null && path.startsWith(aiDeckDir);
+        if (isUnderDir(path, aiDeckDir)) return true;
+        // 兼容旧版本地副本路径（升级后残留的 files/ygocore/windbot/Decks）
+        String legacyAiDeckDir = new File(AppsSettings.get().getResourcePath(),
+                Constants.WINDBOT_PATH + "/" + Constants.WINDBOT_DECK_PATH).getAbsolutePath();
+        return isUnderDir(path, legacyAiDeckDir);
+    }
+
+    private static boolean isUnderDir(String path, String dir) {
+        if (dir == null || dir.isEmpty()) return false;
+        if (path.equals(dir)) return true;
+        return path.startsWith(dir.endsWith("/") ? dir : dir + "/");
     }
 
     /**

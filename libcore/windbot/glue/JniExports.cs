@@ -15,14 +15,16 @@ namespace WindBot
         private const string JavaPrefix = "Java_cn_garymb_ygomobile_windbot_WindBotNative_";
 
         [UnmanagedCallersOnly(EntryPoint = JavaPrefix + "initAndroid0")]
-        public static int InitAndroid0(IntPtr env, IntPtr clazz, IntPtr assetPath, IntPtr databasePath, IntPtr confPath)
+        public static int InitAndroid0(IntPtr env, IntPtr clazz, IntPtr assetPath, IntPtr databasePath, IntPtr confPath,
+            IntPtr cacheDir, IntPtr assetManager)
         {
             try
             {
-                AndroidEntry.InitAndroid(
+                AndroidEntry.InitAndroid(env, assetManager,
                     Jni.ReadUtf8(env, assetPath),
                     Jni.ReadUtf8(env, databasePath),
-                    Jni.ReadUtf8(env, confPath));
+                    Jni.ReadUtf8(env, confPath),
+                    Jni.ReadUtf8(env, cacheDir));
                 return 0;
             }
             catch (Exception ex)

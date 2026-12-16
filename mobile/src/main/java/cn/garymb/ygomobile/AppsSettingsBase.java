@@ -33,8 +33,6 @@ import static cn.garymb.ygomobile.Constants.PREF_ONLY_GAME;
 import static cn.garymb.ygomobile.Constants.PREF_READ_EX;
 import static cn.garymb.ygomobile.Constants.PREF_SENSOR_REFRESH;
 import static cn.garymb.ygomobile.Constants.PREF_WINDOW_TOP_BOTTOM;
-import static cn.garymb.ygomobile.Constants.WINDBOT_DECK_PATH;
-import static cn.garymb.ygomobile.Constants.WINDBOT_PATH;
 import static cn.garymb.ygomobile.Constants.YDK_FILE_EX;
 import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
 
@@ -667,9 +665,9 @@ abstract class AppsSettingsBase {
         return new File(getResourcePath(), CORE_DECK_PATH).getAbsolutePath();
     }
 
-    //获取ai卡组文件夹
+    //获取人机卡组目录（APK assets 虚拟目录，不再从 files/ygocore/windbot/Decks 读取）
     public String getAiDeckDir() {
-        return new File(getResourcePath(), WINDBOT_PATH + "/Decks").getAbsolutePath();
+        return DeckUtil.aiDeckAssetDir();
     }
 
     //获取新卡卡包文件夹

@@ -504,8 +504,8 @@ abstract class DeckEditorManagerBase {
     }
 
     public void saveDeck() {
-        // 卡包档案里的 ydk 没有实体文件可写：写回会在磁盘上造出“xxx.ypk!/pack/xxx.ydk”这种垃圾文件
-        if (isReadonly || DeckUtil.isArchiveYdk(currentDeckFilePath)) return;
+        // 卡包档案/assets 里的 ydk 没有实体文件可写：写回会在磁盘上造出“xxx.ypk!/pack/xxx.ydk”这类垃圾文件
+        if (isReadonly || DeckUtil.isVirtualYdk(currentDeckFilePath)) return;
         if (currentDeckFilePath == null || currentDeckFilePath.isEmpty()) {
             YGOUtil.show(Gravity.TOP, "请先选择或另存卡组");
             return;
@@ -762,8 +762,7 @@ abstract class DeckEditorManagerBase {
         }
 
         if (lastDeckPath != null && !lastDeckPath.isEmpty()) {
-            File deckFile = new File(lastDeckPath);
-            if (deckFile.exists()) {
+            if (DeckUtil.ydkExists(lastDeckPath)) {
                 currentDeckFilePath = lastDeckPath;
                 currentDeckCategoryName = lastCategory != null ? lastCategory : "";
                 currentDeckName = lastDeckName != null ? lastDeckName : "";

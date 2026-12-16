@@ -33,6 +33,7 @@ import java.util.TimeZone;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
+import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.bean.DeckType;
@@ -104,11 +105,22 @@ public class DeckUtil {
 
     public static List<DeckFile> getDeckList(String path) {
         List<DeckFile> deckList = new ArrayList<>();
-        File[] files = new File(path).listFiles();
-        if (files != null) {
-            for (File file : files) {
-                if (file.isFile() && file.getName().endsWith(YDK_FILE_EX)) {
-                    deckList.add(new DeckFile(file));
+        if (isAssetVirtualPath(path)) {
+            // 人机卡组现直接读 APK assets（data/windbot/Decks），不再依赖 files/ygocore/windbot
+            String assetDir = assetPathOf(path);
+            String sep = assetDir.endsWith("/") ? "" : "/";
+            for (String name : listAssetFiles(assetDir)) {
+                if (name != null && name.toLowerCase(Locale.US).endsWith(YDK_FILE_EX)) {
+                    deckList.add(new DeckFile(assetVirtualPath(assetDir + sep + name)));
+                }
+            }
+        } else {
+            File[] files = new File(path).listFiles();
+            if (files != null) {
+                for (File file : files) {
+                    if (file.isFile() && file.getName().endsWith(YDK_FILE_EX)) {
+                        deckList.add(new DeckFile(file));
+                    }
                 }
             }
         }
@@ -160,6 +172,10 @@ public class DeckUtil {
      * @return
      */
     public static String getDeckTypeName(String deckPath) {
+        if (isAssetVirtualPath(deckPath)) {
+            // assets 虚拟路径当前只用于人机卡组（data/windbot/Decks）
+            return YGOUtil.s(R.string.category_windbot_deck);
+        }
         if (isArchiveYdk(deckPath)) {
             // 压缩包内的 pack/*.ydk：分类归到“卡包展示”，与磁盘上的 pack 目录同口径
             return YGOUtil.s(R.string.category_pack);
@@ -187,6 +203,81 @@ public class DeckUtil {
      * 这么做的目的：卡包 ydk 不再解压到 cacheDeck（旧做法每换一次压缩包就多一批没人认领的过时 ydk）。
      */
     public static final String YDK_ARCHIVE_SEP = "!/";
+
+    /**
+     * APK assets 虚拟路径前缀：{@code /assets/} 后接 assets 内相对路径，
+     * 例如 {@code /assets/data/windbot/Decks/AI_BlueEyes.ydk}。
+     * <p>
+     * 与压缩包引用路径同理：整串可当作普通路径传递（{@code new File(它).getName()} 仍为
+     * xxx.ydk，父目录名仍为 Decks/windbot），但不对应磁盘实体文件，读写一律走
+     * {@link #openYdk(String)} / {@link #ydkExists(String)}。以 {@code /} 开头保证
+     * {@code File.getAbsolutePath()} 保持原串不被拼上进程工作目录。
+     */
+    public static final String ASSET_PATH_PREFIX = "/assets/";
+
+    /** 是否为 APK assets 虚拟路径 */
+    public static boolean isAssetVirtualPath(String path) {
+        return path != null && path.startsWith(ASSET_PATH_PREFIX);
+    }
+
+    /** 是否为 assets 内的人机卡组 ydk 虚拟路径 */
+    public static boolean isAssetYdk(String path) {
+        return isAssetVirtualPath(path) && path.toLowerCase(Locale.US).endsWith(YDK_FILE_EX);
+    }
+
+    /** 是否为不对应磁盘实体文件的虚拟 ydk（压缩包条目或 assets 内 ydk） */
+    public static boolean isVirtualYdk(String path) {
+        return isArchiveYdk(path) || isAssetYdk(path);
+    }
+
+    /** 将 assets 内相对路径（如 data/windbot/Decks/AI_BlueEyes.ydk）转成虚拟路径 */
+    public static String assetVirtualPath(String assetPath) {
+        String p = assetPath == null ? "" : assetPath;
+        while (p.startsWith("/")) {
+            p = p.substring(1);
+        }
+        return ASSET_PATH_PREFIX + p;
+    }
+
+    /** 虚拟路径转回 assets 内相对路径 */
+    public static String assetPathOf(String virtualPath) {
+        return virtualPath.substring(ASSET_PATH_PREFIX.length());
+    }
+
+    /** 人机卡组在 assets 内的虚拟目录（data/windbot/Decks） */
+    public static String aiDeckAssetDir() {
+        return assetVirtualPath(Constants.ASSET_WINDBOT_DECK_PATH);
+    }
+
+    /** 列出 assets 内指定目录的文件名（目录不存在或无 App 实例时返回空数组） */
+    public static String[] listAssetFiles(String assetDirPath) {
+        App app = App.get();
+        if (app == null || assetDirPath == null) {
+            return new String[0];
+        }
+        try {
+            String[] names = app.getAssets().list(assetDirPath);
+            return names != null ? names : new String[0];
+        } catch (IOException e) {
+            Log.w(TAG, "list assets failed: " + assetDirPath, e);
+            return new String[0];
+        }
+    }
+
+    /** 列出 assets 内指定目录下全部 .ydk 文件名（按名称升序），入参为 assets 虚拟目录路径 */
+    public static List<String> listAssetYdkFileNames(String virtualDirPath) {
+        List<String> result = new ArrayList<>();
+        if (!isAssetVirtualPath(virtualDirPath)) {
+            return result;
+        }
+        for (String name : listAssetFiles(assetPathOf(virtualDirPath))) {
+            if (name != null && name.toLowerCase(Locale.US).endsWith(YDK_FILE_EX)) {
+                result.add(name);
+            }
+        }
+        Collections.sort(result, String.CASE_INSENSITIVE_ORDER);
+        return result;
+    }
 
     /** 卡包 ydk 在压缩包内的目录约定（ygocore 下各 zip/ypk 都是 pack/xxx.ydk） */
     private static final String PACK_DIR_NAME = "pack";
@@ -310,6 +401,13 @@ public class DeckUtil {
         if (path == null || path.isEmpty()) {
             throw new IOException("空的 ydk 路径");
         }
+        if (isAssetVirtualPath(path)) {
+            App app = App.get();
+            if (app == null) {
+                throw new IOException("App 未初始化，无法读取 assets ydk: " + path);
+            }
+            return app.getAssets().open(assetPathOf(path));
+        }
         String[] split = splitArchiveYdk(path);
         if (split == null) {
             return new FileInputStream(path);
@@ -340,10 +438,54 @@ public class DeckUtil {
         }
     }
 
-    /** ydk 是否还读得到：实体文件看 exists，压缩包看条目是否还在（换包后旧引用自然判失效） */
+    /**
+     * 复制任意 ydk（磁盘实体 / 压缩包条目 / assets 虚拟路径）到目标实体文件，
+     * 供从人机卡组等只读来源复制出玩家自己的卡组使用。
+     */
+    public static boolean copyYdkToFile(String ydkPath, File dest) {
+        if (dest == null) {
+            return false;
+        }
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            in = openYdk(ydkPath);
+            File parent = dest.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+            out = new FileOutputStream(dest);
+            byte[] buffer = new byte[4096];
+            int len;
+            while ((len = in.read(buffer)) > 0) {
+                out.write(buffer, 0, len);
+            }
+            out.flush();
+            return true;
+        } catch (IOException e) {
+            Log.w(TAG, "copy ydk failed: " + ydkPath + " -> " + dest, e);
+            return false;
+        } finally {
+            IOUtils.close(in);
+            IOUtils.close(out);
+        }
+    }
+
+    /** ydk 是否还读得到：实体文件看 exists，压缩包/assets 看条目或资产是否存在 */
     public static boolean ydkExists(String path) {
         if (path == null || path.isEmpty()) {
             return false;
+        }
+        if (isAssetVirtualPath(path)) {
+            App app = App.get();
+            if (app == null) {
+                return false;
+            }
+            try (InputStream in = app.getAssets().open(assetPathOf(path))) {
+                return true;
+            } catch (IOException e) {
+                return false;
+            }
         }
         String[] split = splitArchiveYdk(path);
         if (split == null) {

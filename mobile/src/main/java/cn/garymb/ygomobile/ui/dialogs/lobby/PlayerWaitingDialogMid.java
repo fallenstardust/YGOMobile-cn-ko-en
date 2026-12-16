@@ -358,7 +358,6 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         decks.add(new AiDeckUtil.AiDeckOption(context.getString(R.string.ai_deck_random), ""));
         // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，本地缺失不影响）
         decks.addAll(AiDeckUtil.loadNamedCompliantDecks(
-                new File(AppsSettings.get().getAiDeckDir()),
                 BotUtil.getAssetBotConfFile(),
                 resolveRoomLimitList()));
         if (aiDeckSelectDialog == null) {
@@ -495,7 +494,7 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         // 一键人机（模拟起手 → 人机测试）：本局我方卡组取宿主显式传入的那份，不按
         // “上次分类 + 上次卡组名”重拼路径（预加载/缓存目录的卡组拼不回原路径，
         // 会被下面的默认选卡逻辑换成另一份卡组）
-        if (!TextUtils.isEmpty(preferredDeckPath) && new File(preferredDeckPath).exists()) {
+        if (!TextUtils.isEmpty(preferredDeckPath) && DeckUtil.ydkExists(preferredDeckPath)) {
             currentDeckPath = preferredDeckPath;
             currentDeckName = DeckUtil.ydkDisplayName(preferredDeckPath);
             currentDeckCategory = DeckUtil.getDeckTypeName(preferredDeckPath);
@@ -512,7 +511,7 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         // 此逻辑仅在 PlayerWaitingDialog 生效，不影响其他入口的卡组选择。
         boolean packCategory = TextUtils.equals(context.getString(R.string.category_pack), currentDeckCategory);
         boolean invalidDeck = currentDeckPath == null || currentDeckPath.isEmpty()
-                || !new File(currentDeckPath).exists();
+                || !DeckUtil.ydkExists(currentDeckPath);
         if (packCategory || invalidDeck) {
             DeckFile defaultDeck = pickDefaultDeck(settings);
             if (defaultDeck != null) {

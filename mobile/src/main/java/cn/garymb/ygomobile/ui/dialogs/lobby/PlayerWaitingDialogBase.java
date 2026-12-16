@@ -29,7 +29,8 @@ import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -790,17 +791,17 @@ abstract class PlayerWaitingDialogBase {
     }
 
     /**
-     * 解析 ydk 卡组文件为 [主卡组, 额外卡组, 副卡组] 三列表；路径为空/文件不存在/主卡组为空
-     * 时返回 null。供准备上传与 solo 开始时统一上传共用。
+     * 解析 ydk 卡组文件为 [主卡组, 额外卡组, 副卡组] 三列表；路径为空/文件不可读/主卡组为空
+     * 时返回 null。支持磁盘实体 ydk、卡包档案与 assets 人机卡组虚拟路径，供准备上传与 solo 开始时统一上传共用。
      */
     protected List<List<Integer>> parseDeckSections(String path) {
         if (path == null || path.isEmpty()) return null;
-        File ydkFile = new File(path);
-        if (!ydkFile.exists()) return null;
+        if (!DeckUtil.ydkExists(path)) return null;
         List<Integer> main = new ArrayList<>();
         List<Integer> extra = new ArrayList<>();
         List<Integer> side = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(new FileReader(ydkFile))) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                DeckUtil.openYdk(path), StandardCharsets.UTF_8))) {
             String line;
             int section = 0;
             while ((line = reader.readLine()) != null) {

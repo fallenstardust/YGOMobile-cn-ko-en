@@ -363,11 +363,9 @@ public class DeckSelectFragment extends Fragment {
                 IOUtils.createFolder(new File(toType.getPath()));
                 List<DeckFile> deckFileList = deckAdp.getSelectList();
                 for (DeckFile deckFile : deckFileList) {
-                    try {
-                        FileUtils.copyFile(deckFile.getPath(), new File(toType.getPath(), deckFile.getFileName()).getPath());
-                    } catch (IOException e) {
-                        e.printStackTrace();
-                    }
+                    // 来源可能是 assets 人机卡组或压缩包内 ydk，统一经 DeckUtil.openYdk 复制成目标实体文件
+                    DeckUtil.copyYdkToFile(deckFile.getPath(),
+                            new File(toType.getPath(), deckFile.getFileName()));
                 }
                 YGOUtil.show(getContext().getString(R.string.done));
                 onDeckMenuListener.onDeckCopy(deckAdp.getSelectList(), toType);
@@ -490,15 +488,16 @@ public class DeckSelectFragment extends Fragment {
 
         //根据卡组路径selectDeckPath得到该卡组所属分类
         if (!TextUtils.isEmpty(selectDeckPath)) {
+            // 卡包档案与 assets 人机卡组是虚拟路径（无实体文件），统一用 ydkExists 判断可读
             File file = new File(selectDeckPath);
-            if (file.exists()) {
+            if (DeckUtil.ydkExists(selectDeckPath)) {
                 String cateName = file.getParentFile().getName();
                 String parentName = file.getParentFile().getParentFile().getName();
                 if (cateName.equals("pack") || cateName.equals("cacheDeck")) {
                     //卡包
                     typeSelectPosition = 0;
                 } else if (cateName.equals("Decks") && parentName.equals(Constants.WINDBOT_PATH)) {
-                    //ai卡组
+                    //ai卡组（含 assets 虚拟路径 /assets/data/windbot/Decks/xxx.ydk）
                     typeSelectPosition = 1;
                 } else if (cateName.equals("deck") && parentName.equals(Constants.PREF_DEF_GAME_DIR)) {
                     //如果是deck并且上一个目录是ygocore的话，保证不会把名字为deck的卡包识别为未分类

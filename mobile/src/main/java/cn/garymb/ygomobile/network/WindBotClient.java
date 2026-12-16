@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import cn.garymb.ygomobile.AppsSettings;
-import cn.garymb.ygomobile.Constants;
 
 public class WindBotClient {
     private static final String TAG = "WindBotClient";
@@ -178,8 +177,8 @@ public class WindBotClient {
     }
 
     public static String getBotDeckPath() {
-        return AppsSettings.get().getResourcePath() + "/"
-                + Constants.WINDBOT_PATH + "/" + Constants.WINDBOT_DECK_PATH;
+        // 人机卡组现直读 APK assets（data/windbot/Decks），返回 assets 虚拟目录
+        return AppsSettings.get().getAiDeckDir();
     }
 
     public static File getBotConfig() {

@@ -485,7 +485,7 @@ public class ConnectionManager {
         final BotUtil.BotInfo bot;
         if (query == null || query.isEmpty()) {
             // 纯 /ai：随机挑一个 bot.conf 有人机名且符合房间禁卡表的条目
-            bot = AiDeckUtil.pickRandomBot(new File(AppsSettings.get().getAiDeckDir()), botConf,
+            bot = AiDeckUtil.pickRandomBot(botConf,
                     AiDeckUtil.resolveLimitList(lflist));
             if (bot == null) {
                 Log.w(TAG, "/ai random: no compliant bot deck available");

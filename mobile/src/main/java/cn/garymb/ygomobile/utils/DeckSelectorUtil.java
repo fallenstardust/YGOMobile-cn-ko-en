@@ -3,13 +3,18 @@ package cn.garymb.ygomobile.utils;
 import android.util.Log;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+
+import cn.garymb.ygomobile.App;
+import cn.garymb.ygomobile.Constants;
 
 /**
  * 卡组选择器工具类
- * 负责读取本地deck文件夹和windbot/Decks文件夹下的卡组文件
+ * 负责读取本地 deck 文件夹下的卡组文件，以及 APK assets 内的人机卡组目录（data/windbot/Decks）
  */
 public class DeckSelectorUtil {
     private static final String TAG = "DeckSelectorUtil";
@@ -53,6 +58,11 @@ public class DeckSelectorUtil {
      */
     public static List<DeckCategory> loadDeckCategories(File rootDir) {
         List<DeckCategory> categories = new ArrayList<>();
+
+        String rootPath = rootDir.getAbsolutePath();
+        if (DeckUtil.isAssetVirtualPath(rootPath)) {
+            return loadAssetDeckCategories(rootPath);
+        }
 
         if (!rootDir.exists() || !rootDir.isDirectory()) {
             Log.w(TAG, "Deck directory not found: " + rootDir.getAbsolutePath());
@@ -117,6 +127,11 @@ public class DeckSelectorUtil {
      * @param deckList  存储结果的列表
      */
     private static void loadDecksFromDirectory(File dir, List<DeckItem> deckList) {
+        String dirPath = dir.getAbsolutePath();
+        if (DeckUtil.isAssetVirtualPath(dirPath)) {
+            loadAssetDecksFromDirectory(dirPath, deckList);
+            return;
+        }
         File[] files = dir.listFiles();
         if (files == null) return;
 
@@ -129,5 +144,76 @@ public class DeckSelectorUtil {
 
         // 按文件名排序
         deckList.sort((a, b) -> a.deckName.compareToIgnoreCase(b.deckName));
+    }
+
+    /** 从 assets 内虚拟目录（如 /assets/data/windbot/Decks）加载全部 ydk 文件 */
+    private static void loadAssetDecksFromDirectory(String virtualDir, List<DeckItem> deckList) {
+        App app = App.get();
+        if (app == null) return;
+        String assetDir = DeckUtil.assetPathOf(virtualDir);
+        String[] names;
+        try {
+            names = app.getAssets().list(assetDir);
+        } catch (IOException e) {
+            Log.w(TAG, "Asset deck directory not found: " + assetDir, e);
+            return;
+        }
+        if (names == null) return;
+        String sep = assetDir.endsWith("/") ? "" : "/";
+        for (String name : names) {
+            if (name != null && name.toLowerCase(Locale.ROOT).endsWith(Constants.YDK_FILE_EX)) {
+                String deckName = name.substring(0, name.length() - Constants.YDK_FILE_EX.length());
+                deckList.add(new DeckItem(deckName, DeckUtil.assetVirtualPath(assetDir + sep + name)));
+            }
+        }
+        deckList.sort((a, b) -> a.deckName.compareToIgnoreCase(b.deckName));
+    }
+
+    /** 从 assets 内虚拟目录构建卡组分类（子目录作分类，根目录 ydk 归入“未分类卡组”） */
+    private static List<DeckCategory> loadAssetDeckCategories(String virtualDir) {
+        List<DeckCategory> categories = new ArrayList<>();
+        App app = App.get();
+        if (app == null) return categories;
+        String assetDir = DeckUtil.assetPathOf(virtualDir);
+        String[] entries;
+        try {
+            entries = app.getAssets().list(assetDir);
+        } catch (IOException e) {
+            Log.w(TAG, "Asset deck directory not found: " + assetDir, e);
+            return categories;
+        }
+        if (entries == null || entries.length == 0) {
+            return categories;
+        }
+
+        DeckCategory uncategorized = new DeckCategory("未分类卡组");
+        String sep = assetDir.endsWith("/") ? "" : "/";
+        for (String entry : entries) {
+            if (entry == null) continue;
+            String entryAsset = assetDir + sep + entry;
+            if (entry.toLowerCase(Locale.ROOT).endsWith(Constants.YDK_FILE_EX)) {
+                String deckName = entry.substring(0, entry.length() - Constants.YDK_FILE_EX.length());
+                uncategorized.deckList.add(new DeckItem(deckName,
+                        DeckUtil.assetVirtualPath(entryAsset)));
+            } else {
+                // assets 子目录作为分类
+                List<DeckItem> subDecks = new ArrayList<>();
+                loadAssetDecksFromDirectory(DeckUtil.assetVirtualPath(entryAsset), subDecks);
+                if (!subDecks.isEmpty()) {
+                    DeckCategory category = new DeckCategory(entry);
+                    category.deckList.addAll(subDecks);
+                    categories.add(category);
+                }
+            }
+        }
+        Collections.sort(uncategorized.deckList, (a, b) ->
+                a.deckName.compareToIgnoreCase(b.deckName));
+        categories.add(0, uncategorized);
+        if (categories.size() > 1) {
+            List<DeckCategory> rest = categories.subList(1, categories.size());
+            rest.sort((a, b) -> a.categoryName.compareToIgnoreCase(b.categoryName));
+        }
+        Log.i(TAG, "Loaded " + categories.size() + " deck categories from assets " + assetDir);
+        return categories;
     }
 }

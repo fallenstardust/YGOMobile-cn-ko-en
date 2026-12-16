@@ -1,5 +1,7 @@
 package cn.garymb.ygomobile.windbot;
 
+import android.content.res.AssetManager;
+
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
@@ -25,17 +27,26 @@ public final class WindBotNative {
         System.loadLibrary("windbot");
     }
 
+    /** 持有 AssetManager 强引用，保证 native 侧缓存的 AAssetManager* 在进程内有效 */
+    private static AssetManager sAssetManager;
+
     private WindBotNative() {
     }
 
     /**
-     * 初始化：资源根目录、cards.cdb、bot.conf。
+     * 初始化：资源根目录、cards.cdb、bot.conf，以及直读 APK assets 用的 AssetManager
+     * （人机卡组 assets/data/windbot/Decks 与对话 assets/data/windbot/Dialogs）。
      * 每个进程只应成功执行一次；资源更新后可由 {@code WindBotService} 强制重初始化。
      *
+     * @param assetManager 用于直读 assets 人机资源（可为 null 时回退本地文件系统）
+     * @param cacheDir     读取 assets 的匿名文件回退目录（Android 10 以下无 memfd_create 时使用）
      * @return true 表示初始化成功；失败原因（含 C# 异常堆栈）见 logcat tag "WindBot"
      */
-    public static boolean initAndroid(String assetPath, String databasePath, String confPath) {
-        return initAndroid0(utf8z(assetPath), utf8z(databasePath), utf8z(confPath)) == 0;
+    public static boolean initAndroid(AssetManager assetManager, String assetPath,
+                                      String databasePath, String confPath, String cacheDir) {
+        sAssetManager = assetManager;
+        return initAndroid0(utf8z(assetPath), utf8z(databasePath), utf8z(confPath),
+                utf8z(cacheDir), assetManager) == 0;
     }
 
     /**
@@ -55,7 +66,8 @@ public final class WindBotNative {
         return Arrays.copyOf(raw, raw.length + 1);
     }
 
-    private static native int initAndroid0(byte[] assetPath, byte[] databasePath, byte[] confPath);
+    private static native int initAndroid0(byte[] assetPath, byte[] databasePath, byte[] confPath,
+                                           byte[] cacheDir, AssetManager assetManager);
 
     private static native void runAndroid0(byte[] args);
 }

@@ -121,6 +121,10 @@ public interface Constants {
     String BOT_CONF = "bot.conf";
     String WINDBOT_PATH = "windbot";
     String WINDBOT_DECK_PATH = "Decks";
+    /** assets 内人机资源根目录（Decks/Dialogs 由 libwindbot.so 与 Java 消费端直读，不再复制到 files/ygocore） */
+    String ASSET_WINDBOT_PATH = ASSETS_PATH + WINDBOT_PATH + "/";
+    /** assets 内人机卡组目录（data/windbot/Decks） */
+    String ASSET_WINDBOT_DECK_PATH = ASSET_WINDBOT_PATH + WINDBOT_DECK_PATH;
     String FONT_DIRECTORY = "fonts";
     String CORE_STRING_PATH = "strings.conf";
     String CORE_LIMIT_PATH = "lflist.conf";

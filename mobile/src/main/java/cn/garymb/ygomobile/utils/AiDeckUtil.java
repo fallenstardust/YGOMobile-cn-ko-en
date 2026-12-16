@@ -2,7 +2,9 @@ package cn.garymb.ygomobile.utils;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -10,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
+import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
@@ -18,7 +21,7 @@ import ocgcore.data.Card;
 import ocgcore.data.LimitList;
 import ocgcore.enums.LimitType;
 
-/** 人机卡组工具：按 bot.conf 显示名与房间禁卡表筛选 windbot/Decks 下的人机卡组，供大厅 /ai 列表与主机端召唤共用。 */
+/** 人机卡组工具：按 bot.conf 显示名与房间禁卡表筛选 APK assets 内 data/windbot/Decks 的人机卡组，供大厅 /ai 列表与主机端召唤共用。 */
 public final class AiDeckUtil {
 
     /** 人机卡组选项：displayName 为 bot.conf 感叹号行的人机名；deckName 为 bot.conf 的 Deck 原名（/ai 命令参数），空串表示“随机-不指定”。 */
@@ -43,10 +46,10 @@ public final class AiDeckUtil {
     private AiDeckUtil() {
     }
 
-    /** 列举 Decks 下在 bot.conf 有感叹号人机名、且符合禁卡表的人机卡组（按显示名排序；无显示名的卡组不返回）。 */
-    public static List<AiDeckOption> loadNamedCompliantDecks(File aiDeckDir, File botConf, LimitList limitList) {
+    /** 列举 assets 人机卡组目录下在 bot.conf 有感叹号人机名、且符合禁卡表的人机卡组（按显示名排序；无显示名的卡组不返回）。 */
+    public static List<AiDeckOption> loadNamedCompliantDecks(File botConf, LimitList limitList) {
         List<AiDeckOption> result = new ArrayList<>();
-        for (BotUtil.BotInfo bot : loadNamedCompliantBots(aiDeckDir, botConf, limitList)) {
+        for (BotUtil.BotInfo bot : loadNamedCompliantBots(botConf, limitList)) {
             // 命令参数用 bot.conf 的 Deck 原名（如 Level VIII、Blue-Eyes），在线服务器按 bots.json 的 deck 字段匹配
             result.add(new AiDeckOption(bot.displayName, BotUtil.getCommandParam(bot.command, "Deck")));
         }
@@ -54,8 +57,8 @@ public final class AiDeckUtil {
     }
 
     /** 随机挑一个“有 bot.conf 人机名且符合禁卡表”的人机条目（主机端处理纯 /ai 用）；无可用返回 null。 */
-    public static BotUtil.BotInfo pickRandomBot(File aiDeckDir, File botConf, LimitList limitList) {
-        List<BotUtil.BotInfo> bots = loadNamedCompliantBots(aiDeckDir, botConf, limitList);
+    public static BotUtil.BotInfo pickRandomBot(File botConf, LimitList limitList) {
+        List<BotUtil.BotInfo> bots = loadNamedCompliantBots(botConf, limitList);
         if (bots.isEmpty()) return null;
         return bots.get(RANDOM.nextInt(bots.size()));
     }
@@ -116,23 +119,36 @@ public final class AiDeckUtil {
         return list;
     }
 
-    /** 列举 Decks 下在 bot.conf 有感叹号人机名、且符合禁卡表的人机条目（按显示名排序）。 */
-    private static List<BotUtil.BotInfo> loadNamedCompliantBots(File aiDeckDir, File botConf, LimitList limitList) {
+    /** 列举 assets 人机卡组目录下在 bot.conf 有感叹号人机名、且符合禁卡表的人机条目（按显示名排序）。 */
+    private static List<BotUtil.BotInfo> loadNamedCompliantBots(File botConf, LimitList limitList) {
         List<BotUtil.BotInfo> result = new ArrayList<>();
         Map<String, BotUtil.BotInfo> botsByDeckKey = loadBotsByDeckKey(botConf);
-        File[] files = listYdkFiles(aiDeckDir);
-        if (files == null) return result;
-        for (File file : files) {
-            String deckName = toDeckName(file);
+        for (String ydkPath : listAssetYdkPaths()) {
+            String deckName = toDeckName(ydkPath);
             if (deckName.isEmpty()) continue;
             BotUtil.BotInfo bot = botsByDeckKey.get(normalizeDeckKey(deckName));
             // 用户要求：bot.conf 中没有感叹号人机名的对应卡组不加入列表
             if (bot == null || bot.displayName == null || bot.displayName.isEmpty()) continue;
-            if (limitList != null && !isDeckCompliant(file, limitList)) continue;
+            if (limitList != null && !isDeckCompliant(ydkPath, limitList)) continue;
             result.add(bot);
         }
         result.sort((a, b) -> String.CASE_INSENSITIVE_ORDER.compare(a.displayName, b.displayName));
         return result;
+    }
+
+    /** 当前人机卡组在 assets 内的全部 ydk 虚拟路径（data/windbot/Decks 目录）。 */
+    private static List<String> listAssetYdkPaths() {
+        List<String> paths = new ArrayList<>();
+        String virtualDir = AppsSettings.get().getAiDeckDir();
+        if (!DeckUtil.isAssetVirtualPath(virtualDir)) {
+            return paths;
+        }
+        String assetDir = DeckUtil.assetPathOf(virtualDir);
+        String sep = assetDir.endsWith("/") ? "" : "/";
+        for (String name : DeckUtil.listAssetYdkFileNames(virtualDir)) {
+            paths.add(DeckUtil.assetVirtualPath(assetDir + sep + name));
+        }
+        return paths;
     }
 
     /** 从运行时 bot.conf（随资料语言复制）建立“规范化 Deck 名 → 人机条目”映射。 */
@@ -165,25 +181,24 @@ public final class AiDeckUtil {
         return key;
     }
 
-    private static File[] listYdkFiles(File aiDeckDir) {
-        return aiDeckDir != null ? aiDeckDir.listFiles((dir, name) ->
-                name.toLowerCase(Locale.ROOT).endsWith(Constants.YDK_FILE_EX)) : null;
-    }
-
     /** ydk 文件名去掉扩展名与 AI_ 前缀，得到卡组文件基名。 */
-    private static String toDeckName(File file) {
-        String fileName = file.getName();
-        String baseName = fileName.substring(0, fileName.length() - Constants.YDK_FILE_EX.length());
+    private static String toDeckName(String ydkPath) {
+        String fileName = DeckUtil.ydkFileName(ydkPath);
+        String baseName = fileName.toLowerCase(Locale.ROOT).endsWith(Constants.YDK_FILE_EX)
+                ? fileName.substring(0, fileName.length() - Constants.YDK_FILE_EX.length()) : fileName;
         return baseName.startsWith(AI_DECK_PREFIX) ? baseName.substring(AI_DECK_PREFIX.length()) : baseName;
     }
 
-    /** 卡组是否满足禁卡表：按主/额外/副卡组合并计数，逐卡检查禁/限/准限张数。 */
-    private static boolean isDeckCompliant(File ydkFile, LimitList limitList) {
+    /** 卡组是否满足禁卡表：按主/额外/副卡组合并计数，逐卡检查禁/限/准限张数（人机 ydk 直读 assets）。 */
+    private static boolean isDeckCompliant(String ydkPath, LimitList limitList) {
         CardManager cardManager = DataManager.get().getCardManager();
         // 卡数据尚未就绪时不作为不符合禁卡表的依据
         if (cardManager == null) return true;
         Map<Integer, Integer> counts = new HashMap<>();
-        try (BufferedReader reader = new BufferedReader(new FileReader(ydkFile))) {
+        InputStream inputStream = null;
+        try {
+            inputStream = DeckUtil.openYdk(ydkPath);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
             String line;
             while ((line = reader.readLine()) != null) {
                 line = line.trim();
@@ -202,6 +217,8 @@ public final class AiDeckUtil {
             }
         } catch (Exception e) {
             return false;
+        } finally {
+            IOUtils.close(inputStream);
         }
         return true;
     }

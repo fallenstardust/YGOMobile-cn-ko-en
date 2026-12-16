@@ -598,7 +598,7 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
 
     public void askBeforeQuit() {
         File ydk = mDeckAdapater.getYdkFile();
-        if (ydk != null && ydk.exists()) {
+        if (ydk != null && DeckUtil.ydkExists(ydk.getAbsolutePath())) {
             DialogPlus builder = new DialogPlus(getContext());
             builder.setTitle(R.string.question);
             builder.setMessage(R.string.quit_deck_tip);

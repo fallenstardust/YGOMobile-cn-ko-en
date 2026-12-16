@@ -465,7 +465,7 @@ public abstract class DeckManagerFragmentDeck extends DeckManagerFragmentBase {
             return;
         }
         File target = new File(path);
-        if (!target.exists()) {
+        if (!DeckUtil.ydkExists(path)) {
             //对端卡组文件已被删除或移动：保持现状
             return;
         }
