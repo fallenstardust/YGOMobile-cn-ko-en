@@ -416,25 +416,20 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 					break;
                 mainGame->bot_mode = true;
 #ifdef _IRR_ANDROID_PLATFORM_
-				char args[512];
-				wchar_t warg1[512];
-				if(mainGame->botInfo[sel].select_deckfile) {
+				const auto& bot = mainGame->botInfo[sel];
+				const wchar_t* hand = mainGame->chkBotHand->isChecked() ? L" Hand=1" : L"";
+				wchar_t wargs[576];
+				if(bot.select_deckfile) {
 					wchar_t botdeck[256];
 					DeckManager::GetDeckFile(botdeck, mainGame->cbBotDeckCategory, mainGame->cbBotDeck);
-					myswprintf(warg1, L"%ls DeckFile='%ls'", mainGame->botInfo[sel].command, botdeck);
+					// 卡组文件名中的单引号未转义，DeckFile 须放在最后，供 AndroidEntry 识别结束引号。
+					myswprintf(wargs, L"%ls%ls Port=%d DeckFile='%ls'", bot.command, hand, mainGame->gameConf.serverport, botdeck);
+				} else {
+					myswprintf(wargs, L"%ls%ls Port=%d", bot.command, hand, mainGame->gameConf.serverport);
 				}
-				else
-					myswprintf(warg1, L"%ls", mainGame->botInfo[sel].command);
-				char arg1[512];
-				BufferIO::EncodeUTF8(warg1, arg1);
-				char arg2[32];
-				arg2[0]=0;
-				if(mainGame->chkBotHand->isChecked())
-					mysnprintf(arg2, " Hand=1");
-				char arg3[32];
-				mysnprintf(arg3, " Port=%d", mainGame->gameConf.serverport);
-				mysnprintf(args, "%s%s%s", arg1, arg2, arg3);
-                irr::android::runWindbot(mainGame->appMain, args);
+				char args[4 * 576];
+				BufferIO::EncodeUTF8(wargs, args);
+				irr::android::runWindbot(mainGame->appMain, args);
 				if(!NetServer::StartServer(mainGame->gameConf.serverport)) {
 					mainGame->soundManager->PlaySoundEffect(SoundManager::SFX::INFO);
 					mainGame->env->addMessageBox(L"", dataManager.GetSysString(1402));	

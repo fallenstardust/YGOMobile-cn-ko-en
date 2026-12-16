@@ -31,7 +31,6 @@ namespace WindBot.Game.AI
 
         private static Dictionary<string, DeckInstance> _decks;
         private static List<DeckInstance> _list;
-        private static Random _rand;
 
         // 与上游一致：供 Server 生成默认 bots.json 使用；Init 未调用时返回空集合
         internal static IEnumerable<string> NormalDeckNames =>
@@ -42,7 +41,6 @@ namespace WindBot.Game.AI
         public static void Init()
         {
             _decks = new Dictionary<string, DeckInstance>();
-            _rand = new Random();
             _list = new List<DeckInstance>();
 
             Assembly asm = Assembly.GetExecutingAssembly();
@@ -93,7 +91,7 @@ namespace WindBot.Game.AI
                     throw new Exception("No decks registered. DecksManager.Init may have failed, check logcat tag WindBot.");
                 do
                 {
-                    infos = _list[_rand.Next(_list.Count)];
+                    infos = _list[Program.Rand.Next(_list.Count)];
                 }
                 while (infos.Level != "Normal");
             }

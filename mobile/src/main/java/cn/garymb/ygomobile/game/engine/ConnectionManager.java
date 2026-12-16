@@ -10,7 +10,6 @@ import java.util.Collections;
 import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
-import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.GameApplication;
 import cn.garymb.ygomobile.network.LanDiscoveryManager;
 import cn.garymb.ygomobile.network.YGOProtocol;
@@ -449,8 +448,7 @@ public class ConnectionManager {
                     server = localServer;
                 }
 
-                String windbotArgs = "WindBotHost:" + host + " Port:" + port
-                        + " Name:WindBot"                    + (botCommand != null && !botCommand.isEmpty() ? " " + botCommand : "");
+                String windbotArgs = buildWindBotArgs(host, port, botCommand, deckFile, 0);
                 Log.i(TAG, "Launching WindBot: " + windbotArgs);
                 // 人机席位不实现 MSG_RELOAD_FIELD：预先标记本房间，服务端对它的撤回重同步改用整局重放
                 server = localServer;
@@ -598,7 +596,7 @@ public class ConnectionManager {
         }
     }
 
-    /** 组装单个 WindBot 实例的启动参数：Host/Port/Name 由本端给定，再拼 bot.conf 命令行与卡组覆盖 */
+    /** 组装单个 WindBot 实例的 Key=Value 启动参数，先写入本端的 Host/Port/Name，再拼 bot.conf 命令行与卡组覆盖 */
     private static String buildWindBotArgs(String host, int port, String botCommand, String deckFile, int index) {
         StringBuilder sb = new StringBuilder();
         sb.append("Host=").append(host)
@@ -608,7 +606,7 @@ public class ConnectionManager {
             sb.append(' ').append(botCommand);
         }
         if (deckFile != null && !deckFile.isEmpty()) {
-            // DeckFile 覆盖 AI 默认卡组，作为本席位实际使用的卡组
+            // DeckFile 覆盖 AI 默认卡组，路径用单引号包裹并放在最后，便于 AndroidEntry 识别文件名中的单引号
             sb.append(" DeckFile='").append(deckFile).append('\'');
         }
         return sb.toString();
