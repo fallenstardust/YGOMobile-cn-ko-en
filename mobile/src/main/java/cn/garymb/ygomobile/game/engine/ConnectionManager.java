@@ -544,8 +544,7 @@ public class ConnectionManager {
                 }
                 server = localServer;
             }
-            // WindBot.RunAndroid 以空格拆分参数(保留单引号片段)，再以 '=' 拆 key/value，故参数一律 Key=Value，
-            // 含空格的值用单引号包裹；逐席参数由 buildWindBotArgs 拼装
+            // AndroidEntry 要求每个启动参数都符合 Key=Value 格式，含空白字符的值须用单引号或双引号包裹，否则会识别成不含等号的一组参数，整条命令会被拒绝。
             Log.i(TAG, "Launching " + commands.size() + " WindBot seats");
             // 同上：人机作为决斗位加入本房间，标记它们靠整局重放接受撤回后的重同步
             server = localServer;
@@ -596,7 +595,7 @@ public class ConnectionManager {
         }
     }
 
-    /** 组装单个 WindBot 实例的 Key=Value 启动参数，先写入本端的 Host/Port/Name，再拼 bot.conf 命令行与卡组覆盖 */
+    /** 组装单个 WindBot 实例的启动参数：Host/Port/Name 由本端给定，再拼 bot.conf 命令行与卡组覆盖 */
     private static String buildWindBotArgs(String host, int port, String botCommand, String deckFile, int index) {
         StringBuilder sb = new StringBuilder();
         sb.append("Host=").append(host)
@@ -606,7 +605,8 @@ public class ConnectionManager {
             sb.append(' ').append(botCommand);
         }
         if (deckFile != null && !deckFile.isEmpty()) {
-            // DeckFile 覆盖 AI 默认卡组，路径用单引号包裹并放在最后，便于 AndroidEntry 识别文件名中的单引号
+            // DeckFile 覆盖 AI 默认卡组，作为本席位实际使用的卡组
+            // 约定：路径用单引号包裹并放在最后，路径本身包含的单引号不转义
             sb.append(" DeckFile='").append(deckFile).append('\'');
         }
         return sb.toString();
