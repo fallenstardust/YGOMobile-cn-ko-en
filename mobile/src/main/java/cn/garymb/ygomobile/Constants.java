@@ -264,14 +264,14 @@ public interface Constants {
     String WIKI_SEARCH_URL = "https://ygocdb.com/card/";
     String URL_HOME_VERSION = "https://ygom.top/ver_code.json";
     String URL_BILIBILI_DYNAMIC = "https://m.bilibili.com/space/16033444/";
-    String URL_HOME_VERSION_ALT = "https://cdn02.moecube.com:444/ygom-site/ver_code.json";
-    String URL_CARD_IMAGE_DOWNLOAD_LINK = "https://cdn02.moecube.com:444/ygomobile-images/";
-    String URL_GENESYS_LFLIST_DOWNLOAD_LINK = "https://cdntx.moecube.com/ygopro-genesys/lflist.conf";
-    String URL_CN_DATAVER = "https://cdn02.moecube.com:444/ygopro-super-pre/data/version.txt";
-    String URL_PRE_CARD = "https://cdn02.moecube.com:444/ygopro-super-pre/data/test-release.json";
-    String URL_SUPERPRE_CN_FILE = "https://cdn02.moecube.com:444/ygopro-super-pre/archive/ygopro-super-pre.ypk";
+    String URL_HOME_VERSION_ALT = "https://sapi.moecube.com:444/cdn/ygom-site/ver_code.json";
+    String URL_CARD_IMAGE_DOWNLOAD_LINK = "https://sapi.moecube.com:444/cdn/ygomobile-images/";
+    String URL_GENESYS_LFLIST_DOWNLOAD_LINK = "https://sapi.moecube.com:444/cdn/ygopro-genesys/lflist.conf";
+    String URL_CN_DATAVER = "https://sapi.moecube.com:444/cdn/ygopro-super-pre/data/version.txt";
+    String URL_PRE_CARD = "https://sapi.moecube.com:444/cdn/ygopro-super-pre/data/test-release.json";
+    String URL_SUPERPRE_CN_FILE = "https://sapi.moecube.com:444/cdn/ygopro-super-pre/archive/ygopro-super-pre.ypk";
     //内容为当前版本带版本号的完整包地址（如 ygopro-super-pre-29.33.ypk），增量更新从中取版本号
-    String URL_SUPERPRE_LATEST_TAG = "https://cdn02.moecube.com:444/ygopro-super-pre/data/latest-tag.txt";
+    String URL_SUPERPRE_LATEST_TAG = "https://sapi.moecube.com:444/cdn/ygopro-super-pre/data/latest-tag.txt";
     //MyCard 发布接口，与 MyCard 客户端相同：checksums/<app>/<版本>、update/<app>/<版本>
     String URL_MYCARD_RELEASE_API = "https://sapi.moecube.com:444/release/update/";
     int PORT_Mycard_Super_Pre_Server = 888;

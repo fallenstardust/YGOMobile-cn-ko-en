@@ -117,9 +117,9 @@ public class ExCardListAdapter extends BaseQuickAdapter<ExCardData, BaseViewHold
                 || ServerUtil.exCardState == ServerUtil.ExCardState.UPDATED) {
             StringSignature signature = new StringSignature(ServerUtil.serverExCardVersion);
             ObjectKey key = new ObjectKey(ServerUtil.serverExCardVersion);
-            // picUrl 是服务端 JSON 直接给出的 cdntx 固定源站地址，Glide 自带 HTTP 栈、不经
-            // OkhttpUtil/DownloadUtil 的改写入口；用 HostAgnosticGlideUrl 让请求走可用节点、
-            // 而缓存键保持原始地址，避免节点列表换序时先行卡图全量重下
+            // picUrl 是服务端 JSON 直接给出的地址（可能仍是 cdntx / cdn02 旧源站），Glide 自带 HTTP 栈、
+            // 不经 OkhttpUtil/DownloadUtil 的改写入口；用 HostAgnosticGlideUrl 让请求走 CDN API 302 入口、
+            // 而缓存键保持原始地址，避免入口/节点切换时先行卡图全量重下
             RequestBuilder<Drawable> resource = GlideCompat.with(imageview.getContext()).
                     load(new HostAgnosticGlideUrl(item.getPicUrl()))
                     .signature(signature);

@@ -36,7 +36,6 @@ import cn.garymb.ygomobile.utils.ResumableDownload;
 import cn.garymb.ygomobile.utils.TxEndpoint;
 import cn.garymb.ygomobile.utils.UnzipUtils;
 import okhttp3.EventListener;
-import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -209,7 +208,7 @@ public final class ExCardIncrementalUpdate {
         long startTime = System.currentTimeMillis();
         try {
             listener.onStage(Listener.Stage.CHECKING);
-            String tag = get("latest-tag.txt", TxEndpoint.resolve(Constants.URL_SUPERPRE_LATEST_TAG)).trim();
+            String tag = get("latest-tag.txt", TxEndpoint.toCdnApi(Constants.URL_SUPERPRE_LATEST_TAG)).trim();
             Matcher m = VERSION.matcher(tag);
             if (!m.find()) {
                 throw new FallbackException("latest-tag.txt 里没有 ygopro-super-pre-<版本>.ypk：\"" + abbreviate(tag) + "\"");
@@ -405,7 +404,7 @@ public final class ExCardIncrementalUpdate {
         File file = new File(workDir, a.sha256 + ".tar.zst");
         String got = null;
         for (int attempt = 0; attempt < 2; attempt++) {
-            retry(a.label(), HttpUrl.parse(a.url).host(), file::length, () -> {
+            retry(a.label(), false, file::length, () -> {
                 fetch(a, file, done, total);
                 return null;
             });
@@ -431,7 +430,7 @@ public final class ExCardIncrementalUpdate {
             LogUtil.i(TAG, a.label() + "：从第 " + had + " 字节续传");
         }
         try {
-            ResumableDownload.fetch(client, a.url, file, a.size, null, new ResumableDownload.Sink() {
+            ResumableDownload.fetch(client, TxEndpoint.toCdnApi(a.url), file, a.size, null, new ResumableDownload.Sink() {
                 @Override
                 public void onProgress(long have) {
                     listener.onProgress((int) Math.min(99, (done + have) * 100 / total));
@@ -455,7 +454,8 @@ public final class ExCardIncrementalUpdate {
     private String call(String what, Request.Builder builder) throws Exception {
         Request request = builder.header("User-Agent", USER_AGENT).build();
         OkHttpClient c = "POST".equals(request.method()) ? updateClient : client;
-        return retry(what, request.url().host(), null, () -> {
+        boolean publishApi = request.url().toString().startsWith(Constants.URL_MYCARD_RELEASE_API);
+        return retry(what, publishApi, null, () -> {
             try (Response response = c.newCall(request).execute()) {
                 checkStatus(what, response);
                 return response.body().string();
@@ -480,7 +480,7 @@ public final class ExCardIncrementalUpdate {
      * 失败全在服务器一侧才提议改下完整包（CDN 上的完整包换了一台服务器），只要有一次是网络问题就按
      * 网络失败停下，保留已下载的部分，不为网络问题多耗流量。
      */
-    private <T> T retry(String what, String host, LongSupplier progress, Attempt<T> attempt)
+    private <T> T retry(String what, boolean publishApi, LongSupplier progress, Attempt<T> attempt)
             throws NetworkException, FallbackException, NoSpaceException, InterruptedException {
         String last = null;
         IOException lastError = null;
@@ -499,7 +499,7 @@ public final class ExCardIncrementalUpdate {
                 //超时只取消这个请求，连接还留在池里；不清掉的话 1 秒后的重试又会拿到这条可能已死的连接
                 //（CDN 走 HTTP/2，隧道场景实测因此多等了两次 30 秒）
                 client.connectionPool().evictAll();//updateClient、probeClient 与 client 共用这个连接池
-                String verdict = serverSide(e, host);
+                String verdict = serverSide(e, publishApi);
                 boolean server = verdict != null;
                 long now = progress == null ? 0 : progress.getAsLong();
                 if (now > before) {
@@ -549,7 +549,7 @@ public final class ExCardIncrementalUpdate {
      *
      * @return 服务器的问题时返回依据，网络问题返回 null
      */
-    private String serverSide(IOException e, String failedHost) {
+    private String serverSide(IOException e, boolean publishApi) {
         if (e instanceof ResumableDownload.HttpException) {
             return "服务器返回了错误码";
         }
@@ -558,8 +558,8 @@ public final class ExCardIncrementalUpdate {
             return null;
         }
         //发布接口连不上探 CDN 上的小文件，CDN 连不上探发布接口
-        String url = failedHost.equals(HttpUrl.parse(Constants.URL_MYCARD_RELEASE_API).host())
-                ? TxEndpoint.resolve(Constants.URL_CN_DATAVER)
+        String url = publishApi
+                ? TxEndpoint.toCdnApi(Constants.URL_CN_DATAVER)
                 : Constants.URL_MYCARD_RELEASE_API + "apps.json";
         Request probe = new Request.Builder().url(url).head().header("User-Agent", USER_AGENT).build();
         try (Response response = probeClient.newCall(probe).execute()) {

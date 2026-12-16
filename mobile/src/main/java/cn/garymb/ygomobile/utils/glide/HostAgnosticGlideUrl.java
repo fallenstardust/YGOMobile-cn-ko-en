@@ -5,9 +5,8 @@ import com.bumptech.glide.load.model.GlideUrl;
 import cn.garymb.ygomobile.utils.TxEndpoint;
 
 /**
- * 请求地址与缓存键分离的 GlideUrl：实际请求打到查询到的可用 TX 节点，而缓存键固定用
- * 服务端给出的<b>原始规范地址</b>，使先行卡图不会因为服务端把可用节点列表换序（生效
- * 主机变化）而整批缓存失效、全量重下。
+ * 请求地址与缓存键分离的 GlideUrl：实际请求走 CDN API 302 入口（由服务端分配可用节点），而缓存键固定用
+ * 服务端给出的<b>原始规范地址</b>，使先行卡图不会因为入口/节点切换而整批缓存失效、全量重下。
  *
  * <p>原理（Glide 4.12 已核对源码）：{@link GlideUrl#getCacheKey()} 是 public 非 final，
  * 且 {@code toString()}/{@code equals()}/{@code hashCode()}/{@code updateDiskCacheKey()}
@@ -27,8 +26,8 @@ public class HostAgnosticGlideUrl extends GlideUrl {
      * @param canonicalUrl 服务端 JSON 里的原始地址；只作为缓存键，不参与实际请求
      */
     public HostAgnosticGlideUrl(String canonicalUrl) {
-        // 请求地址：固定源站（cdntx / cdn02）换成查到的可用节点，未查到或非固定源站原样
-        super(TxEndpoint.resolve(canonicalUrl));
+        // 请求地址：已废弃的固定源站（cdntx / cdn02）改写为 CDN API 302 入口，其他原样
+        super(TxEndpoint.toCdnApi(canonicalUrl));
         this.cacheKey = canonicalUrl;
     }
 

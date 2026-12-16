@@ -152,7 +152,7 @@ public final class AppSelfUpdate {
      */
     static final class Offer {
         final String version;
-        /** 安装包地址（{@code download_link} 第一个） */
+        /** 安装包地址（{@code download_link} 第一个；已废弃的固定源站已改写为 CDN API 302 入口） */
         final String link;
         /** {@code ver_code.json} 的 sha256，没有时为空串 */
         final String sha256;
@@ -162,7 +162,8 @@ public final class AppSelfUpdate {
 
         Offer(String version, String link, @Nullable String sha256, @Nullable Incremental incremental) {
             this.version = version;
-            this.link = link;
+            //服务端下发地址可能仍是旧源站（cdntx / cdn02），统一改写到 CDN API 302 入口
+            this.link = TxEndpoint.toCdnApi(link);
             this.sha256 = sha256 == null ? "" : sha256;
             this.incremental = incremental;
         }
@@ -184,7 +185,8 @@ public final class AppSelfUpdate {
         public Incremental(String from, String fromSha256, String patchUrl, String patchSha256, long patchSize) {
             this.from = trim(from);
             this.fromSha256 = trim(fromSha256).toLowerCase(Locale.ROOT);
-            this.patchUrl = trim(patchUrl);
+            //补丁地址同安装包：旧源站（cdntx / cdn02）改写到 CDN API 302 入口
+            this.patchUrl = TxEndpoint.toCdnApi(trim(patchUrl));
             this.patchSha256 = trim(patchSha256).toLowerCase(Locale.ROOT);
             this.patchSize = patchSize;
         }
@@ -426,8 +428,8 @@ public final class AppSelfUpdate {
                           @Nullable Incremental incremental, boolean allowMetered, Listener service) {
         this.context = context.getApplicationContext();
         this.version = version;
-        //同其他下载：固定源站换成查到的可用节点（安装包所在的主机不在其中时原样不变）
-        this.url = TxEndpoint.resolve(url);
+        //同其他下载：已废弃的固定源站（cdntx / cdn02）改写为 CDN API 302 入口，其他主机原样
+        this.url = TxEndpoint.toCdnApi(url);
         this.sha256 = sha256;
         this.incremental = incremental;
         this.allowMetered = allowMetered;

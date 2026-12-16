@@ -47,8 +47,8 @@ public class OkhttpUtil {
 
     public static void get(String address, Map<String, Object> map, String cookie, Callback callback) {
 
-        // TX 固定源站（cdntx / cdn02）换成查到的可用节点；其他地址原样，见 TxEndpoint
-        HttpUrl.Builder httpBuilder = HttpUrl.parse(TxEndpoint.resolve(address)).newBuilder();
+        // 已废弃的固定源站（cdntx / cdn02）改写为 CDN API 302 入口；其他地址原样，见 TxEndpoint
+        HttpUrl.Builder httpBuilder = HttpUrl.parse(TxEndpoint.toCdnApi(address)).newBuilder();
         if (map != null) {
             for (Map.Entry<String, Object> param : map.entrySet()) {
                 httpBuilder.addQueryParameter(param.getKey(), param.getValue().toString());
@@ -66,8 +66,8 @@ public class OkhttpUtil {
 
     public static Response synchronousGet(String address, Map<String, Object> paramMap, Map<String, String> headers) throws IOException {
 
-        // 同 get：只对 cdntx / cdn02 固定源站做可用节点替换
-        HttpUrl.Builder httpBuilder = HttpUrl.parse(TxEndpoint.resolve(address)).newBuilder();
+        // 同 get：只把 cdntx / cdn02 固定源站改写到 CDN API 302 入口
+        HttpUrl.Builder httpBuilder = HttpUrl.parse(TxEndpoint.toCdnApi(address)).newBuilder();
         if (paramMap != null) {
             for (Map.Entry<String, Object> param : paramMap.entrySet()) {
                 httpBuilder.addQueryParameter(param.getKey(), param.getValue().toString());
