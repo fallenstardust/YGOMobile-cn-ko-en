@@ -116,10 +116,10 @@ public final class NativeScriptBootstrap {
             final String resFp = resourcesFingerprint(rootPath, cdbPaths);
             final boolean readExpansions = AppsSettings.get().isReadExpansions();
             long t2 = SystemClock.uptimeMillis();
-            // 诊断：档案直读三段来源的当前态
+            // 诊断：档案直读三段来源的当前态（主 cdb 列表直接打原值：asset: 虚路径与本地路径同列）
             Log.i(TAG, "engine bootstrap root=" + rootPath
                     + " scripts.zip=" + assetScriptsSize()
-                    + " cards.cdb=" + sizeOrMissing(new File(rootPath, Constants.DATABASE_NAME))
+                    + " 主cdb=" + Arrays.toString(cdbPaths)
                     + " 卡包=" + countOf(collectPacks(rootPath))
                     + " readExpansions=" + readExpansions
                     + " 主cdb数=" + cdbPaths.length);
@@ -172,10 +172,31 @@ public final class NativeScriptBootstrap {
         }
     }
 
-    /** 主资源 cdb 是否都已存在：资源检查“删旧→拷新”的窗口内不得以其初始化。 */
+    /** 主 cdb 是否都已就绪：资源检查“删旧→拷新”的窗口内不得以半套数据初始化。
+     * <p>直读 assets 改造后 makeCdbList 传的是 {@code asset:<lang>/data/cards.cdb} 虚拟路径
+     *（native loadCdbAny 剥前缀走 AAssetManager）——这类路径不能用 new File().isFile() 判存在
+     *（永远为假，会把本机会话永久卡在“卡片脚本加载失败”），改按 AssetManager 能否打开判定；
+     * 无前置标记的本地路径（老布局/手工覆盖）仍按实体文件存在判定。 */
     private static boolean cdbPathsPresent(String[] cdbPaths) {
+        App app = App.get();
         for (String path : cdbPaths) {
-            if (path == null || !new File(path).isFile()) {
+            if (path == null || path.isEmpty()) {
+                return false;
+            }
+            if (path.startsWith(Constants.ASSET_ARCHIVE_PREFIX)) {
+                if (app == null) {
+                    return false;
+                }
+                try (InputStream is = app.getAssets().open(
+                        path.substring(Constants.ASSET_ARCHIVE_PREFIX.length()))) {
+                    if (is == null) {
+                        return false;
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "asset cdb not readable: " + path, t);
+                    return false;
+                }
+            } else if (!new File(path).isFile()) {
                 return false;
             }
         }
@@ -183,12 +204,17 @@ public final class NativeScriptBootstrap {
     }
 
     /** 资源指纹：主 cdb 列表与 scripts.zip 的大小+mtime；变化即需热重载引擎卡数据。
-     *  scripts.zip 现直读 APK assets：进程内 asset 不可变（升级会重启进程），
-     *  这里仅拼入其长度作指纹。 */
+     *  scripts.zip 与 asset: 前缀的主库均直读 APK assets：进程内 asset 不可变（升级会重启
+     *  进程），asset 路径拼其长度/标记常量即可，不会因 File 读不到而假报“变化”。 */
     private static String resourcesFingerprint(String rootPath, String[] cdbPaths) {
         StringBuilder sb = new StringBuilder(128);
         for (String path : cdbPaths) {
-            File f = new File(path);
+            if (path != null && path.startsWith(Constants.ASSET_ARCHIVE_PREFIX)) {
+                // asset 虚拟路径：进程内恒定，按路径本身计入指纹
+                sb.append(path).append(":asset;");
+                continue;
+            }
+            File f = path == null ? new File("") : new File(path);
             sb.append(path).append(':').append(f.isFile() ? f.length() : -1)
                     .append(':').append(f.isFile() ? f.lastModified() : 0).append(';');
         }
@@ -508,10 +534,6 @@ public final class NativeScriptBootstrap {
             return Collections.emptyList();
         }
         return out;
-    }
-
-    private static String sizeOrMissing(File f) {
-        return f.isFile() ? f.length() + "B" : "缺失";
     }
 
     private static int countOf(List<?> list) {
