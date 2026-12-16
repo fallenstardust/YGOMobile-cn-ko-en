@@ -169,6 +169,22 @@ public class LuaScriptEngine {
             }
         }
 
+        // 用户确认：files/ygocore/single 不再从 assets 拷贝；残局 lua 一律优先看
+        // 当前资料语言的 asset 目录（中文 data/single、其他 en/data/single），
+        // asset 命中失败才回退本地实体文件（兼容用户自行下载的 lua）
+        String assetSingle = ocgcore.MultiLangData.assetSinglePrefix() + "/" + name;
+        if (cn.garymb.ygomobile.utils.DeckUtil.openAssetForRead(assetSingle)) {
+            InputStream in = null;
+            try {
+                in = cn.garymb.ygomobile.utils.DeckUtil.openAssetStream(assetSingle);
+                return readStream(in);
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to read asset single file: " + assetSingle, e);
+            } finally {
+                IOUtils.close(in);
+            }
+        }
+
         File singleFile = new File(resourcePath + "/" + Constants.CORE_SINGLE_PATH, name);
         if (singleFile.exists()) {
             FileInputStream fis = null;

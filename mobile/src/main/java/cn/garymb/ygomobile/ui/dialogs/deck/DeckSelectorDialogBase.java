@@ -239,14 +239,30 @@ abstract class DeckSelectorDialogBase {
             } catch (IOException e) {
                 // ignore
             }
-            // 追加ygocore/pack目录的ydk文件，不与压缩包部分混合排序
-            File packDir = new File(packDirPath);
-            File[] packYdks = packDir.listFiles(f -> f.isFile() && f.getName().toLowerCase().endsWith(".ydk"));
-            if (packYdks != null) {
-                Arrays.sort(packYdks, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-                for (File f : packYdks) {
-                    String name = f.getName().replace(".ydk", "");
-                    packCategory.deckList.add(new DeckSelectorUtil.DeckItem(name, f.getAbsolutePath()));
+            // 追加卡包展示目录下的 ydk，不与压缩包部分混合排序：
+            // 用户确认后 getPackDeckDir() 已返回 assets 虚拟路径（/assets/data/pack），
+            // 列目录一律走 DeckUtil.getDeckList（内部 listAssetFiles + assetVirtualPath）；
+            // 旧版物理目录下的残留只在非虚拟路径下回退到 File.listFiles
+            if (DeckUtil.isAssetVirtualPath(packDirPath)) {
+                List<DeckFile> packList = DeckUtil.getDeckList(packDirPath);
+                if (packList != null) {
+                    for (DeckFile df : packList) {
+                        String n = df.getName();
+                        if (n != null && n.toLowerCase().endsWith(Constants.YDK_FILE_EX)) {
+                            n = n.substring(0, n.length() - Constants.YDK_FILE_EX.length());
+                        }
+                        packCategory.deckList.add(new DeckSelectorUtil.DeckItem(n, df.getPath()));
+                    }
+                }
+            } else {
+                File packDir = new File(packDirPath);
+                File[] packYdks = packDir.listFiles(f -> f.isFile() && f.getName().toLowerCase().endsWith(Constants.YDK_FILE_EX));
+                if (packYdks != null) {
+                    Arrays.sort(packYdks, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                    for (File f : packYdks) {
+                        String name = f.getName().replace(Constants.YDK_FILE_EX, "");
+                        packCategory.deckList.add(new DeckSelectorUtil.DeckItem(name, f.getAbsolutePath()));
+                    }
                 }
             }
             if (!packCategory.deckList.isEmpty()) {

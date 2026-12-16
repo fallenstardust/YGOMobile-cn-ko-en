@@ -150,9 +150,10 @@ public class CardManager {
      * 清空cardDataHashMap，之后从cdb文件读取卡牌，到cardDataHashMap
      * 如果开启了先行卡，
      *
-     * <p>读取顺序与引擎侧 {@link cn.garymb.ygomobile.AppsSettings#makeCdbList}、
-     * cdb 统一优先级一致（后读取覆盖同名卡，低→高）：主 cards.cdb → 卡包
-     * zip/ypk（按文件名升序，靠后名包覆盖靠前名包）→ expansions 散 cdb（最高）。
+     * <p>主库优先级（低→高，后读取覆盖同名卡）与 {@link cn.garymb.ygomobile.AppsSettings#makeCdbList}
+     * 对齐：默认从 APK assets 直读当前资料语言的 cards.cdb（临时物化到 cacheDir，读完即删），
+     * 仅当高级用户在 {@code files/ygocore/cards.cdb} 手动放置了本地主库时才作为覆盖项先读；
+     * 然后读卡包 zip/ypk（文件名升序，靠后名包覆盖靠前），最后 expansions 散 cdb（最高）。
      * 卡包物化目录 {@code expansions/cdb/} 已废除：包内 cdb 现由两套 C++ 直接从档案里读，
      * 再读一份落地副本只会让旧副本盖住新包内容。
      */
@@ -160,14 +161,18 @@ public class CardManager {
     public void loadCards() {
         //先在全新表上完整构建，最后一次性发布：消除外部线程读到空表/半表的窗口
         SparseArray<Card> map = new SparseArray<>();
-        int count = readAllCards(AppsSettings.get().getDatabaseFile(), map);
-        Log.i(TAG, "load defualt cdb:" + count);
-        if (count == 0) {
-            // 用户规格：中文（主资料语言）cdb 也要读 assets 中的——本地主库
-            // files/ygocore/cards.cdb 被删/不可用时，回退读 assets 里对应语言的 cards.cdb，
-            // 避免新 UI（卡详/卡查/卡组编辑等）卡名全变 Unknown
-            count = readCardsFromAssets(map);
-            Log.i(TAG, "load asset cdb:" + count);
+        // 默认从 APK assets 直读主 cards.cdb（与 native gframe / ygo_engine 同口径）
+        int count = readCardsFromAssets(map);
+        Log.i(TAG, "load asset cdb:" + count);
+        // 高级用户本地覆盖：仅当 files/ygocore/cards.cdb 存在时才作为二次主库，
+        // 后读会覆盖 asset 主库同名卡（与“本地 ＞ asset”旧行为一致）
+        File localMain = AppsSettings.get().getDatabaseFile();
+        if (localMain.isFile()) {
+            int local = readAllCards(localMain, map);
+            if (local > 0) {
+                Log.i(TAG, "load local override cdb:" + local);
+                count = local;
+            }
         }
         if (!TextUtils.isEmpty(exDbPath)) {
             if (AppsSettings.get().isReadExpansions()) {

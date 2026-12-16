@@ -112,11 +112,50 @@ public class PackManager implements Closeable {
         packNamesByDate.clear();
         // 先同步读内置 pack.db.sql 建立逐卡精确发售日总表（日期查询的首选来源）
         boolean rsSql = loadPackReleaseSql();
-        boolean rs1 = loadFile(AppsSettings.get().getResourcePath() + "/" + Constants.CORE_PACK_PATH);
+        // 用户确认：主卡包 ydk 不再拷贝到 files/ygocore/pack，Java UI 直读
+        // asset:data/pack 下的 ydk（与 native 侧 pics.zip / scripts.zip / cards.cdb /
+        // strings.conf / bot.conf / single 一致的 asset 直读口径）
+        boolean rs1 = loadAssetPackDir();
         boolean rs2 = loadFile(AppsSettings.get().getExpansionsPath() + "/" + Constants.CORE_PACK_PATH);
         // 卡包 ydk 不再解压到 cacheDeck：就地读 expansions 下 zip/ypk 里的 pack/*.ydk
         boolean rs3 = loadArchivePackYdks();
         return rsSql && rs1 && rs2 && rs3;
+    }
+
+    /**
+     * 从 APK assets 的 data/pack 目录列出全部 ydk 并就地解析（与 DeckUtil
+     * .listAssetFiles / openYdk 同一机制），建立包名→卡号表与日历小字。
+     * assets 目录不存在或无 ydk 时返回 false（与旧版“目录里有文件”同语义）
+     */
+    private boolean loadAssetPackDir() {
+        String assetDir = Constants.ASSET_PACK_PATH;
+        String[] names = DeckUtil.listAssetFiles(assetDir);
+        if (names == null || names.length == 0) {
+            Log.w(TAG, "no asset pack ydk found in " + assetDir);
+            return false;
+        }
+        int ok = 0;
+        for (String name : names) {
+            if (name == null || !name.toLowerCase(java.util.Locale.US).endsWith(Constants.YDK_FILE_EX)) {
+                continue;
+            }
+            InputStream in = null;
+            try {
+                in = DeckUtil.openYdk(DeckUtil.assetVirtualPath(assetDir + "/" + name));
+                processStream(name, in);
+                ok++;
+            } catch (IOException | IllegalArgumentException e) {
+                Log.e(TAG, "asset pack ydk failed: " + name, e);
+            } finally {
+                IOUtils.close(in);
+            }
+        }
+        if (ok == 0) {
+            Log.w(TAG, "asset pack ydk list empty after filter: " + assetDir);
+        } else {
+            Log.i(TAG, "asset pack ydk: loaded " + ok + " files from " + assetDir);
+        }
+        return ok > 0;
     }
 
     /**

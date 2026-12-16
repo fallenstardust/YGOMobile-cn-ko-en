@@ -1091,8 +1091,15 @@ public class SingleModeDialog {
         // 用户规格：新游戏UI 的 bot.conf 直接读 assets（当前资料语言内置版本）
         List<BotUtil.BotInfo> botList = BotUtil.parseBotConfigFromAssets();
 
-        File singleDir = new File(AppsSettings.get().getResourcePath(), Constants.CORE_SINGLE_PATH);
-        List<PuzzleUtil.PuzzleInfo> puzzleList = PuzzleUtil.loadPuzzleFiles(singleDir);
+        // 用户确认：files/ygocore/single 不再从 assets 拷贝；新 UI 残局列表优先
+        // 从当前资料语言对应的 asset 目录取（中文 data/single、其他 en/data/single），
+        // asset 为空时才回退到本地物理目录（兼容用户自行下载 / 旧版残留）
+        List<PuzzleUtil.PuzzleInfo> puzzleList =
+                PuzzleUtil.loadPuzzleFilesFromAssets(ocgcore.MultiLangData.assetSinglePrefix());
+        if (puzzleList.isEmpty()) {
+            File singleDir = new File(AppsSettings.get().getResourcePath(), Constants.CORE_SINGLE_PATH);
+            puzzleList = PuzzleUtil.loadPuzzleFiles(singleDir);
+        }
 
         SingleModeDialog dialog = new SingleModeDialog(activity, new SingleModeDialog.OnSingleModeListener() {
             @Override

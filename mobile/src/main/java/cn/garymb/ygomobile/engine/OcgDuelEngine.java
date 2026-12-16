@@ -3,6 +3,8 @@ package cn.garymb.ygomobile.engine;
 import android.content.res.AssetManager;
 import android.util.Log;
 
+import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.NativeInitOptions;
 import cn.garymb.ygomobile.utils.CrashHandler;
 
 /**
@@ -140,6 +142,12 @@ public final class OcgDuelEngine {
     /** 传入 APK AssetManager：native 主脚本档案改直读 assets/data/scripts.zip */
     private static native void nativeSetAssetManager(AssetManager assetManager);
 
+    /**
+     * 告知当前资料语言的残局 asset 前缀（中文 data/single、其他 en/data/single），
+     * engineScriptReader 处理 ./single/* 时先拼该前缀走 AAsset，未命中再回落实体目录
+     */
+    private static native void nativeSetSingleAssetPrefix(String prefix);
+
     /** 安装原生崩溃信号处理器（信号处理器会落盘日志并回调 {@link CrashHandler#onNativeCrash()}） */
     private static native void nativeInstallCrashHandler(String[] logDirs);
 
@@ -242,6 +250,15 @@ public final class OcgDuelEngine {
         try {
             if (assetManager != null) {
                 nativeSetAssetManager(assetManager);
+            }
+            // 先告知残局 asset 前缀，保证首次 init 后 script reader 就能优先看 asset；
+            // NativeInitOptions.mSingleAssetPrefix 由 AppsSettingsBase 拼当前语言写入，
+            // 带 "asset:" 前缀时 native 侧自动剥掉
+            try {
+                NativeInitOptions opts = AppsSettings.get().getNativeInitOptions();
+                nativeSetSingleAssetPrefix(opts.mSingleAssetPrefix);
+            } catch (Throwable t) {
+                Log.w(TAG, "nativeSetSingleAssetPrefix failed, single lua will only use local dir", t);
             }
             return nativeInit(rootPath, cdbPaths == null ? new String[0] : cdbPaths,
                     readExpansions);
