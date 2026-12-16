@@ -220,14 +220,15 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
 
     /**
      * 卡组编辑态全局触摸观察（由 YGOProActivity 派发点非消费式转发）：
-     * 手指从非卡组区按下后划过卡组区时，命中路径上的卡片逐个刷新卡片详情。
-     * 起点落在卡组区内（点卡/拖卡/长按多选手势）时不开启；移到空白处保持上一张卡详情。
+     * 手指从非卡片位置按下（卡组区外或卡组区内的空白处）后划过卡片时，
+     * 命中路径上的卡片逐个切换选中态（白色外框）并刷新卡片详情。
+     * 起点落在卡片上（点卡/拖卡/长按多选手势）时不开启；移到空白处保持上一张卡详情。
      */
     public void onEditorTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 hoverLastCardView = null;
-                hoverBrowseActive = !isPointInDeckArea(event.getRawX(), event.getRawY());
+                hoverBrowseActive = findDeckCardViewAt(event.getRawX(), event.getRawY()) == null;
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (!hoverBrowseActive) return;
@@ -238,6 +239,7 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
                     Card card = hit.getCard();
                     if (card != null) {
                         hoverLastCardView = hit;
+                        selectDeckCard(hit);
                         showCardInfo(card);
                     }
                 }
@@ -252,13 +254,12 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
         }
     }
 
-    /** 按下点是否在卡组区（三个可见卡组网格的外接范围）；竖屏展开的搜索结果抽屉覆盖区域按非卡组区处理 */
-    private boolean isPointInDeckArea(float rawX, float rawY) {
-        if (layoutSearchDrawer != null && searchDrawerOpen
-                && isPointInScreenBounds(layoutDeckRightPanel, rawX, rawY)) {
-            return false;
-        }
-        return dropHandler != null && dropHandler.insideDeckArea(rawX, rawY);
+    /** 按住浏览命中卡片：与点击选卡同一套选中态（清掉三个卡区选中，命中卡显示白色外框） */
+    private void selectDeckCard(CardView hit) {
+        if (cgvMain != null) cgvMain.clearSelection();
+        if (cgvExtra != null) cgvExtra.clearSelection();
+        if (cgvSide != null) cgvSide.clearSelection();
+        hit.setSelected(true);
     }
 
     /** 按屏幕坐标命中卡组三区内的卡片视图，未命中返回 null */
