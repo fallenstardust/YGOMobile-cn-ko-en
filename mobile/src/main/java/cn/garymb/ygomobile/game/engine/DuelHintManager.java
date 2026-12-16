@@ -6,10 +6,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 
-import android.content.Context;
-
-import cn.garymb.ygomobile.AppsSettings;
-import cn.garymb.ygomobile.lite.R;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 import ocgcore.enums.CardLocation;
@@ -32,11 +28,8 @@ public class DuelHintManager {
     private static final long WAIT_HINT_TICK_MS = 500;
     private static final int[] WAIT_HINT_SYS = {1390, 1391, 1392};
     private int waitHintIndex;
-    /** 服务端告知的「此刻在等哪个席位应答」（STOC_WAITING_PLAYER，本工程扩展）；-1 = 未知 */
-    private int waitingSeat = -1;
-    /** 等待提示当前是否在显：席位号迟到/变更时据此就地重画一次，否则要等下一次轮换才换名字。
-     *  volatile：除主线程派发链的写（startWaitHint/stopWaitHint）外，命令菜单构建侧也会跨线程
-     *  读它（{@link #isWaitHintShowing()}），旧值使判断立即生效 */
+    /** 等待提示当前是否在显：除主线程派发链的写（startWaitHint/stopWaitHint）外，命令菜单构建侧
+     *  也会跨线程读它（{@link #isWaitHintShowing()}），volatile 保证立即可见 */
     private volatile boolean waitHintVisible;
     private final Runnable waitHintTicker = new Runnable() {
         @Override
@@ -90,52 +83,21 @@ public class DuelHintManager {
     }
 
     /**
-     * 记下服务端正在等谁应答（STOC_WAITING_PLAYER 载荷，席位号 0..3；255/-1 = 未知）。
-     * 提示栏本来只在下一条通讯或下一次轮换才重画，席位换了而人不重画就会挂着旧名字，
-     * 故本包到达且提示在显时立即按新名字重发一次。
+     * 兼容 STOC_WAITING_PLAYER（本工程扩展）回调：C++ 提示栏正文恒为系统串 1390/1391/1392，
+     * 不拼接玩家名，故席位变化无需改写提示文本。
      */
     public void setWaitingSeat(int seat) {
-        waitingSeat = (seat >= 0 && seat < 4) ? seat : -1;
-        if (!waitHintVisible) return;
-        engine.mainHandler.post(() -> {
-            if (waitHintVisible) postDuelHint(waitHintText(WAIT_HINT_SYS[waitHintIndex]));
-        });
+        // 提示文本与 C++ 一致，恒为“等待行动中...”轮换；不因等待席位变化改写
     }
 
     /**
-     * 等待提示正文（用户规格：「等待行动中...」要看出是在等谁）：拿到席位昵称时拼
-     * 「等待<昵称>行动中」，末尾的省略号仍按系统串 1390/1391/1392 的轮换帧数取（三个串只差点数），
-     * 所以点数不写死在资源里。未知席位/第三方 gframe 主机不发本包时退回原文，与桌面版一致。
+     * 等待提示正文：严格对齐 duelclient.cpp MSG_WAITING L1613-1619 + game.cpp L1642-1650，
+     * 依次显示系统串 1390「等待行动中...」/ 1391「等待行动中....」/ 1392「等待行动中.....」，
+     * 不拼接玩家昵称。
      */
     private String waitHintText(int sysIdx) {
         String def = sysIdx == 1390 ? "等待行动中..." : sysIdx == 1391 ? "等待行动中...." : "等待行动中.....";
-        String base = sysString(sysIdx, def);
-        String name = waitingPlayerName();
-        Context ctx = engine.uiContext();
-        if (name == null || name.isEmpty() || ctx == null) return base;
-        // 省略号从系统串尾部取，保留各语言自己的收尾符号（中文 …/英文 ...）
-        int cut = base.length();
-        while (cut > 0) {
-            char c = base.charAt(cut - 1);
-            if (c == '.' || c == '\u2026') {
-                cut--;
-            } else {
-                break;
-            }
-        }
-        String dots = base.substring(cut);
-        return ctx.getString(R.string.duel_waiting_player, name) + dots;
-    }
-
-    /**
-     * 当前等待席位的昵称：按 {@code seatNames}（STOC_HS_PLAYER_ENTER 逐席登记）取，与血条/聊天栏
-     * 同一口径遵守「隐藏玩家昵称」开关（对齐 GameTopInfoManager.nickDisplayName）。
-     */
-    private String waitingPlayerName() {
-        if (waitingSeat < 0 || waitingSeat >= engine.seatNames.length) return null;
-        String name = engine.seatNames[waitingSeat];
-        if (name == null || name.isEmpty()) return null;
-        return AppsSettings.get().getIntSettings("chkHideNickName", 0) == 1 ? "********" : name;
+        return sysString(sysIdx, def);
     }
 
     /**

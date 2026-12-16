@@ -452,28 +452,9 @@ public class MessageUIHandler {
     public void onSelectChain(ByteBuffer data) {
         if (engine.replayMode) return;
         engine.field.pendulumSelectPending = false; // 连锁窗口 = 灵摆放置询问已结束/取消
-        // 对齐 duelclient.cpp L2158-2163：存在"发动并作为连锁"项(EDESC_OPERATION=1)时用 556，否则 550
-        boolean contiExist = false;
-        try {
-            ByteBuffer dup = data.duplicate();
-            dup.order(ByteOrder.LITTLE_ENDIAN);
-            dup.get(); // selecting_player
-            int count = dup.get() & 0xFF;
-            dup.get(); // specount
-            dup.getInt(); // hint0
-            dup.getInt(); // hint1
-            for (int i = 0; i < count && dup.remaining() >= 14; i++) {
-                int flag = dup.get() & 0xFF;
-                dup.get(); // forced
-                dup.getInt(); // code
-                dup.position(dup.position() + 4); // c l s ss
-                dup.getInt(); // desc
-                if ((flag & 0x1) != 0) contiExist = true;
-            }
-        } catch (Exception ignored) {
-        }
-        engine.hintManager.postDuelHint(engine.hintManager.sysString(contiExist ? 556 : 550,
-                contiExist ? "选择发动效果并作为连锁" : "选择发动效果"));
+        // 提示栏 stHintMsg（550/556）不在消息入口写：duelclient.cpp L2140-2166 先执行自动放弃/自动连锁
+        // 分支（返回前不设 stHintMsg，此时 count==0 或已被忽略的连锁询问由 ChainSelectController 直接
+        // 应答 -1），只有真正进入连锁选择界面才显示，故由 ChainSelectController 在自动决策之后写入
         engine.mainHandler.post(() -> {
             if (engine.listener != null) engine.listener.onSelectRequired(16, data);
         });

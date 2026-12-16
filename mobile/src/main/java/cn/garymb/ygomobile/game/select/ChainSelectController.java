@@ -198,6 +198,14 @@ class ChainSelectController {
             return;
         }
 
+        // duelclient.cpp L2161-2166：自动放弃 / 自动连锁已先行返回，进入界面展示才写 stHintMsg
+        //（存在 EDESC_OPERATION 项用 556，否则 550）；此前无条件在消息入口显示，攻击宣言/伤害步骤/
+        // 战斗破坏等时点的空连锁询问虽随即自动应答 -1，提示栏仍会反复闪出“请选择要发动的效果”
+        if (e != null) {
+            e.hintManager.postDuelHint(e.hintManager.sysString(contiExist ? 556 : 550,
+                    contiExist ? "请选择要发动/处理的效果" : "请选择要发动的效果"));
+        }
+
         // duelclient.cpp L2173-2174：count == 0 且未自动放弃（说明开了"显示时点"）
         // → 弹 sys201 + sys202 询问，而不是直接应答 -1
         if (chainOptions.isEmpty()) {
