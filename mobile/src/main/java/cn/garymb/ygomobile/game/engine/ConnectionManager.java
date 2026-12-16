@@ -512,12 +512,19 @@ public class ConnectionManager {
         // 不能固定 WindBot；未命中条目时退回卡组名
         String botName = AiDeckUtil.resolveBotName(botConf, chosenDeck);
         if (botName == null || botName.isEmpty()) botName = chosenDeck;
+        // 人机对话 json 取对应条目的 Dialog=，不传则 WindBot 默认加载 default.json
+        String botDialog = AiDeckUtil.resolveBotDialog(botConf, chosenDeck);
         // Deck= 才是决定人机操作逻辑的卡组名（bot.conf 的 Deck 值，如 'Rank V'），
         // DeckFile 只是卡表覆盖、不决定执行器，故按文件基名反查后传入 Deck=
         String botDeckName = AiDeckUtil.resolveBotDeckName(botConf, chosenDeck);
         // 参数格式同 buildWindBotArgs：Key=Value，含空格的值用单引号包裹
-        String args = "Host=127.0.0.1 Port=" + server.getPort()
-                + " Name='" + botName + "' Deck='" + botDeckName + "'";
+        StringBuilder argsBuilder = new StringBuilder("Host=127.0.0.1 Port=").append(server.getPort())
+                .append(" Name='").append(botName).append('\'')
+                .append(" Deck='").append(botDeckName).append('\'');
+        if (botDialog != null && !botDialog.isEmpty()) {
+            argsBuilder.append(" Dialog='").append(botDialog).append('\'');
+        }
+        String args = argsBuilder.toString();
         try {
             Intent intent = new Intent();
             intent.putExtra("args", args);
