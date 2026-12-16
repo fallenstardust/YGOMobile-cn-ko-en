@@ -478,53 +478,33 @@ public class ConnectionManager {
         });
     }
 
-    /** 主机端收到聊天 “/ai [卡组名]” 后在本机拉起 WindBot 入房；卡组名为空时从合规人机卡组中随机挑选（加入者无 localServer，命令由对方主机处理）。 */
-    private void launchWindBotFromChat(String deckName, int lflist) {
+    /** 主机端收到聊天 “/ai [人机/卡组]” 后在本机拉起 WindBot 入房；参数为空时从合规人机中随机挑选（加入者无 localServer，命令由对方主机处理）。 */
+    private void launchWindBotFromChat(String query, int lflist) {
         final LanGameServer server = localServer;
         if (server == null || !server.isRunning()) return;
-        final File aiDeckDir = new File(AppsSettings.get().getAiDeckDir());
         // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，本地缺失不影响）
         final File botConf = BotUtil.getAssetBotConfFile();
-        final String chosenDeck;
-        if (deckName == null || deckName.isEmpty()) {
-            // 纯 /ai：随机挑一个 bot.conf 有人机名且符合房间禁卡表的卡组
-            chosenDeck = AiDeckUtil.pickRandomDeckName(aiDeckDir, botConf, AiDeckUtil.resolveLimitList(lflist));
-            if (chosenDeck == null) {
+        final BotUtil.BotInfo bot;
+        if (query == null || query.isEmpty()) {
+            // 纯 /ai：随机挑一个 bot.conf 有人机名且符合房间禁卡表的条目
+            bot = AiDeckUtil.pickRandomBot(new File(AppsSettings.get().getAiDeckDir()), botConf,
+                    AiDeckUtil.resolveLimitList(lflist));
+            if (bot == null) {
                 Log.w(TAG, "/ai random: no compliant bot deck available");
                 return;
             }
         } else {
-            // 卡组名经聊天转发而来，只接受安全字符，避免借 “AI_<名>.ydk” 拼出目录穿越路径
-            if (!deckName.matches("[A-Za-z0-9_.\\-]+")) {
-                Log.w(TAG, "Rejected /ai deck name: " + deckName);
+            // 支持 Deck 原名 / 显示名 / 昵称 / 旧文件基名；未命中不拉起，避免 WindBot 随机选执行器
+            bot = AiDeckUtil.resolveBot(botConf, query);
+            if (bot == null) {
+                Log.w(TAG, "Rejected /ai: no bot matches \"" + query + "\"");
                 return;
             }
-            chosenDeck = deckName;
-        }
-        final File deckFile = new File(aiDeckDir, "AI_" + chosenDeck + Constants.YDK_FILE_EX);
-        if (!deckFile.exists()) {
-            Log.w(TAG, "/ai deck not found: " + deckFile.getAbsolutePath());
-            return;
         }
         // 人机作为决斗位加入本房间：预先标记其靠整局重放接受撤回后的重同步（同 launchWindBot）
         server.markPeerNeedsReplayResync();
-        // 房间内人机名取 bot.conf 对应条目的 Name=（如 复制植物、谜之剑士LV4），
-        // 不能固定 WindBot；未命中条目时退回卡组名
-        String botName = AiDeckUtil.resolveBotName(botConf, chosenDeck);
-        if (botName == null || botName.isEmpty()) botName = chosenDeck;
-        // 人机对话 json 取对应条目的 Dialog=，不传则 WindBot 默认加载 default.json
-        String botDialog = AiDeckUtil.resolveBotDialog(botConf, chosenDeck);
-        // Deck= 才是决定人机操作逻辑的卡组名（bot.conf 的 Deck 值，如 'Rank V'），
-        // DeckFile 只是卡表覆盖、不决定执行器，故按文件基名反查后传入 Deck=
-        String botDeckName = AiDeckUtil.resolveBotDeckName(botConf, chosenDeck);
-        // 参数格式同 buildWindBotArgs：Key=Value，含空格的值用单引号包裹
-        StringBuilder argsBuilder = new StringBuilder("Host=127.0.0.1 Port=").append(server.getPort())
-                .append(" Name='").append(botName).append('\'')
-                .append(" Deck='").append(botDeckName).append('\'');
-        if (botDialog != null && !botDialog.isEmpty()) {
-            argsBuilder.append(" Dialog='").append(botDialog).append('\'');
-        }
-        String args = argsBuilder.toString();
+        // 直接复用 bot.conf 命令行（含 Name/Deck/Dialog），由对应执行器加载默认卡组；不再手拼参数、也不传 DeckFile
+        String args = buildWindBotArgs("127.0.0.1", server.getPort(), bot.command, "", 0);
         try {
             Intent intent = new Intent();
             intent.putExtra("args", args);
