@@ -129,11 +129,19 @@ public class DeckCardAdapter extends RecyclerView.Adapter<DeckCardAdapter.CardVi
     }
 
     /**
-     * 设置拖拽触发所需的触摸阈值与只读状态，由DeckEditorManager在setupDragAndDrop时调用
+     * 设置拖拽触发所需的触摸阈值与只读状态，由DeckEditorManager在setupDragAndDrop时调用。
+     *
+     * 注意：搜索结果条目在 onBindViewHolder 里创建拖拽触摸监听时，readonly 是按当时值
+     * 捕获的（见 createSearchDragTouchListener 的 readonly 参数），因此只改字段不足以让
+     * 已绑定的条目生效；readonly 状态变化时必须重新绑定条目，否则切卡组后拖动锁死/解锁
+     * 不会生效（用户反馈：从卡包展示/人机卡组切到普通卡组后搜索结果仍然拖不动）。
      */
     public void setDragState(int touchSlop, boolean readonly) {
         mTouchSlop = touchSlop;
-        mReadonly = readonly;
+        if (mReadonly != readonly) {
+            mReadonly = readonly;
+            notifyDataSetChanged();
+        }
     }
 
     // === 搜索结果两种展现（行模式：卡图 + 三行文字；宫格模式：同一尺寸的卡图

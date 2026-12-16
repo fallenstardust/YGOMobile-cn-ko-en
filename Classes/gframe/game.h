@@ -762,6 +762,14 @@ public:
 	irr::s32 ogles2BlendTexture;
 	irr::android::CustomShaderConstantSetCallBack customShadersCallback;
 	Signal externalSignal;
+	// 主资料文件 asset 直读路径（已剥去 "asset:" 前缀， irrlicht IFileSystem::createAndOpenFile
+	// 命中 AndroidAssetFileArchive 即可拿到）：Initialize 时从 InitOptions 写入，
+	// LoadConfig / RefreshBot 等处直接取用，不再从 files/ygocore 读本地副本
+	irr::io::path fontAssetPath;
+	irr::io::path botConfAssetPath;
+	// 当前资料语言残局目录在 assets 内的前缀（已剥 asset:，中文 data/single、其他 en/data/single）：
+	// RefreshSingleplay 列目录与 ScriptReaderEx 中 ./single/* 回退一律取该前缀
+	irr::io::path singleAssetPrefix;
 	static void onHandleAndroidCommand(ANDROID_APP app, int32_t cmd);
 #endif
 	void setPositionFix(irr::core::position2di fix){

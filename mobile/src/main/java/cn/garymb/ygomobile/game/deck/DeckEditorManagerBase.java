@@ -620,6 +620,14 @@ abstract class DeckEditorManagerBase {
         setBtnState(btnDelete, disabled, textColor);
         // 只读与卡包展示不可回退，同步收起侧边撤销/重做两键
         if (historyPanel != null) historyPanel.refresh();
+        // 用户规则：只用当前卡组是卡包展示(人机卡组)时锁死搜索结果列表的拖入，
+        // 切到其它分类的卡组时要解开。loadDeckFromPath 里 isPackMode 变化会走
+        // applyPackModeLayout()：它会在 pack<->普通 切换时调 setDragState；
+        // 但 只读态（人机卡组）切换、以及 pack 态与只读态之间的转换不经过
+        // applyPackModeLayout，需要在这里统一同步，否则开关只停在初次初始化那一次。
+        if (cardSearcherManager != null) {
+            cardSearcherManager.setDragState(touchSlop, disabled);
+        }
     }
 
     protected void setBtnState(Button btn, boolean disabled, int textColor) {

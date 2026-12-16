@@ -516,6 +516,21 @@ bool DeckManager::LoadCurrentDeck(const wchar_t* file, bool is_packlist) {
 		myswprintf(zipfile, L"%ls", file + 2);
 		reader = OpenDeckReader(zipfile);
 	}
+	// 用户确认：卡包 ydk 不再拷贝到 files/ygocore/pack，已改为直读 APK assets:data/pack
+	// （与 Java 侧 DeckUtil.getPackDeckDir() 返回的 /assets/data/pack 同一事实源）。
+	// 上面的 archive 分支会先查 zip 档案里的 pack/xxx.ydk（旧卡包档案仍保留）；
+	// 两者都未命中时再试 asset 路径。
+	if(!reader && !mywcsncasecmp(file, L"./pack/", 7)) {
+		wchar_t assetfile[256];
+		myswprintf(assetfile, L"data/pack/%ls", file + 7);
+		reader = OpenDeckReader(assetfile);
+	}
+	// 用户确认：人机卡组 ydk 也不在本地下，已改为直读 APK assets:data/windbot/Decks
+	if(!reader && !mywcsncasecmp(file, L"./windbot/Decks/", 16)) {
+		wchar_t assetfile[256];
+		myswprintf(assetfile, L"data/windbot/Decks/%ls", file + 16);
+		reader = OpenDeckReader(assetfile);
+	}
 	if(!reader)
 		return false;
 	int size = reader->read(deckBuffer, sizeof deckBuffer);

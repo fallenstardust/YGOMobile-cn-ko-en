@@ -73,6 +73,9 @@ constexpr uint16_t ZIP_DEFLATED = 8;
 // asset 不可用时回落本地 g_scriptsZipPath（<root>/scripts.zip）
 constexpr const char* SCRIPTS_ZIP_ASSET = "data/scripts.zip";
 AAssetManager* g_assetManager = nullptr;
+// 当前资料语言残局目录在 assets 内的前缀（不带 asset: 前缀，中文 data/single、
+// 其他 en/data/single）：engineScriptReader 处理 ./single/* 时优先拼该前缀走 AAsset
+std::string g_singleAssetPrefix;
 
 inline uint16_t rd16(const unsigned char* p) {
     return static_cast<uint16_t>(p[0] | (p[1] << 8));
@@ -149,6 +152,75 @@ bool loadCdb(const char* file) {
     const bool ok = readDbRows(db);
     sqlite3_close(db);
     return ok;
+}
+
+/**
+ * 从 APK assets 直读主 cards.cdb（用户确认：主库不再落地 files/ygocore，native 两侧同口径）：
+ * asset 内 SQLite 不能直接当作文件开，先把 asset 全量读到 sqlite3_malloc64 的缓冲区，再走
+ * sqlite3_deserialize(FREEONCLOSE | READONLY) 内存库，与 data_manager.cpp::LoadDB 完全同构。
+ * asset 里 SQLite 一般已被 aapt 存为 stored（未压缩）且 AAsset 支持一次性读取；
+ * AASSET_MODE_BUFFER 下可直接拿到只读指针，避免一次拷贝
+ */
+bool loadCdbFromAsset(const char* assetPath) {
+    if (g_assetManager == nullptr || assetPath == nullptr || assetPath[0] == '\0')
+        return false;
+    AAsset* asset = AAssetManager_open(g_assetManager, assetPath, AASSET_MODE_BUFFER);
+    if (asset == nullptr) {
+        __android_log_print(ANDROID_LOG_WARN, ENGINE_TAG,
+                "open asset cdb failed: %s", assetPath);
+        return false;
+    }
+    const off_t sz = AAsset_getLength(asset);
+    if (sz <= 0) {
+        AAsset_close(asset);
+        return false;
+    }
+    sqlite3* db = nullptr;
+    if (sqlite3_open(":memory:", &db) != SQLITE_OK) {
+        if (db) sqlite3_close(db);
+        AAsset_close(asset);
+        return false;
+    }
+    // sqlite3_deserialize 会接管 buffer（FREEONCLOSE），这里直接从 asset 拷一份可写内存
+    unsigned char* buffer = static_cast<unsigned char*>(
+            sqlite3_malloc64(static_cast<sqlite3_int64>(sz)));
+    if (buffer == nullptr) {
+        sqlite3_close(db);
+        AAsset_close(asset);
+        return false;
+    }
+    const int got = AAsset_read(asset, buffer, static_cast<size_t>(sz));
+    AAsset_close(asset);
+    if (got != static_cast<int>(sz)) {
+        sqlite3_free(buffer);
+        sqlite3_close(db);
+        return false;
+    }
+    // 与 data_manager.cpp 一致：WAL 头回写为 rollback-journal，避免只读内存库报 WAL
+    if (sz >= 20 && buffer[18] == 0x02) {
+        buffer[18] = 0x01;
+        buffer[19] = 0x01;
+    }
+    const int rc = sqlite3_deserialize(
+            db, nullptr, buffer,
+            static_cast<sqlite3_int64>(sz), static_cast<sqlite3_int64>(sz),
+            SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY);
+    if (rc != SQLITE_OK) {
+        sqlite3_close(db);
+        return false;
+    }
+    const bool ok = readDbRows(db);
+    sqlite3_close(db);
+    return ok;
+}
+
+// 统一入口：带 "asset:" 前缀的 cdb 走 AAssetManager + sqlite3_deserialize，其余走实体文件
+bool loadCdbAny(const char* path) {
+    if (path == nullptr || path[0] == '\0')
+        return false;
+    if (std::strncmp(path, "asset:", 6) == 0)
+        return loadCdbFromAsset(path + 6);
+    return loadCdb(path);
 }
 
 // 第二轮：为仍带 alias 的卡继承原始卡的 rule_code（对齐 ReadDB 收尾循环）
@@ -733,13 +805,38 @@ bool readFileInto(const char* path, int* slen) {
     return true;
 }
 
+/**
+ * 从 APK assets 读文件到共享脚本缓冲（残局 lua 等新 UI 直读 asset 时使用），
+ * 与 readFileInto 同构：AAssetManager 未注入 / asset 不存在 / 尺寸超过 g_scriptBuffer
+ * 都视为失败，返回 false 让调用方回落实体目录
+ */
+bool readAssetFileInto(const char* assetPath, int* slen) {
+    if (g_assetManager == nullptr || assetPath == nullptr || assetPath[0] == '\0')
+        return false;
+    AAsset* asset = AAssetManager_open(g_assetManager, assetPath, AASSET_MODE_BUFFER);
+    if (asset == nullptr)
+        return false;
+    const off_t sz = AAsset_getLength(asset);
+    if (sz <= 0 || static_cast<size_t>(sz) >= sizeof g_scriptBuffer) {
+        AAsset_close(asset);
+        return false;
+    }
+    const int got = AAsset_read(asset, g_scriptBuffer, static_cast<size_t>(sz));
+    AAsset_close(asset);
+    if (got != static_cast<int>(sz))
+        return false;
+    *slen = got;
+    return true;
+}
+
 // 把 "./script/c1.lua" / "./single/x.lua" 解析为可读来源。
 // 优先级对齐 data_manager.cpp::ScriptReaderEx 在 prefer_expansion_script=1 时的
 // “expansions 散文件 ＞ irrlicht 档案区（卡包倒序→pics.zip→scripts.zip）＞ 主散目录”：
 // 卡片脚本：① <root>/expansions/script/（手工调试散文件）② 卡包 zip/ypk 档案内
 // script/*.lua（包名字典序降序=靠后的包优先）③ <root>/scripts.zip（主脚本档案）
-// ④ <root>/script/ 实体目录（老安装残留/手工放置）；非卡片脚本（single/ 等）仍旧是
-// 主目录优先、expansions 兜底。所有档案均就地读，不再解压落地。
+// ④ <root>/script/ 实体目录（老安装残留/手工放置）；非卡片脚本（single/ 等）
+// 先试 asset 目录（g_singleAssetPrefix 命中当前资料语言的 data/single 或 en/data/single），
+// 再回落实体目录与 expansions，保持“asset 优先、本地兼容”的语义
 uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
     if (!scriptPath || g_rootPath.empty())
         return nullptr;
@@ -747,6 +844,7 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
     if (rel[0] == '.' && rel[1] == '/')
         rel += 2;
     const bool cardScript = std::strncmp(rel, "script/", 7) == 0;
+    const bool singleScript = !cardScript && std::strncmp(rel, "single/", 7) == 0;
     char full[1024];
     // g_scriptBuffer 与各档案索引都是共享资源，多个决斗/回放线程同时读时整体串行
     std::lock_guard<std::mutex> guard(g_scriptMutex);
@@ -783,6 +881,15 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
         }
     }
     // ④ 卡片脚本回落实体目录；非卡片脚本保持主目录优先、expansions 兜底
+    // 残局脚本额外一层：先试 asset 目录（g_singleAssetPrefix + rel），命中时直接返回，
+    // 未命中则继续按旧逻辑看实体目录
+    if (singleScript && !g_singleAssetPrefix.empty() && g_assetManager != nullptr) {
+        std::string assetPath = g_singleAssetPrefix;
+        assetPath += '/';
+        assetPath.append(rel + 7); // 接上 xxx.lua
+        if (readAssetFileInto(assetPath.c_str(), slen))
+            return g_scriptBuffer;
+    }
     for (int pass = 0; pass < 2; ++pass) {
         const bool useExpansions = cardScript ? (pass == 1) : (pass == 0);
         if (useExpansions)
@@ -1098,6 +1205,31 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeSetAssetManager(JNIEnv* env,
 
 /*
  * class     cn.garymb.ygomobile.engine.OcgDuelEngine
+ * 告知当前资料语言的残局 asset 前缀（中文 data/single、其他 en/data/single），
+ * engineScriptReader 处理 ./single 下文件时先拼该前缀走 AAsset，未命中再回落实体目录；
+ * 传 null / 空串时 g_singleAssetPrefix 置空，行为退回旧版只看 <root>/single
+ */
+JNIEXPORT void JNICALL
+Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeSetSingleAssetPrefix(JNIEnv* env,
+                                                                         jclass /*clazz*/,
+                                                                         jstring prefix) {
+    if (prefix == nullptr) {
+        g_singleAssetPrefix.clear();
+        return;
+    }
+    const char* p = env->GetStringUTFChars(prefix, nullptr);
+    g_singleAssetPrefix = p ? p : "";
+    if (p) env->ReleaseStringUTFChars(prefix, p);
+    // Java 传 "asset:data/single" 形式时剥前缀，与 gframe 侧保持同一约定
+    if (g_singleAssetPrefix.size() > 6 && g_singleAssetPrefix.compare(0, 6, "asset:") == 0) {
+        g_singleAssetPrefix.erase(0, 6);
+    }
+    __android_log_print(ANDROID_LOG_INFO, ENGINE_TAG,
+                        "single asset prefix: %s", g_singleAssetPrefix.c_str());
+}
+
+/*
+ * class     cn.garymb.ygomobile.engine.OcgDuelEngine
  * 初始化引擎：装载卡片数据并挂上脚本/卡片读取回调。
  * rootPath 为资源根目录（其下含 single/、scripts.zip、可选 expansions/ 与卡包 zip/ypk）；
  * cdbPaths 只传“主资源档”（主 cards.cdb 等）且按优先级从低到高；扩展卡数据（卡包档案内
@@ -1125,7 +1257,7 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeInit(JNIEnv* env, jclass /*c
         auto pathStr = (jstring) env->GetObjectArrayElement(cdbPaths, i);
         const char* path = env->GetStringUTFChars(pathStr, nullptr);
         if (path) {
-            loadCdb(path);
+            loadCdbAny(path);
             env->ReleaseStringUTFChars(pathStr, path);
         }
         env->DeleteLocalRef(pathStr);
@@ -1155,7 +1287,7 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeReloadCards(JNIEnv* env, jcl
         auto pathStr = (jstring) env->GetObjectArrayElement(cdbPaths, i);
         const char* path = env->GetStringUTFChars(pathStr, nullptr);
         if (path) {
-            loadCdb(path);
+            loadCdbAny(path);
             env->ReleaseStringUTFChars(pathStr, path);
         }
         env->DeleteLocalRef(pathStr);

@@ -2,6 +2,7 @@
 #include "game.h"
 #include "client_card.h"
 #include "file_system.h"
+#include <cwchar>
 #include <sqlite3.h>
 
 namespace ygo {
@@ -239,26 +240,42 @@ void DataManager::ReadStringConfLine(const char* linebuf) {
 	wchar_t strBuffer[4096]{};
 	if (std::sscanf(linebuf, "!%63s", strbuf) != 1)
 		return;
+	// strings.conf 不再走 AppsSettings.fixString 落地 CRLF→LF 归一化，assets 里
+	// 可能存在 CRLF，sscanf 剥行时以 \n 为界会把尾部 \r 带入捕获组；这里统一
+	// 剥掉 strbuf / strBuffer 末尾的 \r（\0 与 \n 一并处理）
+	auto trim_cr = [](char* s) {
+		size_t n = std::strlen(s);
+		while (n > 0 && (s[n - 1] == '\r' || s[n - 1] == '\n')) s[--n] = '\0';
+	};
+	auto trim_wcr = [](wchar_t* s) {
+		size_t n = std::wcslen(s);
+		while (n > 0 && (s[n - 1] == L'\r' || s[n - 1] == L'\n')) s[--n] = L'\0';
+	};
 	if(!std::strcmp(strbuf, "system")) {
 		if (std::sscanf(&linebuf[7], "%u %240[^\n]", &value, strbuf) != 2)
 			return;
+		trim_cr(strbuf);
 		BufferIO::DecodeUTF8(strbuf, strBuffer);
 		_sysStrings.emplace(value, strBuffer);
 	} else if(!std::strcmp(strbuf, "victory")) {
 		if (std::sscanf(&linebuf[8], "%x %240[^\n]", &value, strbuf) != 2)
 			return;
+		trim_cr(strbuf);
 		BufferIO::DecodeUTF8(strbuf, strBuffer);
 		_victoryStrings.emplace(value, strBuffer);
 	} else if(!std::strcmp(strbuf, "counter")) {
 		if (std::sscanf(&linebuf[8], "%x %240[^\n]", &value, strbuf) != 2)
 			return;
+		trim_cr(strbuf);
 		BufferIO::DecodeUTF8(strbuf, strBuffer);
 		_counterStrings[value] = strBuffer;
 	} else if(!std::strcmp(strbuf, "setname")) {
 		//using tab for comment
 		if (std::sscanf(&linebuf[8], "%x %240[^\t\n]", &value, strbuf) != 2)
 			return;
+		trim_cr(strbuf);
 		BufferIO::DecodeUTF8(strbuf, strBuffer);
+		trim_wcr(strBuffer);
 		_setnameStrings[value] = strBuffer;
 	}
 }
@@ -539,8 +556,23 @@ uint32_t DataManager::CardReader(uint32_t code, card_data* pData) {
 }
 unsigned char* DataManager::ScriptReaderEx(const char* script_path, int* slen) {
 	// default script name: ./script/c%d.lua
-	if (std::strncmp(script_path, "./script", 8) != 0) // not a card script file
+	if (std::strncmp(script_path, "./script", 8) != 0) { // not a card script file
+		// 用户确认：files/ygocore/single 不再从 assets 拷贝，./single/xxx.lua 优先看
+		// 当前资料语言的 asset 目录（中文 data/single、其他 en/data/single），
+		// 主目录与 expansions 实体目录仍作为回退。Game::singleAssetPrefix 在 Initialize 中写入，
+		// 早期入口（未进 Game）时 prefix 为空，自然走旧行为
+		if (std::strncmp(script_path, "./single/", 9) == 0) {
+			const irr::io::path& prefix = mainGame->singleAssetPrefix;
+			if (prefix.size() > 0) {
+				irr::io::path asset_name = prefix;
+				asset_name += "/";
+				asset_name.append(script_path + 9); // 接上 xxx.lua
+				if (ReadScriptFromIrrFS(asset_name.c_str(), slen))
+					return scriptBuffer;
+			}
+		}
 		return ReadScriptFromFile(script_path, slen);
+	}
 	const char* script_name = script_path + 2;
 	char expansions_path[1024]{};
 	mysnprintf(expansions_path, "./expansions/%s", script_name);
