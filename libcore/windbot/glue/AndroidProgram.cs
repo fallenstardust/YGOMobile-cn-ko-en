@@ -21,6 +21,11 @@ namespace WindBot
 
         internal static Random Rand => _random.Value;
 
+        // Android 不跑 windbot 自带的 Server.cs（csproj 已排除），但上游 GameBehavior.OnChat
+        // 会判 Program.ServerMode 来决定是否写聊天日志；这里保留同名字段，默认 false，
+        // JNI 入口如需自己控制可在启动前赋值，与上游 Program.cs 里的同名字段签名一致
+        internal static bool ServerMode;
+
         // Android 资源根目录；为空时按桌面端相对路径查找
         internal static string AssetPath;
 
