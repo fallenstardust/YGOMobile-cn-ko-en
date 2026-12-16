@@ -508,12 +508,16 @@ public class ConnectionManager {
         }
         // 人机作为决斗位加入本房间：预先标记其靠整局重放接受撤回后的重同步（同 launchWindBot）
         server.markPeerNeedsReplayResync();
+        // 房间内人机名取 bot.conf 对应条目的 Name=（如 复制植物、谜之剑士LV4），
+        // 不能固定 WindBot；未命中条目时退回卡组名
+        String botName = AiDeckUtil.resolveBotName(botConf, chosenDeck);
+        if (botName == null || botName.isEmpty()) botName = chosenDeck;
         // Deck= 才是决定人机操作逻辑的卡组名（bot.conf 的 Deck 值，如 'Rank V'），
         // DeckFile 只是卡表覆盖、不决定执行器，故按文件基名反查后传入 Deck=
         String botDeckName = AiDeckUtil.resolveBotDeckName(botConf, chosenDeck);
         // 参数格式同 buildWindBotArgs：Key=Value，含空格的值用单引号包裹
         String args = "Host=127.0.0.1 Port=" + server.getPort()
-                + " Name=WindBot Deck='" + botDeckName + "'";
+                + " Name='" + botName + "' Deck='" + botDeckName + "'";
         try {
             Intent intent = new Intent();
             intent.putExtra("args", args);

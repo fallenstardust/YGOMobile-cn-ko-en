@@ -36,6 +36,7 @@ public final class AiDeckUtil {
 
     private static final String AI_DECK_PREFIX = "AI_";
     private static final Pattern BOT_DECK_PATTERN = Pattern.compile("Deck=('([^']*)'|(\\S+))");
+    private static final Pattern BOT_NAME_PATTERN = Pattern.compile("Name=('([^']*)'|(\\S+))");
     /** 卡组名尾部罗马数字归一表（Rank V ↔ Rank5、Level VIII ↔ Level8），与 Decks 文件名对齐。 */
     private static final String[][] ROMAN_NUMERALS = {
             {"viii", "8"}, {"vii", "7"}, {"iii", "3"}, {"ii", "2"},
@@ -108,22 +109,45 @@ public final class AiDeckUtil {
      * Deck= 值（如 'Rank V'、'Level VIII'）供 WindBot 定位人机执行器；查不到时退回原名。
      */
     public static String resolveBotDeckName(File botConf, String deckName) {
-        if (deckName == null || deckName.isEmpty()) return deckName;
+        BotUtil.BotInfo bot = findBotByDeck(botConf, deckName);
+        String botDeck = bot != null ? extractDeckName(bot.command) : null;
+        return botDeck != null && !botDeck.isEmpty() ? botDeck : deckName;
+    }
+
+    /**
+     * 由 /ai 卡组名反查 bot.conf 中对应条目的 Name= 值（人机在房间内显示的名称，
+     * 如 复制植物、谜之剑士LV4）；查不到返回 null。
+     */
+    public static String resolveBotName(File botConf, String deckName) {
+        BotUtil.BotInfo bot = findBotByDeck(botConf, deckName);
+        return bot != null ? extractBotName(bot.command) : null;
+    }
+
+    /** 按规范化卡组名在 bot.conf 中定位带 Deck= 的对应人机条目，未命中返回 null。 */
+    private static BotUtil.BotInfo findBotByDeck(File botConf, String deckName) {
+        if (deckName == null || deckName.isEmpty()) return null;
+        if (botConf == null || !botConf.isFile()) return null;
         String key = normalizeDeckKey(deckName);
-        if (botConf != null && botConf.isFile()) {
-            for (BotUtil.BotInfo bot : BotUtil.parseBotConfig(botConf)) {
-                String botDeck = extractDeckName(bot.command);
-                if (botDeck == null || botDeck.isEmpty()) continue;
-                if (key.equals(normalizeDeckKey(botDeck))) return botDeck;
-            }
+        for (BotUtil.BotInfo bot : BotUtil.parseBotConfig(botConf)) {
+            String botDeck = extractDeckName(bot.command);
+            if (botDeck == null || botDeck.isEmpty()) continue;
+            if (key.equals(normalizeDeckKey(botDeck))) return bot;
         }
-        return deckName;
+        return null;
     }
 
     /** 从 bot.conf 命令行（如 Name=谜之剑士LV4 Deck=Dragunity Dialog=...）取 Deck 值，支持单引号含空格。 */
     private static String extractDeckName(String command) {
         if (command == null) return null;
         Matcher matcher = BOT_DECK_PATTERN.matcher(command);
+        if (!matcher.find()) return null;
+        return matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+    }
+
+    /** 从 bot.conf 命令行取 Name= 值（房间内显示的人机名），支持单引号含空格。 */
+    private static String extractBotName(String command) {
+        if (command == null) return null;
+        Matcher matcher = BOT_NAME_PATTERN.matcher(command);
         if (!matcher.find()) return null;
         return matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
     }
