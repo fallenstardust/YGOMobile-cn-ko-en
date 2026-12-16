@@ -78,28 +78,48 @@ namespace WindBot
 
         public static FileStream ReadFile(string directory, string filename, string extension, bool allowPath = false)
         {
-            if (string.IsNullOrWhiteSpace(filename) || (!allowPath && filename.IndexOfAny(new[] { '/', '\\', ':' }) >= 0))
+            if (string.IsNullOrWhiteSpace(filename))
                 throw new FileNotFoundException("Invalid file name in " + directory + ".", filename);
 
             string name = filename.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase)
                 ? filename : filename + "." + extension;
 
-            // Java 侧的人机卡组等 assets 虚拟路径（/assets/data/...）：经 AssetManager 直读 APK assets
-            if (allowPath && AndroidAssets.IsVirtualPath(name))
+            // Java 侧的人机卡组等 assets 虚拟路径（/assets/data/...）：不论调用方是否传了 allowPath
+            //（上游 Deck.Load/Dialogs 只调三参版），一律经 AssetManager 直读 APK assets
+            if (AndroidAssets.IsVirtualPath(name))
             {
                 if (!AndroidAssets.IsReady)
                     throw new FileNotFoundException("AssetManager not initialized for " + name, name);
                 return AndroidAssets.OpenVirtualPath(name);
             }
 
-            // 自选牌组可能来自 Java 传入的绝对路径，也可能是 menu_handler 传入的相对路径（如 ./deck/分类/卡组.ydk），后者以资源根目录为准。
+            bool hasSeparator = name.Contains('/') || name.Contains('\\');
+
+            // 显式授权的路径：绝对路径直开，相对路径以资源根目录为准
             if (allowPath && Path.IsPathRooted(name))
                 return File.OpenRead(name);
 
-            if (allowPath && (name.Contains('/') || name.Contains('\\')))
+            if (allowPath && hasSeparator)
             {
                 string relativePath = name.Replace('\\', Path.DirectorySeparatorChar);
                 return File.OpenRead(Path.Combine(AssetPath ?? string.Empty, relativePath));
+            }
+
+            // 三参调用带路径（Java 传的 DeckFile='绝对路径.ydk'、gframe 传的 ./deck/分类/卡组.ydk）：
+            // 对齐桌面版上游 ReadFile 的候选链（filename 本身也能命中），不再一律拒绝——
+            // 否则 P2 自选卡组的 ydk 根本打不开，Deck 为空、开局被服务器拒卡组，
+            // bot 只会回一句 Deck illegal（用户反馈）
+            if (hasSeparator)
+            {
+                if (Path.IsPathRooted(name) && File.Exists(name))
+                    return File.OpenRead(name);
+                string relativePath = name.Replace('\\', Path.DirectorySeparatorChar);
+                string rooted = Path.Combine(AssetPath ?? string.Empty, relativePath);
+                if (File.Exists(rooted))
+                    return File.OpenRead(rooted);
+                if (File.Exists(relativePath))
+                    return File.OpenRead(relativePath);
+                throw new FileNotFoundException("File not found: " + name, name);
             }
 
             // 人机卡组与对话（Decks/Dialogs）默认直读 APK assets（data/windbot/<directory>/<name>），

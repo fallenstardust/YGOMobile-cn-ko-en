@@ -11,6 +11,7 @@ import android.util.Log;
 import java.io.File;
 
 import cn.garymb.ygomobile.utils.BotUtil;
+import cn.garymb.ygomobile.windbot.WindBotCardDb;
 import cn.garymb.ygomobile.windbot.WindBotNative;
 import ocgcore.MultiLangData;
 
@@ -60,20 +61,32 @@ public final class WindBotService {
                     + (forceReinit ? " (force reinit)" : ""));
             try {
                 // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存的路径）；
-                // cards.cdb 本地主库被删/不存在时同样回退 assets 的主语言 cdb
                 File botConf = BotUtil.getAssetBotConfFile();
-                File localDb = new File(settings.getDataBasePath(), DATABASE_NAME);
-                String dbPath = localDb.getAbsolutePath();
-                if (!localDb.isFile()) {
-                    File assetDb = new File(context.getCacheDir(), "cards_asset_windbot.cdb");
-                    try {
-                        MultiLangData.copyAssetToFile(context,
-                                MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH + DATABASE_NAME,
-                                assetDb);
-                        dbPath = assetDb.getAbsolutePath();
-                    } catch (Throwable e) {
-                        Log.w(TAG, "materialize asset cdb for windbot failed", e);
+                // 用户规格：windbot（P2 等 AI 席位）的卡库与主程序卡池同源——以 assets 对应语言的
+                // cards.cdb 为基座，并入 files/ygocore 本地主库与根目录散 cdb、expansions 散 cdb，
+                // 以及 zip、ypk 档案内的 cdb；合并失败才退回旧的单库通道
+                String dbPath = null;
+                File mergedDb = WindBotCardDb.buildMergedDb(context);
+                if (mergedDb != null && mergedDb.isFile()) {
+                    dbPath = mergedDb.getAbsolutePath();
+                    Log.i(TAG, "windbot card db: merged " + dbPath);
+                } else {
+                    File localDb = new File(settings.getDataBasePath(), DATABASE_NAME);
+                    dbPath = localDb.getAbsolutePath();
+                    if (!localDb.isFile()) {
+                        File assetDb = new File(context.getCacheDir(), "cards_asset_windbot.cdb");
+                        try {
+                            MultiLangData.copyAssetToFile(context,
+                                    MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH + DATABASE_NAME,
+                                    assetDb);
+                            dbPath = assetDb.getAbsolutePath();
+                        } catch (Throwable e) {
+                            Log.w(TAG, "materialize asset cdb for windbot failed", e);
+                        }
                     }
+                    // 合并失败只退单库：卡包卡会查不到（自选卡组含包内卡时被 bot 丢卡报
+                    // Deck illegal），醒目提醒这不是正常通道
+                    Log.w(TAG, "windbot card db: fallback single cdb " + dbPath + "（扩展卡包不可用）");
                 }
                 // 人机卡组（Decks）与对话（Dialogs）由 libwindbot.so 通过 AssetManager 直读 APK assets，
                 // 不再复制到 files/ygocore/windbot
