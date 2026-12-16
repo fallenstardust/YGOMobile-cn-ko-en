@@ -150,6 +150,8 @@ abstract class GameRoomMid extends GameRoomBase {
         // 历史上内置服务端从不产生 8/9/10 类型消息，故系统消息从不显示——本处即生产方。
         // 此时 dp 已入位（players[pos] 或 observers），sendToAllPresent 会连本人一并送达。
         if (!isCreater) {
+            // 新连接已入座：上一条 /ai 等待人机入座的排他窗随之解除（见 handleAiChatCommand）
+            chatBotJoinDeadline = 0L;
             broadcastSystemChat(displayName(dp)
                     + (dp.type < seats ? " 加入了房间" : " 加入观战"));
         }
@@ -877,10 +879,25 @@ abstract class GameRoomMid extends GameRoomBase {
         return new String(msg, 0, units * 2, StandardCharsets.UTF_16LE);
     }
 
-    /** “/ai [卡组名]” 命令：仅建房等待阶段、非纯单人且仍有空闲决斗位时，请求主机端拉起人机（空名=随机）。 */
+    /** “/ai [卡组名]” 命令：仅建房等待阶段、非纯单人且仍有空闲决斗位时，请求主机端拉起人机（空名=随机）。
+     *  上一条 /ai 拉起的人机尚未入座时重复请求一律忽略：同一次呼叫被重复递达（双击/重发）会拉起
+     *  两只人机，加入播报与台词在等待界面整组显示两遍（用户反馈）。 */
     private void handleAiChatCommand(String deckName) {
         if (duelStage != DUEL_STAGE_BEGIN || soloMode) return;
         if (firstFreeSeat() < 0) return;
-        server.requestChatBot(deckName, hostInfo.lflist);
+        long now = System.currentTimeMillis();
+        if (now < chatBotJoinDeadline) {
+            Log.i(TAG, "/ai ignored: previously launched bot not seated yet ("
+                    + (chatBotJoinDeadline - now) + "ms left)");
+            return;
+        }
+        // 仅在确实广播了拉起时才占用排他窗；卡组名未命中等人机未拉起的情形不屏蔽后续重呼
+        if (server.requestChatBot(deckName, hostInfo.lflist)) {
+            chatBotJoinDeadline = now + CHAT_BOT_JOIN_PENDING_MS;
+        }
     }
+
+    /** /ai 拉起后人机入座的排他窗口：WindBot 冷启动（cdb/卡组加载）通常 1~5 秒，取其上限；
+     *  人机入座即提前解除（见 joinGame），超时（拉起失败）后允许重新呼叫。 */
+    private static final long CHAT_BOT_JOIN_PENDING_MS = 15000L;
 }

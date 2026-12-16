@@ -485,10 +485,11 @@ public class ConnectionManager {
         });
     }
 
-    /** 主机端收到聊天 “/ai [人机/卡组]” 后在本机拉起 WindBot 入房；参数为空时从合规人机中随机挑选（加入者无 localServer，命令由对方主机处理）。 */
-    private void launchWindBotFromChat(String query, int lflist) {
+    /** 主机端收到聊天 “/ai [人机/卡组]” 后在本机拉起 WindBot 入房；参数为空时从合规人机中随机挑选（加入者无 localServer，命令由对方主机处理）。
+     * 返回 true 表示已广播拉起；false 表示未拉起（无服务/人机未命中/广播失败），房间不为此占用入座排他窗。 */
+    private boolean launchWindBotFromChat(String query, int lflist) {
         final LanGameServer server = localServer;
-        if (server == null || !server.isRunning()) return;
+        if (server == null || !server.isRunning()) return false;
         // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存后的文件，本地缺失不影响）
         final File botConf = BotUtil.getAssetBotConfFile();
         final BotUtil.BotInfo bot;
@@ -498,14 +499,14 @@ public class ConnectionManager {
                     AiDeckUtil.resolveLimitList(lflist));
             if (bot == null) {
                 Log.w(TAG, "/ai random: no compliant bot deck available");
-                return;
+                return false;
             }
         } else {
             // 支持 Deck 原名 / 显示名 / 昵称 / 旧文件基名；未命中不拉起，避免 WindBot 随机选执行器
             bot = AiDeckUtil.resolveBot(botConf, query);
             if (bot == null) {
                 Log.w(TAG, "Rejected /ai: no bot matches \"" + query + "\"");
-                return;
+                return false;
             }
         }
         // 人机作为决斗位加入本房间：预先标记其靠整局重放接受撤回后的重同步（同 launchWindBot）
@@ -518,8 +519,10 @@ public class ConnectionManager {
             intent.setAction("RUN_WINDBOT");
             GameApplication.get().sendBroadcast(intent);
             Log.i(TAG, "Launching WindBot from /ai chat: " + args);
+            return true;
         } catch (Exception e) {
             Log.e(TAG, "Failed to launch WindBot from /ai", e);
+            return false;
         }
     }
 

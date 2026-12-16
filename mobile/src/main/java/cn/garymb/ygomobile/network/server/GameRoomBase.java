@@ -221,6 +221,14 @@ abstract class GameRoomBase implements YGOProtocol {
      */
     boolean peerNeedsReplayResync = false;
 
+    /**
+     * 「上一条 /ai 已请求拉起、人机尚未入座」的截止时刻（{@link System#currentTimeMillis()} 基准，
+     * 0=无等待中的人机，见 {@code GameRoomMid#handleAiChatCommand}）：同一操作被重复递达时，
+     * 两条 /ai 会各拉起一个人机，加入播报与台词在等待界面整组翻倍（用户反馈）；
+     * 在该时刻前到达的重复 /ai 一律忽略，人机入座即清零，拉起失败超时后允许重新呼叫。
+     */
+    long chatBotJoinDeadline = 0L;
+
 
     GameRoomBase(LanGameServer server) {
         this.server = server;
