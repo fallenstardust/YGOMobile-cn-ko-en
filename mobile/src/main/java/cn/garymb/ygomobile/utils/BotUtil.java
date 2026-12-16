@@ -10,6 +10,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
@@ -62,6 +64,18 @@ public class BotUtil {
         public String toString() {
             return displayName != null ? displayName : (name != null ? name : "Unknown");
         }
+    }
+
+    /**
+     * 从 bot.conf 命令行取参数值：Key=Value，值可为单引号包裹的含空格文本
+     * （如 Name='Mystic Swordsman LV4'）；未找到返回 null。
+     */
+    public static String getCommandParam(String command, String key) {
+        if (command == null || key == null || key.isEmpty()) return null;
+        Matcher matcher = Pattern.compile("(?:^|\\s)" + Pattern.quote(key) + "=('([^']*)'|(\\S+))")
+                .matcher(command);
+        if (!matcher.find()) return null;
+        return matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
     }
 
     /**
@@ -154,9 +168,10 @@ public class BotUtil {
                 // 命令行（包含=的行）
                 if (line.contains("=")) {
                     currentBot.command = line;
-                    // 尝试从命令中提取name
-                    if (line.startsWith("Name=")) {
-                        currentBot.name = line.substring(5).split("\\s+")[0];
+                    // 尝试从命令中提取 name（统一走 getCommandParam，支持单引号包裹的含空格昵称）
+                    String name = getCommandParam(line, "Name");
+                    if (name != null) {
+                        currentBot.name = name;
                     }
                     continue;
                 }

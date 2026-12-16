@@ -9,8 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import cn.garymb.ygomobile.Constants;
 import ocgcore.CardManager;
@@ -35,9 +33,6 @@ public final class AiDeckUtil {
     }
 
     private static final String AI_DECK_PREFIX = "AI_";
-    private static final Pattern BOT_DECK_PATTERN = Pattern.compile("Deck=('([^']*)'|(\\S+))");
-    private static final Pattern BOT_NAME_PATTERN = Pattern.compile("Name=('([^']*)'|(\\S+))");
-    private static final Pattern BOT_DIALOG_PATTERN = Pattern.compile("Dialog=('([^']*)'|(\\S+))");
     /** 卡组名尾部罗马数字归一表（Rank V ↔ Rank5、Level VIII ↔ Level8），与 Decks 文件名对齐。 */
     private static final String[][] ROMAN_NUMERALS = {
             {"viii", "8"}, {"vii", "7"}, {"iii", "3"}, {"ii", "2"},
@@ -146,28 +141,19 @@ public final class AiDeckUtil {
         return null;
     }
 
-    /** 从 bot.conf 命令行（如 Name=谜之剑士LV4 Deck=Dragunity Dialog=...）取 Deck 值，支持单引号含空格。 */
+    /** 从 bot.conf 命令行取 Deck 值，支持单引号含空格（解析逻辑统一在 BotUtil.getCommandParam）。 */
     private static String extractDeckName(String command) {
-        if (command == null) return null;
-        Matcher matcher = BOT_DECK_PATTERN.matcher(command);
-        if (!matcher.find()) return null;
-        return matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+        return BotUtil.getCommandParam(command, "Deck");
     }
 
     /** 从 bot.conf 命令行取 Name= 值（房间内显示的人机名），支持单引号含空格。 */
     private static String extractBotName(String command) {
-        if (command == null) return null;
-        Matcher matcher = BOT_NAME_PATTERN.matcher(command);
-        if (!matcher.find()) return null;
-        return matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+        return BotUtil.getCommandParam(command, "Name");
     }
 
     /** 从 bot.conf 命令行取 Dialog= 值（人机对话 json 文件名），支持单引号含空格。 */
     private static String extractDialog(String command) {
-        if (command == null) return null;
-        Matcher matcher = BOT_DIALOG_PATTERN.matcher(command);
-        if (!matcher.find()) return null;
-        return matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+        return BotUtil.getCommandParam(command, "Dialog");
     }
 
     /** 卡组名规范化：去非字母数字并小写，尾部罗马数字转阿拉伯数字（Rank V→rank5、Level VIII→level8）。 */
