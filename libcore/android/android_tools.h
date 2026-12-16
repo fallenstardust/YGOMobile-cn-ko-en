@@ -52,6 +52,14 @@ public:
 	inline bool isPendulumScaleEnabled() {
 		return m_ps_enabled;
 	}
+	// 主资料文件 asset 直读路径（带 "asset:" 前缀，Java NativeInitOptions 同序写入）：
+	// native 侧统一 stripAsset 后交给 IFileSystem::createAndOpenFile / AAssetManager_open
+	inline const irr::io::path& getFontPath() const { return m_font_path; }
+	inline const irr::io::path& getStringsConfPath() const { return m_strings_conf_path; }
+	inline const irr::io::path& getBotConfPath() const { return m_bot_conf_path; }
+	// 当前资料语言残局目录在 assets 内的前缀（带 asset: 前缀，
+	// 中文 asset:data/single、其他 asset:en/data/single）
+	inline const irr::io::path& getSingleAssetPrefix() const { return m_single_asset_prefix; }
 	~InitOptions()
     {
 		if(m_db_files != NULL){
@@ -79,6 +87,10 @@ private:
 	int zip_count;
     bool m_font_aa_enabled;
     bool m_ps_enabled;
+	irr::io::path m_font_path;
+	irr::io::path m_strings_conf_path;
+	irr::io::path m_bot_conf_path;
+	irr::io::path m_single_asset_prefix;
 };
 
 static unsigned char signed_buff[16] = { 0x30, 0x82, 0x2, 0x41, 0x30, 0x82, 0x1,

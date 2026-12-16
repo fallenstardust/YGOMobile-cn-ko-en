@@ -94,7 +94,10 @@ public class AppsSettings extends AppsSettingsBase {
     String getLastDeckPath() {
         String path;
         if (TextUtils.equals(context.getString(R.string.category_pack), getLastCategory())) {
-            path = getResourcePath() + "/" + CORE_PACK_PATH + "/" + getLastDeckName() + YDK_FILE_EX;
+            // 卡包 ydk 直读 APK assets:data/pack，路径以 DeckUtil 虚拟路径形式返回，
+            // 后续 ydkExists/openYdk 会自动命中 asset（不再依赖 files/ygocore/pack）
+            path = DeckUtil.assetVirtualPath(Constants.ASSET_PACK_PATH
+                    + "/" + getLastDeckName() + YDK_FILE_EX);
         } else if (TextUtils.equals(context.getString(R.string.category_windbot_deck), getLastCategory())) {
             // 人机卡组现直接从 APK assets 读取，最后卡组路径用 assets 虚拟路径表示
             path = DeckUtil.assetVirtualPath(Constants.ASSET_WINDBOT_DECK_PATH
@@ -286,110 +289,72 @@ public class AppsSettings extends AppsSettingsBase {
     }
 
     public void copyCnData() throws IOException {
-        //复制数据库
-        copyCdbFile(getDatapath(DATABASE_NAME));
-        //复制游戏配置文件
-        IOUtils.copyFilesFromAssets(context, getDatapath("conf") + "/" + CORE_STRING_PATH, getResourcePath(), true);
-        IOUtils.copyFilesFromAssets(context, getDatapath("conf") + "/" + BOT_CONF, getResourcePath(), true);
-        //替换换行符
-        String stringConfPath = new File(getResourcePath(), CORE_STRING_PATH).getAbsolutePath();
-        String botConfPath = new File(getResourcePath(), BOT_CONF).getAbsolutePath();
-        fixString(stringConfPath);
-        fixString(botConfPath);
+        // 用户确认：cards.cdb / strings.conf / bot.conf / fonts 不再拷贝到 files/ygocore，
+        // 而按当前资料语言直读 APK assets。本方法只负责设置语言与回收旧版落地副本
+        cleanupLegacyLocalResources();
         //设置语言为0=中文
         setDataLanguage(languageEnum.Chinese.code);
     }
 
     public void copyKorData() throws IOException {
-        String korStringConf = ASSETS_KOR + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String korBotConf = ASSETS_KOR + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String korCdb = ASSETS_KOR + getDatapath(DATABASE_NAME);
-        //复制数据库
-        copyCdbFile(korCdb);
-        //复制游戏配置文件
-        IOUtils.copyFilesFromAssets(context, korStringConf, getResourcePath(), true);
-        IOUtils.copyFilesFromAssets(context, korBotConf, getResourcePath(), true);
-        //替换换行符
-        replaceLineFeed();
+        cleanupLegacyLocalResources();
         //设置语言为1=Korean
         setDataLanguage(languageEnum.Korean.code);
     }
 
     public void copyEnData() throws IOException {
-        String enStringConf = ASSETS_EN + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String enBotConf = ASSETS_EN + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String enCdb = ASSETS_EN + getDatapath(DATABASE_NAME);
-        //复制数据库
-        copyCdbFile(enCdb);
-        //复制游戏配置文件
-        IOUtils.copyFilesFromAssets(context, enStringConf, getResourcePath(), true);
-        IOUtils.copyFilesFromAssets(context, enBotConf, getResourcePath(), true);
-        replaceLineFeed();
+        cleanupLegacyLocalResources();
         //设置语言为2=English
         setDataLanguage(languageEnum.English.code);
     }
 
     public void copyEsData() throws IOException {
-        String esStringConf = ASSETS_ES + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String esBotConf = ASSETS_ES + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String esCdb = ASSETS_ES + getDatapath(DATABASE_NAME);
-        //复制数据库
-        copyCdbFile(esCdb);
-        //复制游戏配置文件
-        IOUtils.copyFilesFromAssets(context, esStringConf, getResourcePath(), true);
-        IOUtils.copyFilesFromAssets(context, esBotConf, getResourcePath(), true);
-        //替换换行符
-        replaceLineFeed();
+        cleanupLegacyLocalResources();
         //设置语言为3=Spanish
         setDataLanguage(languageEnum.Spanish.code);
     }
 
     public void copyJpData() throws IOException {
-        String jpStringConf = ASSETS_JP + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String jpBotConf = ASSETS_JP + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String jpCdb = ASSETS_JP + getDatapath(DATABASE_NAME);
-        //复制数据库
-        copyCdbFile(jpCdb);
-        //复制游戏配置文件
-        IOUtils.copyFilesFromAssets(context, jpStringConf, getResourcePath(), true);
-        IOUtils.copyFilesFromAssets(context, jpBotConf, getResourcePath(), true);
-        //替换换行符
-        replaceLineFeed();
+        cleanupLegacyLocalResources();
         //设置语言为4=Japanese
         setDataLanguage(languageEnum.Japanese.code);
     }
 
     public void copyPtData() throws IOException {
-        String ptStringConf = ASSETS_PT + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String ptBotConf = ASSETS_PT + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String ptCdb = ASSETS_PT + getDatapath(DATABASE_NAME);
-        //复制数据库
-        copyCdbFile(ptCdb);
-        //复制游戏配置文件
-        IOUtils.copyFilesFromAssets(context, ptStringConf, getResourcePath(), true);
-        IOUtils.copyFilesFromAssets(context, ptBotConf, getResourcePath(), true);
-        //替换换行符
-        replaceLineFeed();
+        cleanupLegacyLocalResources();
         //设置语言为5=Portuguese
         setDataLanguage(languageEnum.Portuguese.code);
     }
 
-    protected void replaceLineFeed() {
-        //替换换行符
-        String stringConfPath = new File(getResourcePath(), CORE_STRING_PATH).getAbsolutePath();
-        String botConfPath = new File(getResourcePath(), BOT_CONF).getAbsolutePath();
-        fixString(stringConfPath);
-        fixString(botConfPath);
-    }
-
-    public void fixString(String stringPath) {
-        List<String> lines = FileUtils.readLines(stringPath, Constants.DEF_ENCODING);
-        FileUtils.writeLines(stringPath, lines, Constants.DEF_ENCODING, "\n");
-    }
-
-    public void copyCdbFile(String cdbPath) throws IOException {
-        File dbFile = new File(getDataBasePath(), DATABASE_NAME);
-        if (dbFile.exists()) dbFile.delete();//如果数据库存在先删除
-        IOUtils.copyFilesFromAssets(context, cdbPath, getDataBasePath(), true);
+    /**
+     * 回收旧版落地到 files/ygocore 的主资料副本：cards.cdb、strings.conf、bot.conf、
+     * 整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列 asset:data/pack）。
+     * single/ 不回收：用户可能自行下载 lua 到该目录。新版一律直读 APK assets，
+     * 本方法在首次资源检查与“重置资源”里都会执行一次；文件不存在时静默。
+     * 日志风格与 {@code SettingFragment.deleteLegacyCoreArchive} 对齐（info 级，带绝对路径）
+     */
+    public void cleanupLegacyLocalResources() {
+        String root = getResourcePath();
+        String[] files = new String[]{
+                DATABASE_NAME,
+                CORE_STRING_PATH,
+                BOT_CONF
+        };
+        for (String name : files) {
+            File f = new File(root, name);
+            if (f.isFile() && f.delete()) {
+                Log.i(TAG, "回收旧版主资料文件（已改为直读 assets）: " + f.getAbsolutePath());
+            }
+        }
+        File fonts = new File(root, Constants.FONT_DIRECTORY);
+        if (fonts.isDirectory()) {
+            FileUtils.delFile(fonts.getAbsolutePath());
+            Log.i(TAG, "回收旧版字体目录（已改为直读 assets）: " + fonts.getAbsolutePath());
+        }
+        File pack = new File(root, Constants.CORE_PACK_PATH);
+        if (pack.isDirectory()) {
+            FileUtils.delFile(pack.getAbsolutePath());
+            Log.i(TAG, "回收旧版卡包目录（已改为直读 assets）: " + pack.getAbsolutePath());
+        }
     }
 }

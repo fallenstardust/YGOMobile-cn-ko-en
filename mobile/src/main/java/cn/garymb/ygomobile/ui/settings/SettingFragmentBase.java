@@ -279,31 +279,20 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         if (mSettings.getDataLanguage() == code) return;
         Dialog dlg = DialogPlus.show(getContext(), null, getString(R.string.message));
         VUiKit.defer().when(() -> {
-            try {
-                AppsSettings.languageEnum lang = AppsSettings.languageEnum.values()[code];
-                if (lang == AppsSettings.languageEnum.Chinese) {
-                    mSettings.copyCnData();
-                } else if (lang == AppsSettings.languageEnum.Korean) {
-                    mSettings.copyKorData();
-                } else if (lang == AppsSettings.languageEnum.English) {
-                    mSettings.copyEnData();
-                } else if (lang == AppsSettings.languageEnum.Spanish) {
-                    mSettings.copyEsData();
-                } else if (lang == AppsSettings.languageEnum.Japanese) {
-                    mSettings.copyJpData();
-                } else if (lang == AppsSettings.languageEnum.Portuguese) {
-                    mSettings.copyPtData();
-                }
-                putPrefString(PREF_DATA_LANGUAGE, String.valueOf(code));
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
+            // 用户确认：不再将 cards.cdb / strings.conf / bot.conf / fonts 拷贝到 files/ygocore，
+            // 而按当前资料语言直读 APK assets。切语言时只写 pref、回收旧版落地副本；
+            // native gframe 侧的 strings/bot/font 在 Game::Initialize 一次性读取，因此仍需重启
+            mSettings.cleanupLegacyLocalResources();
+            putPrefString(PREF_DATA_LANGUAGE, String.valueOf(code));
+            mSettings.setDataLanguage(code);
         }).fail((e) -> {
             dlg.dismiss();
             Log.e(Constants.TAG, "change language failed " + e);
             YGOUtil.show(R.string.loading_failed);
         }).done((rs) -> {
             dlg.dismiss();
+            // 新旧 UI 同步提醒：Java 侧 DataManager 即时重载，native gframe UI 需重启后才会
+            // 重新从新语言的 asset 读 strings/bot/font
             YGOUtil.show(getString(R.string.restart_app), Toast.LENGTH_LONG);
             DataManager.get().load(true);
             updateLangSelection(mSettings.getDataLanguage());
@@ -583,12 +572,7 @@ abstract class SettingFragmentBase extends BaseFragemnt {
     }
 
     protected void onChooseFileOk(String file) {
-        if (mFileChoosePurpose == PURPOSE_FONT) {
-            //选择ttf字体：与旧实现一致，写入偏好键并同步字体路径
-            putPrefString(PREF_GAME_FONT, file);
-            mSettings.setFontPath(file);
-            YGOUtil.show(getString(R.string.restart_app), Toast.LENGTH_LONG);
-        }
+        // 自定义字体入口已删除：PREF_GAME_FONT 不再写入，getFontPath() 固定返回 asset 内 ygo.ttf
         mFileChoosePurpose = -1;
     }
 

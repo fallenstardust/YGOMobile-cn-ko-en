@@ -312,10 +312,23 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
                     i++;
                 }
                 if (singleName != null) {
-                    File singleFile = new File(AppsSettings.get().getResourcePath() + "/" + Constants.CORE_SINGLE_PATH, singleName);
-                    if (singleFile.exists()) {
+                    // 用户确认：files/ygocore/single 不再从 assets 拷贝；残局 lua 优先看
+                    // 当前资料语言对应的 asset 目录（中文 data/single、其他 en/data/single），
+                    // asset 不存在时才回退到本地实体文件（兼容用户自行下载的 lua）。
+                    // 实际脚本内容仍由 native scriptReader 按 "./single/xxx.lua" 取，
+                    // 此处只需保证“名字在 asset 或本地能命中一项”即可拉起
+                    String assetVirtual = cn.garymb.ygomobile.utils.DeckUtil.assetVirtualPath(
+                            ocgcore.MultiLangData.assetSinglePrefix() + "/" + singleName);
+                    File local = new File(AppsSettings.get().getResourcePath()
+                            + "/" + Constants.CORE_SINGLE_PATH, singleName);
+                    boolean assetHit = cn.garymb.ygomobile.utils.DeckUtil.isAssetVirtualPath(assetVirtual)
+                            && cn.garymb.ygomobile.utils.DeckUtil.openAssetForRead(
+                                    cn.garymb.ygomobile.utils.DeckUtil.assetPathOf(assetVirtual));
+                    if (assetHit || local.exists()) {
                         getMainMenuDialog().hideMainMenu();
-                        engine.startSingleMode(singleFile.getAbsolutePath(), false); // 默认不使用顶端返回
+                        // 优先传 asset 虚拟路径，回退本地绝对路径；SingleModeRunner 只用文件名
+                        String luaPath = assetHit ? assetVirtual : local.getAbsolutePath();
+                        engine.startSingleMode(luaPath, false); // 默认不使用顶端返回
                         return true;
                     }
                 } else {

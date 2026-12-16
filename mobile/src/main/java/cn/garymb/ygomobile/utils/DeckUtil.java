@@ -173,7 +173,13 @@ public class DeckUtil {
      */
     public static String getDeckTypeName(String deckPath) {
         if (isAssetVirtualPath(deckPath)) {
-            // assets 虚拟路径当前只用于人机卡组（data/windbot/Decks）
+            // assets 虚拟路径现在同时用于人机卡组（data/windbot/Decks）与卡包展示
+            //（data/pack）：按 asset 前缀区分分类，其他新接入的 asset 目录仍默认人机
+            String assetPath = assetPathOf(deckPath);
+            String packRoot = Constants.ASSET_PACK_PATH;
+            if (assetPath != null && assetPath.startsWith(packRoot)) {
+                return YGOUtil.s(R.string.category_pack);
+            }
             return YGOUtil.s(R.string.category_windbot_deck);
         }
         if (isArchiveYdk(deckPath)) {
@@ -262,6 +268,34 @@ public class DeckUtil {
             Log.w(TAG, "list assets failed: " + assetDirPath, e);
             return new String[0];
         }
+    }
+
+    /**
+     * 尝试打开一个 assets 内的文件以判断存在性（残局 lua、非 ydk 的 asset 文件等都能用），
+     * 成功打开即关闭并返回 true；无 App 实例、文件不存在或抛任何 IO 异常都返回 false
+     */
+    public static boolean openAssetForRead(String assetPath) {
+        App app = App.get();
+        if (app == null || assetPath == null || assetPath.isEmpty()) {
+            return false;
+        }
+        try (InputStream in = app.getAssets().open(assetPath)) {
+            return in != null;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 打开一个 assets 内的文件供读取（残局 lua 等非 ydk 资源使用），与 openYdk 同一入口。
+     * 调用方负责关闭返回的流；无 App 实例或 asset 不存在时抛 IOException
+     */
+    public static InputStream openAssetStream(String assetPath) throws IOException {
+        App app = App.get();
+        if (app == null) {
+            throw new IOException("App 未初始化，无法读取 assets: " + assetPath);
+        }
+        return app.getAssets().open(assetPath);
     }
 
     /** 列出 assets 内指定目录下全部 .ydk 文件名（按名称升序），入参为 assets 虚拟目录路径 */

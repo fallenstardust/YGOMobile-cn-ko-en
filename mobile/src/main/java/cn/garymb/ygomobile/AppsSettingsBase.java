@@ -67,6 +67,7 @@ import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
 import ocgcore.LimitManager;
+import ocgcore.MultiLangData;
 
 /**
  * Application settings singleton, base layer of the split inheritance
@@ -236,6 +237,14 @@ abstract class AppsSettingsBase {
         options.mWorkPath = getResourcePath();
         makeCdbList(options.mDbList);
         makeZipList(options.mArchiveList);
+        // 主资料文件改为按当前资料语言直读 APK assets（native 侧剥 asset: 前缀）：
+        //   ygo.ttf → asset:data/fonts/ygo.ttf
+        //   strings.conf / bot.conf → asset:<lang>/data/conf/...（<lang> 中文为空、其它为 en/ kor/ es/ jp/ pt/）
+        //   single → 中文 asset:data/single、其他语言 asset:en/data/single
+        options.mFontPath = Constants.ASSET_FONT_PATH;
+        options.mStringsConfPath = MultiLangData.assetStringsConfNativePath();
+        options.mBotConfPath = MultiLangData.assetBotConfNativePath();
+        options.mSingleAssetPrefix = MultiLangData.assetSingleNativePrefix();
         options.mCardQuality = getCardQuality();
         options.mIsFontAntiAliasEnabled = isFontAntiAlias();
         options.mIsPendulumScaleEnabled = isPendulumScale();
@@ -277,17 +286,19 @@ abstract class AppsSettingsBase {
     }
 
     /**
-     * 主资源档卡片数据库列表（低→高，后加载覆盖同名卡）：只列 ygocore 主库。
-     * <p>扩展卡数据不再进本列表，两套 C++ 都就地读档案（不再解压物化）：
-     * libYGOMobile.so 由 {@code game.cpp::LoadExpansions} 扫 <root>/expansions 目录与
-     * 已挂载 FileArchives 里的 *.cdb（走 sqlite3_deserialize）；libygoengine.so 由
-     * {@code ygo_engine_jni.cpp::loadExpansionCardData} 扫同一批档案。两者都在本列表
-     * 之后装载，净效果对齐 C++“先 LoadDB(mDbList) 后 LoadExpansions()”：
-     * 卡包 zip/ypk 内 cdb 与 expansions 散 cdb 优先级恒高于 cards.cdb。
+     * 主资源档卡片数据库列表（低→高，后加载覆盖同名卡）：只列主 cards.cdb。
+     * <p>本次改造后主库不再落地到 files/ygocore，而按当前资料语言直读 APK assets：
+     * 本列表里传 "asset:<lang>/data/cards.cdb"，native 侧（game.cpp / ygo_engine_jni.cpp）
+     * 统一剥 asset: 前缀后走 AAssetManager / irrlicht IFileSystem。扩展卡数据仍同旧
+     * 行为就地读档案（卡包 zip/ypk 内 cdb 与 expansions 散 cdb）：libYGOMobile.so 由
+     * {@code game.cpp::LoadExpansions} 扫目录与已挂 FileArchives；libygoengine.so 由
+     * {@code ygo_engine_jni.cpp::loadExpansionCardData} 扫同一批档案。两者都在本列表之后
+     * 装载，净效果对齐 C++“先 LoadDB(mDbList) 后 LoadExpansions()”：卡包/散 cdb 优先级恒高
+     * 于 cards.cdb。
      */
     protected void makeCdbList(List<String> pathList) {
         // 优先级最低：主库最先加载，被后面的扩展覆盖
-        pathList.add(getDatabaseFile().getAbsolutePath());
+        pathList.add(MultiLangData.assetMainDbNativePath());
     }
 
     /** 资源根目录（ygocore/）下的卡包档案（.zip/.ypk，排除主资源 pics.zip/scripts.zip），升序。 */
@@ -595,10 +606,12 @@ abstract class AppsSettingsBase {
     }
 
     /***
-     * 字体路径
+     * 字体路径。用户确认不再支持自定义字体，本项固定返回 asset 内 ygo.ttf（带 asset:
+     * 前缀，native 侧 stripAsset 后交给 irrlicht IFileSystem 命中 AndroidAssetFileArchive）。
+     * 旧 PREF_GAME_FONT 写入仍保留在 preference 里，但不参与取值
      */
     public String getFontPath() {
-        return mSharedPreferences.getString(Constants.PREF_GAME_FONT, getFontDefault());
+        return Constants.ASSET_FONT_PATH;
     }
 
     /***
@@ -670,9 +683,11 @@ abstract class AppsSettingsBase {
         return DeckUtil.aiDeckAssetDir();
     }
 
-    //获取新卡卡包文件夹
+    //获取新卡卡包文件夹（用户确认：卡包 ydk 不再拷贝到 files/ygocore，
+    //Java UI 直接列 asset:data/pack 下的 ydk；返回值为 DeckUtil 的 assets 虚拟路径，
+    //与人机卡组同一机制，读取一律走 DeckUtil.openYdk / ydkExists / listAssetFiles）
     public String getPackDeckDir() {
-        return new File(getResourcePath(), "pack").getAbsolutePath();
+        return DeckUtil.assetVirtualPath(Constants.ASSET_PACK_PATH);
     }
 
     //获取临时存放卡组的目录
@@ -680,9 +695,18 @@ abstract class AppsSettingsBase {
         return context.getExternalFilesDir("cacheDeck").getAbsolutePath();
     }
 
-    //获取残局文件夹
+    //获取残局文件夹（本地）：仅作为用户下载/分享 lua 的写入目标，新 UI 与 native
+    //残局脚本读取一律优先看 asset；旧版本拷到本地的副本由 cleanupLegacyLocalResources 回收
     public String getSingleDir() {
         return new File(getResourcePath(), Constants.CORE_SINGLE_PATH).getAbsolutePath();
+    }
+
+    /**
+     * 当前资料语言残局目录在 assets 内的虚拟路径（DeckUtil.ASSET_PATH_PREFIX 开头），
+     * 中文为 /assets/data/single，其他语言 /assets/en/data/single
+     */
+    public String getSingleAssetDir() {
+        return DeckUtil.assetVirtualPath(MultiLangData.assetSinglePrefix());
     }
 
     /**

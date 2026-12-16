@@ -95,6 +95,46 @@ public class MultiLangData {
     }
 
     /**
+     * 当前资料语言主库的 native asset 路径（带 asset: 前缀，与 pics.zip/scripts.zip 同约定），
+     * gframe 侧拼接到 mDbList 里传下去，native 剥前缀后交给 IrrFileSystem / AAssetManager
+     */
+    public static String assetMainDbNativePath() {
+        return Constants.ASSET_ARCHIVE_PREFIX + assetPrefixForMain()
+                + Constants.ASSETS_PATH + Constants.DATABASE_NAME;
+    }
+
+    /** 当前资料语言 strings.conf 的 native asset 路径（带 asset: 前缀） */
+    public static String assetStringsConfNativePath() {
+        return Constants.ASSET_ARCHIVE_PREFIX + assetPrefixForMain()
+                + Constants.ASSETS_PATH + "conf/" + Constants.CORE_STRING_PATH;
+    }
+
+    /** 当前资料语言 bot.conf 的 native asset 路径（带 asset: 前缀） */
+    public static String assetBotConfNativePath() {
+        return Constants.ASSET_ARCHIVE_PREFIX + assetPrefixForMain()
+                + Constants.ASSETS_PATH + "conf/" + Constants.CORE_BOT_CONF_PATH;
+    }
+
+    /**
+     * 当前资料语言残局目录在 assets 内的前缀（不带 asset: 前缀，供 Java UI / native scriptReader）：
+     * <ul>
+     *   <li>中文 (index 0) → {@code data/single}（即 asset/data/single）</li>
+     *   <li>其他语言 → {@code en/data/single}（用户确认：残局只区分中英文两份，
+     *       kor/es/jp/pt 均退回 en 目录）</li>
+     * </ul>
+     */
+    public static String assetSinglePrefix() {
+        return resolveMainLangIndex() == 0
+                ? Constants.ASSETS_PATH + Constants.CORE_SINGLE_PATH
+                : Constants.ASSETS_EN + Constants.ASSETS_PATH + Constants.CORE_SINGLE_PATH;
+    }
+
+    /** 当前资料语言残局目录的 native asset 路径（带 asset: 前缀，与 cdb/strings/bot 同一约定） */
+    public static String assetSingleNativePrefix() {
+        return Constants.ASSET_ARCHIVE_PREFIX + assetSinglePrefix();
+    }
+
+    /**
      * 当前主数据语言下标（0..5）。设置里尚未选定（-1，首次启动资源检查前）时按系统
      * 语言推断，与资源检查的默认分支同口径（系统日文 locale 是 "ja"，不是 "jp"）。
      */

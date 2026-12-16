@@ -90,7 +90,11 @@ android {
     androidResources {
         //zip 也要 stored：pics.zip/scripts.zip 以原始字节进 APK，增量补丁才能按成员级差分
         //（只带上变化的卡图/脚本），若外层再 deflate，压缩流会整体变化、补丁退化成全量
-        noCompress 'dll', 'config', 'zip'
+        // cdb/ttf 也 stored：主 cards.cdb / ygo.ttf 已不再落地到 files/ygocore，native 侧
+        // (loadCdbFromAsset / irrlicht AndroidAssetFileArchive) 与 Java 侧
+        // (MultiLangData.copyAssetToFile 到 cacheDir) 都直读 APK assets，未压缩时
+        // AAsset 无需先 inflate 整档，启动延迟与峰值内存明显下降（与 pics/scripts 一致）
+        noCompress 'dll', 'config', 'zip', 'cdb', 'ttf'
     }
     namespace 'cn.garymb.ygomobile.lite'
     buildFeatures {

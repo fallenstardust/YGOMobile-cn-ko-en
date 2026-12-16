@@ -84,7 +84,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
      */
     private static final int W_PREPARE = 3, W_LOAD = 11;
     private static final int W_PICS = 34, W_SCRIPT = 4, W_LANGUAGE = 12, W_CARDS = 9,
-            W_SOUND = 8, W_TEXTURES = 7, W_WINDBOT = 6, W_FONT = 2, W_MOVE_PICS = 2;
+            W_SOUND = 8, W_TEXTURES = 7, W_WINDBOT = 6, W_MOVE_PICS = 2;
     /** 脚本单元内部刻度：档案拷贝 0–0.7，旧实体目录清理 0.7–1 */
     private static final double SCRIPT_COPY_RATIO = 0.7;
     /** 检查并行路数上限：总共只有 9 个单元，再多也没活可分 */
@@ -712,16 +712,15 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_DECK_PATH),
                         mSettings.getDeckDir(), needsUpdate, progressRange(unit, 0, 0.1));
             }
-            //复制卡包
-            File pack = new File(AppsSettings.get().getPackDeckDir());
-            File[] subYdks = pack.listFiles();
-            if (subYdks != null) {
-                for (File packs : subYdks) {
-                    packs.delete();
-                }
+            // 用户确认：卡包 ydk 不再拷贝到 files/ygocore/pack，Java UI 直接列
+            // asset:data/pack。本单元回收旧版残留的 pack/ 目录，不再拷新；
+            // 后面的单元自己推 0.1→1 的进度，保证总量能到 100%
+            File legacyPack = new File(resPath, Constants.CORE_PACK_PATH);
+            if (legacyPack.isDirectory()) {
+                Log.i(TAG, "回收旧版卡包目录（已改为直读 assets）: " + legacyPack.getAbsolutePath());
+                FileUtils.deleteDir(legacyPack);
             }
-            IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_PACK_PATH),
-                    AppsSettings.get().getPackDeckDir(), needsUpdate, progressRange(unit, 0.1, 1));
+            advanceUnit(unit, 1);
         });
         addUnit(R.string.game_sound, W_SOUND, (unit) -> {
             String[] sound1 = mContext.getAssets().list(getDatapath(Constants.CORE_SOUND_PATH));
@@ -741,9 +740,9 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                         mSettings.getCoreSkinPath(), false, progressRange(unit, 0, 1));
             }
         });
-        addUnit(R.string.font_files, W_FONT, (unit) -> IOUtils.copyFilesFromAssets(mContext,
-                getDatapath(Constants.FONT_DIRECTORY), mSettings.getFontDirPath(), needsUpdate,
-                progressRange(unit, 0, 1)));
+        // 用户确认：字体不再拷贝到 files/ygocore/fonts，native 与 Java 侧均直读
+        // asset:data/fonts/ygo.ttf；旧版落地副本在 mCdbUnit 里的 cleanupLegacyLocalResources
+        // 一并回收，本处不再单独占一个并行单元
         addUnit(R.string.core_config, W_WINDBOT, (unit) -> {
             // 人机资源（Decks/Dialogs）由 libwindbot.so 与 Java 消费端直读 APK assets（data/windbot），
             // 不再复制到 files/ygocore/windbot；回收旧版本地副本，避免重复占用存储
@@ -862,103 +861,63 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     }
 
     public int copyCnData(Boolean needsUpdate, int unit) throws IOException {
-        //复制数据库
-        copyCdbFile(getDatapath(DATABASE_NAME), needsUpdate, unit);
-        //复制残局
-        IOUtils.copyFilesFromAssets(mContext, getDatapath(CORE_SINGLE_PATH), mSettings.getSingleDir(),
-                needsUpdate, progressRange(unit, 0.4, 0.7));
+        // 用户确认：cards.cdb / strings.conf / bot.conf / fonts 不再拷贝，
+        // native 与 Java 侧按当前资料语言直读 APK assets；残局 single/ 同口径不再拷贝，
+        // UI 直接列 asset:data/single。
+        // 本方法只回收旧版落地副本与拷贝与语言无关的 system.conf / lflist.conf
+        cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        //复制游戏配置文件
-        copyCoreConfig(getDatapath("conf") + "/" + CORE_STRING_PATH,
-                getDatapath("conf") + "/" + BOT_CONF,
-                mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
         mSettings.setDataLanguage(languageEnum.Chinese.code);
         return ERROR_NONE;
     }
 
     public int copyEnData(Boolean needsUpdate, int unit) throws IOException {
-        String enStringConf = ASSETS_EN + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String enBotConf = ASSETS_EN + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String enCdb = ASSETS_EN + getDatapath(DATABASE_NAME);
-        String enSingle = ASSETS_EN + getDatapath(CORE_SINGLE_PATH);
-        //复制数据库
-        copyCdbFile(enCdb, true, unit);
-        //复制残局
-        IOUtils.copyFilesFromAssets(mContext, enSingle, mSettings.getSingleDir(), needsUpdate,
-                progressRange(unit, 0.4, 0.7));
+        cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        //复制游戏配置文件
-        copyCoreConfig(enStringConf, enBotConf, mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
         mSettings.setDataLanguage(languageEnum.English.code);
         return ERROR_NONE;
     }
 
     public int copyKorData(Boolean needsUpdate, int unit) throws IOException {
-        String korStringConf = ASSETS_KOR + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String korBotConf = ASSETS_KOR + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String korCdb = ASSETS_KOR + getDatapath(DATABASE_NAME);
-        String korSingle = ASSETS_EN + getDatapath(CORE_SINGLE_PATH);
-        //复制数据库
-        copyCdbFile(korCdb, true, unit);
-        //复制残局
-        IOUtils.copyFilesFromAssets(mContext, korSingle, mSettings.getSingleDir(), needsUpdate,
-                progressRange(unit, 0.4, 0.7));
+        cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        //复制游戏配置文件
-        copyCoreConfig(korStringConf, korBotConf, mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
         mSettings.setDataLanguage(languageEnum.Korean.code);
         return ERROR_NONE;
     }
 
     public int copyEsData(Boolean needsUpdate, int unit) throws IOException {
-        String esStringConf = ASSETS_ES + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String esBotConf = ASSETS_ES + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String esCdb = ASSETS_ES + getDatapath(DATABASE_NAME);
-        String enSingle = ASSETS_EN + getDatapath(CORE_SINGLE_PATH);
-        //复制数据库
-        copyCdbFile(esCdb, true, unit);
-        //复制残局
-        IOUtils.copyFilesFromAssets(mContext, enSingle, mSettings.getSingleDir(), needsUpdate,
-                progressRange(unit, 0.4, 0.7));
+        cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        //复制游戏配置文件
-        copyCoreConfig(esStringConf, esBotConf, mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
         mSettings.setDataLanguage(languageEnum.Spanish.code);
         return ERROR_NONE;
     }
 
     public int copyJpData(Boolean needsUpdate, int unit) throws IOException {
-        String jpStringConf = ASSETS_JP + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String jpBotConf = ASSETS_JP + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String jpCdb = ASSETS_JP + getDatapath(DATABASE_NAME);
-        String enSingle = ASSETS_EN + getDatapath(CORE_SINGLE_PATH);
-        //复制数据库
-        copyCdbFile(jpCdb, true, unit);
-        //复制残局
-        IOUtils.copyFilesFromAssets(mContext, enSingle, mSettings.getSingleDir(), needsUpdate,
-                progressRange(unit, 0.4, 0.7));
+        cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        //复制游戏配置文件
-        copyCoreConfig(jpStringConf, jpBotConf, mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
         mSettings.setDataLanguage(languageEnum.Japanese.code);
         return ERROR_NONE;
     }
 
     public int copyPtData(Boolean needsUpdate, int unit) throws IOException {
-        String ptStringConf = ASSETS_PT + getDatapath("conf") + "/" + CORE_STRING_PATH;
-        String ptBotConf = ASSETS_PT + getDatapath("conf") + "/" + CORE_BOT_CONF_PATH;
-        String ptCdb = ASSETS_PT + getDatapath(DATABASE_NAME);
-        String enSingle = ASSETS_EN + getDatapath(CORE_SINGLE_PATH);
-        //复制数据库
-        copyCdbFile(ptCdb, true, unit);
-        //复制残局
-        IOUtils.copyFilesFromAssets(mContext, enSingle, mSettings.getSingleDir(), needsUpdate,
-                progressRange(unit, 0.4, 0.7));
+        cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        //复制游戏配置文件
-        copyCoreConfig(ptStringConf, ptBotConf, mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
         mSettings.setDataLanguage(languageEnum.Portuguese.code);
         return ERROR_NONE;
+    }
+
+    /**
+     * 回收旧版落地到 files/ygocore 的主资料副本（交给 {@link AppsSettings#cleanupLegacyLocalResources()}
+     * 统一处理），避免两套实现漂移
+     */
+    private void cleanupLegacyLocalResources() {
+        mSettings.cleanupLegacyLocalResources();
     }
 
     private void loadData() {
@@ -966,41 +925,19 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         DataManager.get().load(true);
     }
 
-    /**
-     * 复制卡片数据库；{@code unit} 非负时进度归到语言单元名下（占该单元的 0–0.4）。
-     * 数据库已存在且不需更新时直接返回，但仍要结算 0.4，否则总百分比到不了 100。
-     */
-    void copyCdbFile(String assetPath, boolean needsUpdate, int unit) throws IOException {
-        File dbFile = new File(mSettings.getDataBasePath(), DATABASE_NAME);
-        //如果数据库存在
-        if (dbFile.exists()) {
-            //如果是更新或者数据库大小小于1m
-            if (needsUpdate || dbFile.length() < 1024 * 1024)
-                dbFile.delete();
-            else {
-                advanceUnit(unit, 0.4);
-                return;
-            }
-        }
-        IOUtils.copyFilesFromAssets(mContext, assetPath, mSettings.getDataBasePath(), needsUpdate,
-                progressRange(unit, 0, 0.4));
-        advanceUnit(unit, 0.4);
-    }
-
     private void checkDirs() {
         String[] dirs = {
                 //脚本文件夹
                 Constants.CORE_SCRIPT_PATH,
-                //残局文件夹
+                //残局文件夹：不再从 assets 拷贝到本地，但保留目录作为
+                //用户下载 lua / 分享 lua 的写入目标
                 CORE_SINGLE_PATH,
                 //卡组文件夹
                 Constants.CORE_DECK_PATH,
-                //pack文件夹
-                Constants.CORE_PACK_PATH,
+                // 卡包目录不再创建：Java UI 直接列 asset:data/pack 的 ydk
                 //录像文件夹
                 Constants.CORE_REPLAY_PATH,
-                //字体文件夹
-                Constants.FONT_DIRECTORY,
+                // 字体目录不再创建：native 与 Java 均从 asset:data/fonts/ygo.ttf 直读
                 //资源文件夹
                 Constants.CORE_SKIN_PATH,
                 //卡图文件夹
@@ -1040,31 +977,29 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     }
 
     /**
-     * 复制 system/lflist/strings/bot 四个配置；{@code unit} 非负时把本方法占的语言单元区间
-     * 0.7–1.0 再细分（system 0.70–0.76、禁卡表 0.76–0.86、strings 0.86–0.93、bot 0.93–1.00）
+     * 复制与资料语言无关的两个本地配置：system.conf（首次）与 lflist.conf（升级）。
+     * strings.conf / bot.conf 已改为 native 与 Java 直读 APK assets，本方法不再处理；
+     * {@code unit} 非负时把本方法占的语言单元区间 0.7–1.0 再细分
+     *（system 0.70–0.76、禁卡表 0.76–1.00）
      */
-    private int copyCoreConfig(String assetStringPath, String assetBotPath, String toPath,
-            boolean needsUpdate, int unit) throws IOException {
+    private int copyStaticCoreConf(String toPath, boolean needsUpdate, int unit) throws IOException {
         File systemfile = new File(mSettings.getResourcePath(), CORE_SYSTEM_PATH);
-        File stringfile = new File(mSettings.getResourcePath(), CORE_STRING_PATH);
-        File botfile = new File(mSettings.getResourcePath(), BOT_CONF);
         if (!systemfile.exists()) {
             IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_SYSTEM_PATH,
                     toPath, false, progressRange(unit, 0.7, 0.76));
         }
-        
+
         // 在更新禁卡表之前，先保存旧的内置禁卡表列表的第一个名称和最后使用的禁卡表名称
         String oldBuiltInFirstLimitName = null;
         String lastUsedLimit = null;
         if (needsUpdate) {
-            
             // 获取旧的内置禁卡表（通过临时读取当前的 CORE_LIMIT_PATH 文件）
             File currentBuiltInFile = new File(mSettings.getResourcePath(), Constants.CORE_LIMIT_PATH);
             if (currentBuiltInFile.exists()) {
                 try {
                     LimitManager tempOldBuiltInManager = new LimitManager();
                     tempOldBuiltInManager.loadFile(currentBuiltInFile);
-                    
+
                     if (!tempOldBuiltInManager.getLimitNames().isEmpty()) {
                         oldBuiltInFirstLimitName = tempOldBuiltInManager.getLimitNames().get(0);
                     }
@@ -1073,17 +1008,13 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                     LogUtil.e(TAG, "Error reading old built-in limit list", e);
                 }
             }
-            
+
             lastUsedLimit = AppsSettings.get().getLastLimit();
         }
-        
+
         IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_LIMIT_PATH, toPath,
-                needsUpdate, progressRange(unit, 0.76, 0.86));
-        IOUtils.copyFilesFromAssets(mContext, assetStringPath, toPath, needsUpdate,
-                progressRange(unit, 0.86, 0.93));
-        IOUtils.copyFilesFromAssets(mContext, assetBotPath, toPath, needsUpdate,
-                progressRange(unit, 0.93, 1));
-        
+                needsUpdate, progressRange(unit, 0.76, 1));
+
         // 如果更新了禁卡表，检查并调整最后使用的禁卡表
         if (needsUpdate && oldBuiltInFirstLimitName != null && lastUsedLimit != null) {
             // 判断最后使用的禁卡表是否是内置的第一个禁卡表
@@ -1094,14 +1025,14 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                     if (newBuiltInFile.exists()) {
                         LimitManager tempNewBuiltInManager = new LimitManager();
                         tempNewBuiltInManager.loadFile(newBuiltInFile);
-                        
+
                         if (!tempNewBuiltInManager.getLimitNames().isEmpty()) {
                             String newBuiltInFirstLimitName = tempNewBuiltInManager.getLimitNames().get(0);
-                            
+
                             // 将最后使用的禁卡表更新为新的内置第一个禁卡表
                             AppsSettings.get().setLastLimit(newBuiltInFirstLimitName);
                         }
-                        
+
                         tempNewBuiltInManager.close();
                     }
                 } catch (Exception e) {
@@ -1110,10 +1041,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             }
             // 如果最后使用的禁卡表不是内置的第一个，则保持不变（不做任何操作）
         }
-        
-        //替换换行符
-        fixString(stringfile.getAbsolutePath());
-        fixString(botfile.getAbsolutePath());
+
         advanceUnit(unit, 1);
         return ERROR_NONE;
     }

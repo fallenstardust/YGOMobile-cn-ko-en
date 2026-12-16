@@ -55,6 +55,13 @@ InitOptions::InitOptions(void*data) :
 			ReadString(tmp_path, rawdata);
 			m_argv[i] = tmp_path;
 		}
+		// 主资料文件 asset 直读路径（Java NativeInitOptions::toNativeBuffer 尾部同序）：
+		// font / strings.conf / bot.conf / single 不再落地到 files/ygocore，native 剥 asset: 前缀后
+		// 交给 IFileSystem / AAssetManager 直读 APK assets
+		ReadString(m_font_path, rawdata);
+		ReadString(m_strings_conf_path, rawdata);
+		ReadString(m_bot_conf_path, rawdata);
+		ReadString(m_single_asset_prefix, rawdata);
 	}
 }
 

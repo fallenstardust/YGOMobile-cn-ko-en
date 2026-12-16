@@ -150,11 +150,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         //宫格按钮
         view.findViewById(R.id.cell_reset_res).setOnClickListener(this);
         view.findViewById(R.id.cell_check_update).setOnClickListener(this);
-        view.findViewById(R.id.cell_check_update).setOnLongClickListener(v -> {
-            //长按选择游戏字体ttf
-            showFileChooser(PURPOSE_FONT, "*.ttf", mSettings.getFontDirPath(), getString(R.string.dialog_select_file));
-            return true;
-        });
+        // 自定义字体入口已删除：native 与 Java 均固定直读 APK assets 里的 data/fonts/ygo.ttf
         view.findViewById(R.id.cell_change_log).setOnClickListener(this);
         view.findViewById(R.id.cell_join_qq).setOnClickListener(this);
         view.findViewById(R.id.cell_bilibili).setOnClickListener(this);
@@ -601,43 +597,12 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 //复制textures下的贴图文件
                 IOUtils.copyFilesFromAssets(getContext(), getDatapath(Constants.CORE_SKIN_PATH), mSettings.getCoreSkinPath(), false);
                 updateResProgress(getString(R.string.check_things, getString(R.string.font_files)), 70);
-                //先删除已存在的字体再复制字体
-                String fonts = mSettings.getResourcePath() + "/" + Constants.FONT_DIRECTORY;
-                if (new File(fonts).list() != null)
-                    FileUtils.delFile(fonts);
-                IOUtils.copyFilesFromAssets(getContext(), getDatapath(Constants.FONT_DIRECTORY), mSettings.getFontDirPath(), true);
+                // 用户确认：字体 / cards.cdb / strings.conf / bot.conf 不再从 assets 拷贝，
+                // native 与 YGOProActivity 侧直读 assets；本处只回收旧版落地副本
+                mSettings.cleanupLegacyLocalResources();
                 updateResProgress(getString(R.string.check_things, getString(R.string.cards_cdb)), 85);
-                //根据系统语言复制特定资料文件
-                if (mSettings.getDataLanguage() == -1) {//如果未在App中指定语言，则查询系统语言并进行设置
-                    String language = getContext().getResources().getConfiguration().locale.getLanguage();
-                    if (!language.isEmpty()) {
-                        if (language.equals(AppsSettings.languageEnum.Chinese.name)) {
-                            mSettings.copyCnData();
-                        } else if (language.equals(AppsSettings.languageEnum.Korean.name)) {
-                            mSettings.copyKorData();
-                        } else if (language.equals(AppsSettings.languageEnum.Spanish.name)) {
-                            mSettings.copyEsData();
-                        } else if (language.equals(AppsSettings.languageEnum.Japanese.name)) {
-                            mSettings.copyJpData();
-                        } else if (language.equals(AppsSettings.languageEnum.Portuguese.name)) {
-                            mSettings.copyPtData();
-                        } else {
-                            mSettings.copyEnData();
-                        }
-                    }
-                } else {
-                    if (mSettings.getDataLanguage() == AppsSettings.languageEnum.Chinese.code)
-                        mSettings.copyCnData();
-                    if (mSettings.getDataLanguage() == AppsSettings.languageEnum.Korean.code)
-                        mSettings.copyKorData();
-                    if (mSettings.getDataLanguage() == AppsSettings.languageEnum.English.code)
-                        mSettings.copyEnData();
-                    if (mSettings.getDataLanguage() == AppsSettings.languageEnum.Spanish.code)
-                        mSettings.copyEsData();
-                    if (mSettings.getDataLanguage() == AppsSettings.languageEnum.Portuguese.code)
-                        mSettings.copyPtData();
-                }
-
+                // 语言分派已不再拷贝，交给 changeDataLanguage 写 PREF_DATA_LANGUAGE；重置时不再
+                // 自动改写用户当前语言设定，仅回收旧版落地
                 updateResProgress(getString(R.string.check_res), 95);
                 /*复制原目录文件
                 if (new File(ORI_DECK).list() != null)

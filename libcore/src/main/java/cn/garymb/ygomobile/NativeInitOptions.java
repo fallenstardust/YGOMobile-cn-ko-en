@@ -23,6 +23,15 @@ public final class NativeInitOptions {
     //FileArchives 读主卡片脚本；libygoengine.so 薄 JNI 引擎另走自身直读，不依赖本列表）
     public final List<String> mArchiveList;
 
+    // 以下四项为主资料文件的 asset 直读路径，均带 Constants.ASSET_ARCHIVE_PREFIX 前缀（native 侧
+    // 统一剥前缀后交给 IFileSystem::createAndOpenFile / AAssetManager_open）：不再将
+    // ygo.ttf / strings.conf / bot.conf / single/ 拷贝到 files/ygocore，而按当前资料语言直读 APK assets
+    public String mFontPath;
+    public String mStringsConfPath;
+    public String mBotConfPath;
+    /** 当前资料语言的残局目录 asset 前缀（"asset:data/single" 或 "asset:en/data/single"） */
+    public String mSingleAssetPrefix;
+
     //int main(int argc, char*[] argv)
     public final List<String> mArgvList;
 
@@ -58,6 +67,11 @@ public final class NativeInitOptions {
         for (String str : mArgvList) {
             putString(buffer, str);
         }
+        // native 侧需按相同顺序 ReadString（android_tools.cpp::InitOptions::InitOptions）
+        putString(buffer, mFontPath);
+        putString(buffer, mStringsConfPath);
+        putString(buffer, mBotConfPath);
+        putString(buffer, mSingleAssetPrefix);
         return buffer;
     }
 
@@ -70,6 +84,10 @@ public final class NativeInitOptions {
                 ", mArchiveList='" + mArchiveList + '\'' +
                 ", mCardQuality=" + mCardQuality +
                 ", mArgvList='" + mArgvList + '\'' +
+                ", mFontPath='" + mFontPath + '\'' +
+                ", mStringsConfPath='" + mStringsConfPath + '\'' +
+                ", mBotConfPath='" + mBotConfPath + '\'' +
+                ", mSingleAssetPrefix='" + mSingleAssetPrefix + '\'' +
                 ", mIsFontAntiAliasEnabled=" + mIsFontAntiAliasEnabled +
                 ", mIsPendulumScaleEnabled=" + mIsPendulumScaleEnabled +
                 '}';

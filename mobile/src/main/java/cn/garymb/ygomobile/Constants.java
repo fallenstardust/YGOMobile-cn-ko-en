@@ -142,6 +142,11 @@ public interface Constants {
     String CORE_DECK_PATH = "deck";
     String CORE_PACK_PATH = "pack";
     /**
+     * 卡包展示目录在 APK assets 内的路径（中文包与开包图不区分语言，一律 data/pack），
+     * Java UI 侧直接列该目录下的 *.ydk，不再拷贝到 files/ygocore/pack
+     */
+    String ASSET_PACK_PATH = ASSETS_PATH + CORE_PACK_PATH;
+    /**
      * 卡包发售日期总表（来自 ygopro-card-list 的 pack.db.sql）的 asset 文件名，实际 asset 路径为
      * {@link #ASSETS_PATH} + 本名。每行 {@code INSERT INTO pack VALUES(卡密,'包号','包名','稀有度','yyyy-MM-dd');}
      * 提供每张卡的最初发售日期，比 pack 目录下 {@code xxxx-misc.ydk} 只知年份更精确。
@@ -168,9 +173,14 @@ public interface Constants {
      * native 档案挂载列表的 asset 标记前缀："asset:" 后接 assets 内相对路径（如
      * "asset:data/pics.zip"）。主资源 pics.zip / scripts.zip 改为直接读 APK assets，
      * gframe（game.cpp）对带该前缀的条目经 irrlicht AndroidAssetFileArchive 打开后按
-     * ZIP 挂载；仍排在卡包档案之后，优先级顺序不变
+     * ZIP 挂载；仍排在卡包档案之后，优先级顺序不变。<br>
+     * 本次改造起，主 cards.cdb / strings.conf / bot.conf / ygo.ttf 的 native 侧路径
+     * 也统一使用该前缀，native 在 IFileSystem::createAndOpenFile / AAssetManager_open
+     * 之前剥前缀，Java 端按当前资料语言拼 "<lang>/data/..." 传入
      */
     String ASSET_ARCHIVE_PREFIX = "asset:";
+    /** 默认字体 asset 路径（不分语言），与 copyFilesFromAssets(getDatapath(FONT_DIRECTORY), ...) 落地的源保持一致 */
+    String ASSET_FONT_PATH = ASSET_ARCHIVE_PREFIX + ASSETS_PATH + FONT_DIRECTORY + "/" + DEFAULT_FONT_NAME;
     String CORE_SKIN_COVER = "cover.jpg";
     String CORE_SKIN_COVER2 = "cover2.jpg";
     String CORE_SKIN_BG = "bg.jpg";
