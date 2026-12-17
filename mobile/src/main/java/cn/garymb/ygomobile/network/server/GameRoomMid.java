@@ -150,8 +150,11 @@ abstract class GameRoomMid extends GameRoomBase {
         // 历史上内置服务端从不产生 8/9/10 类型消息，故系统消息从不显示——本处即生产方。
         // 此时 dp 已入位（players[pos] 或 observers），sendToAllPresent 会连本人一并送达。
         if (!isCreater) {
-            // 新连接已入座：上一条 /ai 等待人机入座的排他窗随之解除（见 handleAiChatCommand）
-            chatBotJoinDeadline = 0L;
+            // 仅当新连接实际占据决斗席位才解除上一条 /ai 的入座排他窗；
+            // 中途入观战等不占席的连接不得提前放行重复 /ai 拉起第二只人机
+            if (dp.type >= 0 && dp.type < seats) {
+                chatBotJoinDeadline = 0L;
+            }
             broadcastSystemChat(displayName(dp)
                     + (dp.type < seats ? " 加入了房间" : " 加入观战"));
         }
@@ -770,9 +773,13 @@ abstract class GameRoomMid extends GameRoomBase {
         String text = decodeChatText(msg).trim();
         // 聊天 “/ai [卡组名]” 命令（本工程扩展）：主机端据此拉起人机加入本房间，纯 /ai 为随机
         if (text.equals(AI_CHAT_COMMAND)) {
-            handleAiChatCommand("");
+            if (!handleAiChatCommand("")) {
+                return; // 重复呼叫已被入座排他窗吸收：不再重复广播该命令文本
+            }
         } else if (text.startsWith(AI_CHAT_COMMAND + " ")) {
-            handleAiChatCommand(text.substring(AI_CHAT_COMMAND.length() + 1).trim());
+            if (!handleAiChatCommand(text.substring(AI_CHAT_COMMAND.length() + 1).trim())) {
+                return;
+            }
         }
         // 观战发言用 11-19 的观战编号中继（见 chatPlayerType）：直接发观战座的 type=7 会被客户端
         // 归一成隐藏名、且受「屏蔽观战」开关屏蔽，观战者自己发的消息看上去就是“发了但看不到”
@@ -881,20 +888,22 @@ abstract class GameRoomMid extends GameRoomBase {
 
     /** “/ai [卡组名]” 命令：仅建房等待阶段、非纯单人且仍有空闲决斗位时，请求主机端拉起人机（空名=随机）。
      *  上一条 /ai 拉起的人机尚未入座时重复请求一律忽略：同一次呼叫被重复递达（双击/重发）会拉起
-     *  两只人机，加入播报与台词在等待界面整组显示两遍（用户反馈）。 */
-    private void handleAiChatCommand(String deckName) {
-        if (duelStage != DUEL_STAGE_BEGIN || soloMode) return;
-        if (firstFreeSeat() < 0) return;
+     *  两只人机，加入播报与台词在等待界面整组显示两遍（用户反馈）。
+     *  @return false 表示本次是入座排他窗内的重复呼叫（调用方不应再广播该命令文本） */
+    private boolean handleAiChatCommand(String deckName) {
+        if (duelStage != DUEL_STAGE_BEGIN || soloMode) return true;
+        if (firstFreeSeat() < 0) return true;
         long now = System.currentTimeMillis();
         if (now < chatBotJoinDeadline) {
             Log.i(TAG, "/ai ignored: previously launched bot not seated yet ("
                     + (chatBotJoinDeadline - now) + "ms left)");
-            return;
+            return false;
         }
         // 仅在确实广播了拉起时才占用排他窗；卡组名未命中等人机未拉起的情形不屏蔽后续重呼
         if (server.requestChatBot(deckName, hostInfo.lflist)) {
             chatBotJoinDeadline = now + CHAT_BOT_JOIN_PENDING_MS;
         }
+        return true;
     }
 
     /** /ai 拉起后人机入座的排他窗口：WindBot 冷启动（cdb/卡组加载）通常 1~5 秒，取其上限；

@@ -283,16 +283,17 @@ abstract class GameRoomBase implements YGOProtocol {
     }
 
     protected void sendToAllPresent(int proto, byte[] payload) {
-        ServerConnection p0 = players[0];
+        // 按连接身份去重后逐个投递：solo 下两席共用同一连接，或连接同时出现在
+        // 席位/观战集合时，同一条广播只送达一次，避免客户端收到重复包
+        Set<ServerConnection> targets = new LinkedHashSet<>();
         for (int i = 0; i < seatCount(); i++) {
-            ServerConnection p = players[i];
-            // Solo mode: 席位可能共享同一连接，按身份去重
-            if (p != null && (i == 0 || p != p0)) {
-                p.send(proto, payload);
+            if (players[i] != null) {
+                targets.add(players[i]);
             }
         }
-        for (ServerConnection o : observers) {
-            o.send(proto, payload);
+        targets.addAll(observers);
+        for (ServerConnection p : targets) {
+            p.send(proto, payload);
         }
     }
 
@@ -389,10 +390,13 @@ abstract class GameRoomBase implements YGOProtocol {
             return;
         }
         ServerConnection host = hostPlayer;
+        // 同一条聊天广播对同一连接只投递一次（防止 host 同时出现在席位/观战集合时重复送达）
+        Set<ServerConnection> targets = new LinkedHashSet<>();
         if (host != null) {
-            host.send(STOC_CHAT, payload);
+            targets.add(host);
         }
-        for (ServerConnection o : observers) {
+        targets.addAll(observers);
+        for (ServerConnection o : targets) {
             o.send(STOC_CHAT, payload);
         }
     }

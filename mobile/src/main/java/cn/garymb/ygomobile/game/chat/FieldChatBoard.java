@@ -53,32 +53,32 @@ public class FieldChatBoard extends FieldChatBoardBase {
 
     // === 聊天消息（对齐 gframe game.cpp AddChatMsg + drawing.cpp DrawChatMsg） ===
 
-    /** 重复下发去重窗口（毫秒）：服务端链路可能把同一条消息重复广播/重复送达，客户端只保留第一条 */
-    private static final long CHAT_DEDUP_MS = 2000L;
+    /** 观战发言去重窗口（毫秒）：部分服务端会把同一条观战发言重复广播，客户端只保留第一条 */
+    private static final long OBSERVER_CHAT_DEDUP_MS = 2000L;
 
-    /** 最近收到的聊天（发送编号 + 文本 + 到达时刻），用于短时窗去重 */
-    private static final class ChatDedupMark {
+    /** 最近收到的观战发言（发送编号 + 文本 + 到达时刻），用于短时窗去重 */
+    private static final class ObserverChatMark {
         final int type;
         final String text;
         final long at;
 
-        ChatDedupMark(int type, String text, long at) {
+        ObserverChatMark(int type, String text, long at) {
             this.type = type;
             this.text = text;
             this.at = at;
         }
     }
 
-    private final LinkedList<ChatDedupMark> recentChats = new LinkedList<>();
+    private final LinkedList<ObserverChatMark> recentObserverChats = new LinkedList<>();
 
     public void appendChat(int playerType, String message) {
         if (message == null) message = "";
-        // 短时窗全类型去重：同一发送编号 + 相同文本在窗口内只接受第一条。历史上只按
-        // 观战发言（11-19）去重（部分服务端把同一条观战发言广播两次，用户反馈）；
-        // 局域网 /ai 拉起人机后「XX 加入了房间」的系统播报（8）与人机台词（0-3）同样
-        // 出现过整组两遍（用户反馈），故扩展到全部 chat_player_type。
-        if (isDuplicateIncomingChat(playerType, message)) {
-            android.util.Log.d("ChatRoute", "appendChat drop duplicate chat: type=" + playerType);
+        // 仅对观战发言（11-19）做短时窗去重：部分服务端会把同一条观战发言重复广播，
+        // 只保留服务端下发的第一条。普通玩家/人机/系统消息不做客户端全局去重：
+        // 正常玩家两秒内连续发送相同文本必须照常显示；局域网人机的重复播报在服务端
+        // 广播源头（每连接单次投递、/ai 入座排他窗）解决。
+        if (playerType >= 11 && playerType <= 19 && isDuplicateObserverChat(playerType, message)) {
+            android.util.Log.d("ChatRoute", "appendChat drop duplicate observer chat: type=" + playerType);
             return;
         }
         // 消息记录·聊天tab（用户规格：始终记录全部到达的聊天，独立于下方显示屏蔽门控；表情码
@@ -177,23 +177,23 @@ public class FieldChatBoard extends FieldChatBoardBase {
     }
 
     /**
-     * 聊天短时窗去重：同一发送编号 + 相同文本在 {@link #CHAT_DEDUP_MS} 内
-     * 只接受第一条（服务端重复广播/重复送达时弹幕不再出两条）。
+     * 观战发言短时窗去重：同一发送编号 + 相同文本在 {@link #OBSERVER_CHAT_DEDUP_MS} 内
+     * 只接受第一条（服务端重复广播时弹幕不再出两条）。
      */
-    private boolean isDuplicateIncomingChat(int playerType, String message) {
+    private boolean isDuplicateObserverChat(int playerType, String message) {
         long now = System.currentTimeMillis();
-        while (!recentChats.isEmpty()
-                && now - recentChats.peekFirst().at > CHAT_DEDUP_MS) {
-            recentChats.removeFirst();
+        while (!recentObserverChats.isEmpty()
+                && now - recentObserverChats.peekFirst().at > OBSERVER_CHAT_DEDUP_MS) {
+            recentObserverChats.removeFirst();
         }
-        for (ChatDedupMark mark : recentChats) {
+        for (ObserverChatMark mark : recentObserverChats) {
             if (mark.type == playerType && mark.text.equals(message)) {
                 return true;
             }
         }
-        recentChats.addLast(new ChatDedupMark(playerType, message, now));
-        while (recentChats.size() > 32) {
-            recentChats.removeFirst();
+        recentObserverChats.addLast(new ObserverChatMark(playerType, message, now));
+        while (recentObserverChats.size() > 16) {
+            recentObserverChats.removeFirst();
         }
         return false;
     }
@@ -622,7 +622,7 @@ public class FieldChatBoard extends FieldChatBoardBase {
     public void clearChatMessages() {
         myChatLines.clear();
         opChatLines.clear();
-        recentChats.clear();
+        recentObserverChats.clear();
         clearDanmaku();   // clearChatMessages() 末尾：停止聊天时清空弹幕
         if (ctl.tvChatMessage1 != null) {
             ctl.tvChatMessage1.setText("");
