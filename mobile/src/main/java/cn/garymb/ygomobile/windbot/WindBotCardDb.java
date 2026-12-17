@@ -19,10 +19,10 @@ import ocgcore.MultiLangData;
 /**
  * windbot 合并卡库（用户规格）：libwindbot.so 的 NamedCardsManager 只认单一 SQLite 文件，
  * 而人机（P2 等 AI 席位）与人机测试用到的卡池必须与主程序一致——以 assets 内对应资料语言的
- * cards.cdb 为基座，再并入 files/ygocore 根目录的本地主库与散 cdb、expansions 的散 cdb，
+ * cards.cdb 为基座，再并入 files/ygocore 的本地主库与 expansions 的散 cdb，
  * 以及根目录/expansions 下 zip、ypk 档案内的 cdb。同名卡「后并入覆盖先并入」，并入次序与
  * 主程序卡池优先级一致（低→高）：assets 语言主库（基座）→ 本地主库覆盖 → 卡包档案
- * （包名升序，靠后名包覆盖靠前）→ 散 cdb（最高），与 CardManager.loadCards 同口径。
+ * （包名升序，靠后名包覆盖靠前）→ expansions 散 cdb（最高），与 CardManager.loadCards 同口径。
  *
  * <p>并库不用 ATTACH：Android SQLiteDatabase 对 ATTACH DATABASE 的支持随版本/ROM 不稳定
  * （部分构建直接抛异常），一旦全部源被静默跳过，windbot 侧 Deck.AddNewCard 会把查不到的
@@ -88,8 +88,8 @@ public final class WindBotCardDb {
                     SQLiteDatabase.CREATE_IF_NECESSARY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
             long base = countRows(db);
             Log.i(TAG, "merged db seeded from asset cdb: " + base + " 行 datas");
-            // 2) 本地主库覆盖：files/ygocore/data/cards.cdb（用户手动放置/补丁落地时优先于 asset）
-            mergeSource(db, new File(settings.getDataBasePath(), Constants.DATABASE_NAME));
+            // 2) 本地主库覆盖：files/ygocore/cards.cdb（用户手动放置/补丁落地时优先于 asset）
+            mergeSource(db, settings.getDatabaseFile());
             if (settings.isReadExpansions()) {
                 File root = new File(settings.getResourcePath());
                 File expansions = new File(root, Constants.CORE_EXPANSIONS);
@@ -123,9 +123,10 @@ public final class WindBotCardDb {
                         }
                     }
                 }
-                // 4) 散 cdb（ygocore 根目录与 expansions 下的 *.cdb）：最后并入，优先级最高
+                // 4) 散 cdb（仅 expansions 下的 *.cdb）：最后并入，优先级最高；
+                //    本地主库 files/ygocore/cards.cdb 已在第 2 步并入，不得再作根目录散 cdb 扫一遍，
+                //    否则会反过来覆盖卡包里的同 ID 卡片
                 List<File> looseCdbs = new ArrayList<>();
-                addLooseCdbs(root, looseCdbs);
                 addLooseCdbs(expansions, looseCdbs);
                 sortByNameAsc(looseCdbs);
                 Log.i(TAG, "loose cdbs found: " + looseCdbs.size());
@@ -223,8 +224,8 @@ public final class WindBotCardDb {
                     SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
             main.beginTransaction();
             try {
-                long datas = copyRows(srcDb, main, DATAS_SELECT, DATAS_INSERT, DATAS_COLUMNS.length);
-                long texts = copyRows(srcDb, main, TEXTS_SELECT, TEXTS_INSERT, 3);
+                long datas = copyRows(srcDb, main, DATAS_SELECT, DATAS_INSERT, DATAS_COLUMNS.length, false);
+                long texts = copyRows(srcDb, main, TEXTS_SELECT, TEXTS_INSERT, 3, true);
                 Log.i(TAG, "merge cdb: " + src.getName() + " datas=" + datas + " texts=" + texts);
                 main.setTransactionSuccessful();
             } finally {
@@ -242,9 +243,14 @@ public final class WindBotCardDb {
         }
     }
 
-    /** 按列序把源查询结果逐行绑定写入目标表（NULL/整型/浮点/字符串/块 五型直转）。 */
+    /**
+     * 按列序把源查询结果逐行绑定写入目标表；NULL 不能原样写入合并库：
+     * WindBot 的 Mono.Data.Sqlite 用例按强类型读取（GetInt32/GetInt64/GetString），
+     * 个别扩展库字段为 NULL 会导致整个 WindBot 初始化失败，故 datas 的 NULL 归 0、
+     * texts 的 NULL 归 ""
+     */
     private static long copyRows(SQLiteDatabase src, SQLiteDatabase main,
-                                 String select, String insert, int columns) {
+                                 String select, String insert, int columns, boolean textValues) {
         SQLiteStatement stmt = main.compileStatement(insert);
         long n = 0;
         try (Cursor c = src.rawQuery(select, null)) {
@@ -252,11 +258,19 @@ public final class WindBotCardDb {
                 return 0;
             }
             while (c.moveToNext()) {
+                // id 为空的行无法构成卡牌记录，跳过
+                if (c.isNull(0)) {
+                    continue;
+                }
                 stmt.clearBindings();
                 for (int i = 0; i < columns; i++) {
                     int slot = i + 1;
                     if (c.isNull(i)) {
-                        stmt.bindNull(slot);
+                        if (textValues && i > 0) {
+                            stmt.bindString(slot, "");
+                        } else {
+                            stmt.bindLong(slot, 0);
+                        }
                         continue;
                     }
                     switch (c.getType(i)) {
