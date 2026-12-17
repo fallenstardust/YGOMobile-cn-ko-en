@@ -422,8 +422,16 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				if(bot.select_deckfile) {
 					wchar_t botdeck[256];
 					DeckManager::GetDeckFile(botdeck, mainGame->cbBotDeckCategory, mainGame->cbBotDeck);
+					// 人机卡组仅存于 APK assets（data/windbot/Decks），WindBot 侧带路径 DeckFile 默认按本地资源目录
+					// 解析会找不到文件，须改传 /assets/ 虚拟路径由 AssetManager 直读（与 Java 侧人机自选卡组一致）
+					const wchar_t* deckarg = botdeck;
+					wchar_t assetdeck[256];
+					if(!mywcsncasecmp(botdeck, L"./windbot/Decks/", 16)) {
+						myswprintf(assetdeck, L"/assets/data/windbot/Decks/%ls", botdeck + 16);
+						deckarg = assetdeck;
+					}
 					// 卡组文件名中的单引号未转义，DeckFile 须放在最后，供 AndroidEntry 识别结束引号。
-					myswprintf(wargs, L"%ls%ls Port=%d DeckFile='%ls'", bot.command, hand, mainGame->gameConf.serverport, botdeck);
+					myswprintf(wargs, L"%ls%ls Port=%d DeckFile='%ls'", bot.command, hand, mainGame->gameConf.serverport, deckarg);
 				} else {
 					myswprintf(wargs, L"%ls%ls Port=%d", bot.command, hand, mainGame->gameConf.serverport);
 				}
