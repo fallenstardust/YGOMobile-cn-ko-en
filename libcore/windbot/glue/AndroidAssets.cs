@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.Win32.SafeHandles;
 
 namespace WindBot
 {
@@ -11,9 +10,8 @@ namespace WindBot
     /// assets 内的人机卡组（data/windbot/Decks）与对话（data/windbot/Dialogs），
     /// 不再依赖 files/ygocore/windbot 下的本地副本。
     /// <para>
-    /// 标准库 Game/AI/Dialogs.cs 要求 Program.ReadFile 返回 FileStream，因此读出资产字节后
-    /// 写入匿名文件描述符（API 30+ 用 memfd_create，更低版本退回 cache 目录中创建后立即 unlink 的
-    /// 临时文件），再包装成只读 FileStream 交付。
+    /// 上游 Program.ReadFile 已返回普通 Stream，读出资产字节后直接包装为只读 MemoryStream
+    /// 交付，不再需要 memfd_create / 临时文件等 FileStream 构造手段。
     /// </para>
     /// 该文件属于 YGOMobile 的 Android 覆盖层，不属于 windbot 标准库。
     /// </summary>
@@ -29,8 +27,6 @@ namespace WindBot
         private const int AAssetModeBuffer = 3;
 
         private static IntPtr _manager;
-        private static string _cacheDir;
-        private static bool _memfdMissing;
 
         [DllImport("libandroid.so", EntryPoint = "AAssetManager_fromJava")]
         private static extern IntPtr FromJava(IntPtr env, IntPtr assetManager);
@@ -47,28 +43,9 @@ namespace WindBot
         [DllImport("libandroid.so", EntryPoint = "AAsset_close")]
         private static extern void CloseAsset(IntPtr asset);
 
-        [DllImport("libc.so", EntryPoint = "memfd_create")]
-        private static extern int MemfdCreate(byte* name, uint flags);
-
-        [DllImport("libc.so", EntryPoint = "mkstemp")]
-        private static extern int MkStemp(byte* template);
-
-        [DllImport("libc.so", EntryPoint = "unlink")]
-        private static extern int Unlink(byte* path);
-
-        [DllImport("libc.so", EntryPoint = "write")]
-        private static extern nint WriteFd(int fd, byte* buffer, nuint count);
-
-        [DllImport("libc.so", EntryPoint = "lseek")]
-        private static extern long LSeek(int fd, long offset, int whence);
-
-        [DllImport("libc.so", EntryPoint = "close")]
-        private static extern int CloseFd(int fd);
-
         /// <summary>初始化并保存进程级 AAssetManager（由 AndroidEntry.InitAndroid 调用）。</summary>
-        public static void Init(IntPtr env, IntPtr assetManager, string cacheDir)
+        public static void Init(IntPtr env, IntPtr assetManager)
         {
-            _cacheDir = cacheDir;
             _manager = IntPtr.Zero;
             if (env == IntPtr.Zero || assetManager == IntPtr.Zero)
             {
@@ -97,21 +74,21 @@ namespace WindBot
         }
 
         /// <summary>读取 assets/data/windbot/&lt;directory&gt;/&lt;filename&gt;</summary>
-        public static FileStream OpenWindbotFile(string directory, string filename)
+        public static Stream OpenWindbotFile(string directory, string filename)
         {
-            return OpenAssetAsFileStream(WindbotAssetDir + "/" + directory + "/" + filename);
+            return OpenAssetAsStream(WindbotAssetDir + "/" + directory + "/" + filename);
         }
 
         /// <summary>读取 Java 虚拟路径对应的 assets 文件</summary>
-        public static FileStream OpenVirtualPath(string virtualPath)
+        public static Stream OpenVirtualPath(string virtualPath)
         {
-            return OpenAssetAsFileStream(virtualPath.Substring(VirtualPrefix.Length));
+            return OpenAssetAsStream(virtualPath.Substring(VirtualPrefix.Length));
         }
 
-        private static FileStream OpenAssetAsFileStream(string assetPath)
+        private static Stream OpenAssetAsStream(string assetPath)
         {
             byte[] data = ReadAllBytes(assetPath);
-            return CreateAnonymousFileStream(data);
+            return new MemoryStream(data, writable: false);
         }
 
         private static byte[] ReadAllBytes(string assetPath)
@@ -157,103 +134,6 @@ namespace WindBot
             finally
             {
                 CloseAsset(asset);
-            }
-        }
-
-        private static FileStream CreateAnonymousFileStream(byte[] data)
-        {
-            int fd = CreateAnonymousFd();
-            try
-            {
-                WriteAll(fd, data);
-                if (LSeek(fd, 0, 0) < 0)
-                    throw new IOException("lseek anonymous asset fd failed");
-            }
-            catch
-            {
-                CloseFd(fd);
-                throw;
-            }
-
-            // 句柄所有权转移给 SafeFileHandle/FileStream，由流关闭时一并 close(fd)
-            var handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
-            try
-            {
-                var stream = new FileStream(handle, FileAccess.Read, 4096, false);
-                try
-                {
-                    stream.Seek(0, SeekOrigin.Begin);
-                }
-                catch
-                {
-                    stream.Dispose();
-                    throw;
-                }
-                return stream;
-            }
-            catch
-            {
-                handle.Dispose();
-                throw;
-            }
-        }
-
-        private static void WriteAll(int fd, byte[] data)
-        {
-            int offset = 0;
-            fixed (byte* ptr = data)
-            {
-                while (offset < data.Length)
-                {
-                    nint written = WriteFd(fd, ptr + offset, (nuint)(data.Length - offset));
-                    if (written <= 0)
-                        throw new IOException("write anonymous asset fd failed: " + written);
-                    offset += (int)written;
-                }
-            }
-        }
-
-        private static int CreateAnonymousFd()
-        {
-            if (!_memfdMissing)
-            {
-                try
-                {
-                    byte[] name = Encoding.UTF8.GetBytes("windbot-asset\0");
-                    fixed (byte* ptr = name)
-                    {
-                        int fd = MemfdCreate(ptr, 0);
-                        if (fd >= 0)
-                            return fd;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // Android 10 以下 bionic 没有 memfd_create 符号（EntryPointNotFoundException），
-                    // 之后统一退回 cache 目录中创建后立即 unlink 的匿名临时文件
-                    _memfdMissing = true;
-                    Logger.WriteLine("AndroidAssets: memfd_create unavailable (" + ex.GetType().Name
-                        + "), fallback to unlinked temp file.");
-                }
-            }
-            return CreateUnlinkedTempFd();
-        }
-
-        private static int CreateUnlinkedTempFd()
-        {
-            if (string.IsNullOrEmpty(_cacheDir))
-                throw new IOException("cacheDir unavailable for windbot asset file");
-
-            string templatePath = Path.Combine(_cacheDir, "wb_XXXXXX");
-            byte[] bytes = Encoding.UTF8.GetBytes(templatePath + "\0");
-            fixed (byte* ptr = bytes)
-            {
-                int fd = MkStemp(ptr);
-                if (fd < 0)
-                    throw new IOException("mkstemp failed for windbot asset file: " + templatePath);
-                // 立即 unlink：进程异常退出也不会在 cache 目录留下临时文件
-                Unlink(ptr);
-                return fd;
             }
         }
     }

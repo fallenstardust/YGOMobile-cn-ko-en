@@ -31,14 +31,14 @@ namespace WindBot
         private static readonly List<BotEntry> _bots = new List<BotEntry>();
 
         public static void InitAndroid(IntPtr env, IntPtr assetManager, string assetPath, string databasePath,
-            string confPath, string cacheDir)
+            string confPath)
         {
             lock (_syncRoot)
             {
                 // Config 静态类已设置默认值，Android 端不使用 useExternalSettings 故无需初始化。
                 // 如将来需修改部分默认配置，可直接在此设置 `Config.<property> = <value>`。
                 Program.AssetPath = assetPath;
-                AndroidAssets.Init(env, assetManager, cacheDir);
+                AndroidAssets.Init(env, assetManager);
                 Program.InitDatas(databasePath);
                 ReadBots(confPath);
             }

@@ -19,7 +19,7 @@ import ocgcore.MultiLangData;
  * windbot 全局监听：
  * RUN_WINDBOT 接收器进程级只注册一次；WindBotNative.initAndroid 每个进程只成功执行一次
  * （重复 init 会在上一轮 bot 线程仍存活时重建牌组/数据库注册表，产生竞态），
- * 仅资源更新后（ResCheckTask han case 0）以 forceReinit=true 强制重初始化。
+ * 仅资源更新后（ResCheckTask 资源检查完成后）以 forceReinit=true 强制重初始化。
  * YGOProActivity 启动时即后台线程调用 {@link #startListening(Context)}，
  * 使人机对战无需等到进入 PlayerWaitingDialog 才初始化，节约时间；
  * 该路径在 MainActivity 已初始化过时会直接跳过 initAndroid。
@@ -93,8 +93,7 @@ public final class WindBotService {
                 sInitialized = WindBotNative.initAndroid(context.getAssets(),
                         settings.getResourcePath(),
                         dbPath,
-                        botConf.getAbsolutePath(),
-                        context.getCacheDir().getAbsolutePath());
+                        botConf.getAbsolutePath());
                 if (!sInitialized) {
                     Log.e(TAG, "init windbot failed, see logcat tag WindBot for the C# exception");
                 }

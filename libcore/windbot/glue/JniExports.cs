@@ -16,15 +16,14 @@ namespace WindBot
 
         [UnmanagedCallersOnly(EntryPoint = JavaPrefix + "initAndroid0")]
         public static int InitAndroid0(IntPtr env, IntPtr clazz, IntPtr assetPath, IntPtr databasePath, IntPtr confPath,
-            IntPtr cacheDir, IntPtr assetManager)
+            IntPtr assetManager)
         {
             try
             {
                 AndroidEntry.InitAndroid(env, assetManager,
                     Jni.ReadUtf8(env, assetPath),
                     Jni.ReadUtf8(env, databasePath),
-                    Jni.ReadUtf8(env, confPath),
-                    Jni.ReadUtf8(env, cacheDir));
+                    Jni.ReadUtf8(env, confPath));
                 return 0;
             }
             catch (Exception ex)
