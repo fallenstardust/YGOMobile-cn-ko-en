@@ -67,6 +67,9 @@ public:
 	static constexpr int MAX_YDK_SIZE = 0x10000;
 
 	void LoadLFListSingle(const char* path);
+	// 内置禁限卡表改为直读 APK assets：本入口解析 IReadFile 读出的内容，不接管 reader 生命周期
+	//（由调用方 drop），与 LoadLFListSingle 共用同一套行解析逻辑
+	void LoadLFListAsset(irr::io::IReadFile* reader);
 	void LoadLFList(irr::android::InitOptions *options);
 	const wchar_t* GetLFListName(unsigned int lfhash);
 	const LFList* GetLFList(unsigned int lfhash);

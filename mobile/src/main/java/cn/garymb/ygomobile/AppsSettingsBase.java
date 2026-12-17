@@ -240,11 +240,13 @@ abstract class AppsSettingsBase {
         // 主资料文件改为按当前资料语言直读 APK assets（native 侧剥 asset: 前缀）：
         //   ygo.ttf → asset:data/fonts/ygo.ttf
         //   strings.conf / bot.conf → asset:<lang>/data/conf/...（<lang> 中文为空、其它为 en/ kor/ es/ jp/ pt/）
+        //   lflist.conf → asset:data/conf/lflist.conf（禁限表不分语言）
         //   single → 中文 asset:data/single、其他语言 asset:en/data/single
         options.mFontPath = Constants.ASSET_FONT_PATH;
         options.mStringsConfPath = MultiLangData.assetStringsConfNativePath();
         options.mBotConfPath = MultiLangData.assetBotConfNativePath();
         options.mSingleAssetPrefix = MultiLangData.assetSingleNativePrefix();
+        options.mLflistConfPath = MultiLangData.assetLflistConfNativePath();
         options.mCardQuality = getCardQuality();
         options.mIsFontAntiAliasEnabled = isFontAntiAlias();
         options.mIsPendulumScaleEnabled = isPendulumScale();

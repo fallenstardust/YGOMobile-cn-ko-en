@@ -116,6 +116,19 @@ public class MultiLangData {
     }
 
     /**
+     * 内置禁限卡表在 assets 内的路径（不带前缀，供 AssetManager 直读）：禁限表不分资料
+     * 语言（只有中资源根的 data/conf/lflist.conf），用户导入/下载的更新表落 expansions/，不走本路径
+     */
+    public static String assetLflistConfPath() {
+        return Constants.ASSETS_PATH + "conf/" + Constants.CORE_LIMIT_PATH;
+    }
+
+    /** 内置禁限卡表的 native asset 路径（带 asset: 前缀，gframe 侧剥前缀后走 IFileSystem 直读） */
+    public static String assetLflistConfNativePath() {
+        return Constants.ASSET_ARCHIVE_PREFIX + assetLflistConfPath();
+    }
+
+    /**
      * 当前资料语言残局目录在 assets 内的前缀（不带 asset: 前缀，供 Java UI / native scriptReader）：
      * <ul>
      *   <li>中文 (index 0) → {@code data/single}（即 asset/data/single）</li>

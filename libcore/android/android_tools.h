@@ -57,6 +57,8 @@ public:
 	inline const irr::io::path& getFontPath() const { return m_font_path; }
 	inline const irr::io::path& getStringsConfPath() const { return m_strings_conf_path; }
 	inline const irr::io::path& getBotConfPath() const { return m_bot_conf_path; }
+	// 内置禁限卡表在 assets 内的路径（不分语言，恒为 asset:data/conf/lflist.conf）
+	inline const irr::io::path& getLflistConfPath() const { return m_lflist_conf_path; }
 	// 当前资料语言残局目录在 assets 内的前缀（带 asset: 前缀，
 	// 中文 asset:data/single、其他 asset:en/data/single）
 	inline const irr::io::path& getSingleAssetPrefix() const { return m_single_asset_prefix; }
@@ -90,6 +92,7 @@ private:
 	irr::io::path m_font_path;
 	irr::io::path m_strings_conf_path;
 	irr::io::path m_bot_conf_path;
+	irr::io::path m_lflist_conf_path;
 	irr::io::path m_single_asset_prefix;
 };
 
