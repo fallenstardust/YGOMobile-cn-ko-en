@@ -40,6 +40,7 @@ import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerAdapter;
 import cn.garymb.ygomobile.ui.adapters.SimpleSpinnerItem;
 import cn.garymb.ygomobile.utils.BotUtil;
+import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.DialogWindowHost;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.PuzzleUtil;
@@ -130,6 +131,9 @@ public class SingleModeDialog {
     /** P2 卡组按钮打开的卡组选择子窗：它以独立窗口/父窗 overlay 形式呈现，不随本弹窗关闭与切页
      *  自动收起，须由本引用主动关闭 */
     private DeckSelectorDialog botDeckSelectorDialog;
+    /** 本次显示（show/reshow 之间算一次）内是否已把首次手工选择的 P2 卡组写入 lastcategory/lastdeck；
+     *  同一次显示内再次改选 P2 卡组只改变 AI 席位卡组，不再覆盖玩家最后使用卡组。 */
+    private boolean p2DeckLastDeckSaved;
 
     public SingleModeDialog(Context context, OnSingleModeListener listener) {
         this.context = context;
@@ -286,6 +290,10 @@ public class SingleModeDialog {
         tagBotDeckCell = layoutBotP2Deck;
         // 卡组按钮文字随按钮宽高变化重新适配字号（首次布局、横竖屏切换）
         btnSelectDeck.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitBotDeckButtonTextSize());
+        // “上次卡组”基线须先于首次选择结构建立载入：applyBotListSelectMode 会按 ② 席位回写基线，
+        // 载入晚于它时基线会被空的席位值冲掉，表现为 P2 卡组按钮不显示 lastdeck、确定时 AI 拿到空卡组
+        loadLastDeckInfo();
+        p2DeckLastDeckSaved = false;
         applyBotListSelectMode(false, -1);
         // 选 TAG 时初始基本分自动改为 16000（两队四人、每人 8000），选其他赛型回到 8000；
         // 同时切换人机列表的单选/复选态（TAG 需选 1~3 个 AI 填三个席位）
@@ -358,8 +366,6 @@ public class SingleModeDialog {
         layoutBotPuzzle.setVisibility(View.VISIBLE);
         layoutSolo.setVisibility(View.GONE);
 
-        loadLastDeckInfo();
-
         btnSelectDeck.setOnClickListener(v -> {
             // 需要卡组的席位（按席位顺序）：单选赛型至多 1 席；TAG 下 P2 可能补位占 2~3 席
             final List<Integer> slots = deckSeatSlots(selectedPosition[0]);
@@ -398,6 +404,7 @@ public class SingleModeDialog {
                     selectedDeckPath = deckPath;
                     selectedDeckName = deckName;
                     selectedDeckCategory = categoryName;
+                    saveP2DeckAsLastDeckOnce(deckPath);
                     updateBotDeckButton(selectedPosition[0]);
                 }
 
@@ -416,6 +423,7 @@ public class SingleModeDialog {
                         selectedDeckPath = deckPaths.get(0);
                         selectedDeckName = deckNames.isEmpty() || deckNames.get(0) == null ? "" : deckNames.get(0);
                         selectedDeckCategory = categoryNames.isEmpty() || categoryNames.get(0) == null ? "" : categoryNames.get(0);
+                        saveP2DeckAsLastDeckOnce(deckPaths.get(0));
                     }
                     updateBotDeckButton(selectedPosition[0]);
                 }
@@ -617,15 +625,19 @@ public class SingleModeDialog {
                     }
                     int selected = botSelectionOrder.size();
                     for (int k = 0; k < TAG_BOT_SEATS; k++) {
-                        appendBotSeat(botList.get(botSelectionOrder.get(k % selected)), aiOnlyScissors, k,
-                                botCommands, deckFiles);
+                        if (!appendBotSeat(botList.get(botSelectionOrder.get(k % selected)), aiOnlyScissors, k,
+                                botCommands, deckFiles)) {
+                            return;
+                        }
                     }
                 } else {
                     if (selectedPosition[0] >= botList.size()) {
                         SafeToast.show(context, mStringManager.getSystemString(1421, "无效的AI选择"), Toast.LENGTH_SHORT);
                         return;
                     }
-                    appendBotSeat(botList.get(selectedPosition[0]), aiOnlyScissors, 0, botCommands, deckFiles);
+                    if (!appendBotSeat(botList.get(selectedPosition[0]), aiOnlyScissors, 0, botCommands, deckFiles)) {
+                        return;
+                    }
                 }
 
                 // 人机对战建主：内部跳转关闭本弹窗并抑制 dismiss → restoreMainMenu，
@@ -745,18 +757,47 @@ public class SingleModeDialog {
         return aiOnlyScissors ? command + " Hand=1" : command;
     }
 
-    /** 追加一个待拉起的人机席位：仅支持自选卡组(SELECT_DECKFILE)的 AI 带走该席位所选卡组，其余用 bot.conf 内置卡组 */
-    private void appendBotSeat(BotUtil.BotInfo bot, boolean aiOnlyScissors, int seatSlot,
-                               List<String> botCommands, List<String> deckFiles) {
+    /**
+     * 追加一个待拉起的人机席位：仅支持自选卡组(SELECT_DECKFILE)的 AI 带走该席位卡组，其余用
+     * bot.conf 内置卡组（空串）。需要卡组却拿不到可用 ydk 时直接失败并提示：这类 AI 没有卡组
+     * 会连入房间又随即退出，建出一个空房间。
+     *
+     * @return 席位可用返回 true；缺卡组返回 false（已提示，调用方中止建主）
+     */
+    private boolean appendBotSeat(BotUtil.BotInfo bot, boolean aiOnlyScissors, int seatSlot,
+                                  List<String> botCommands, List<String> deckFiles) {
+        String deckPath = "";
+        if (bot.supportsDeckSelection && seatSlot >= 0 && seatSlot < botSeatDeckPaths.length) {
+            deckPath = seatDeckPath(seatSlot);
+            if (deckPath.isEmpty()) {
+                SafeToast.show(context, mStringManager.getSystemString(1301, "请先选择卡组"), Toast.LENGTH_SHORT);
+                return false;
+            }
+        }
         botCommands.add(botCommandOf(bot, aiOnlyScissors));
-        boolean takeDeck = bot.supportsDeckSelection && seatSlot >= 0 && seatSlot < botSeatDeckPaths.length;
-        deckFiles.add(takeDeck ? botSeatDeckPaths[seatSlot] : "");
+        deckFiles.add(deckPath);
+        return true;
+    }
+
+    /** 席位最终生效的卡组路径：席位上点选过的优先，为空或已失效时回退“上次卡组”基线，仍不可用返回空串 */
+    private String seatDeckPath(int seatSlot) {
+        String path = botSeatDeckPaths[seatSlot];
+        if (isBotUsableDeck(path)) return path;
+        return isBotUsableDeck(selectedDeckPath) ? selectedDeckPath : "";
+    }
+
+    /**
+     * 该 ydk 能否直接交给人机作为 DeckFile：需读得到，且不是压缩包内引用路径
+     *（{@code xxx.zip!/pack/x.ydk} 只有 Java 侧能解，WindBot 拿到只会卡组加载失败而退房）。
+     */
+    private static boolean isBotUsableDeck(String path) {
+        return !TextUtils.isEmpty(path) && !DeckUtil.isArchiveYdk(path) && DeckUtil.ydkExists(path);
     }
 
     /**
      * 切换人机列表选择方式（单选 ⇄ TAG 复选），切换时**保留已选条目**：
      * 进入 TAG 时把当前单选项作为复选首位（即 ② 席位）；离开 TAG 时把原 ② 席位（复选序首位）
-     * 保留为单选，且单选卡组自动改为 ② 席位已选的卡组。
+     * 保留为单选，且 ② 席位已有卡组时单选卡组随之改为它（没有则沿用“上次卡组”基线）。
      *
      * @param selectedPosition 当前单选位置（botList 原始下标；TAG 复选下传首个已选项或 -1）
      * @return 切换后应使用的单选位置（botList 原始下标）
@@ -772,12 +813,16 @@ public class SingleModeDialog {
                 botSelectionOrder.add(keep);
             }
         } else {
-            // 复选 → 单选：保留 ② 席位，单选卡组同步改为 ② 席位已选的卡组（未选则为空）
+            // 复选 → 单选：保留 ② 席位，单选卡组同步改为 ② 席位已选的卡组；
+            // ② 席位还没有卡组时保留“上次卡组”基线——切页签与切决斗模式的下拉回调都走这里，
+            // 无条件用空席位值覆盖会把刚载入的 lastdeck 抹掉（按钮回到“选择卡组”）
             keep = botSelectionOrder.isEmpty() ? -1 : botSelectionOrder.get(0);
             botSelectionOrder.clear();
-            selectedDeckPath = botSeatDeckPaths[0];
-            selectedDeckName = botSeatDeckNames[0];
-            selectedDeckCategory = botSeatDeckCategories[0];
+            if (!TextUtils.isEmpty(botSeatDeckPaths[0])) {
+                selectedDeckPath = botSeatDeckPaths[0];
+                selectedDeckName = botSeatDeckNames[0];
+                selectedDeckCategory = botSeatDeckCategories[0];
+            }
         }
         // 清一次复选集合再按需开启，避免上一轮复选高亮残留；高亮位置由 refreshBotListDisplay
         // 按原始下标统一映射（收藏重排后原位置已失效）
@@ -1011,11 +1056,34 @@ public class SingleModeDialog {
         return tv;
     }
 
+    /**
+     * 载入“上次卡组”作为 P2 默认卡组基线：lastdeck 指向的 ydk 读不到（被改名/删除、或卡在
+     * 压缩包内）时按未选处理，避免按钮显示一个用不了的卡组名、确定后 AI 拿到无效 DeckFile
+     * 而连入房间又随即退出。
+     */
     private void loadLastDeckInfo() {
         AppsSettings settings = AppsSettings.get();
-        selectedDeckCategory = settings.getLastCategory();
-        selectedDeckName = settings.getLastDeckName();
-        selectedDeckPath = settings.getLastDeckPath();
+        String category = settings.getLastCategory();
+        String name = settings.getLastDeckName();
+        String path = settings.getLastDeckPath();
+        if (TextUtils.isEmpty(name) || !isBotUsableDeck(path)) {
+            category = "";
+            name = "";
+            path = "";
+        }
+        selectedDeckCategory = category;
+        selectedDeckName = name;
+        selectedDeckPath = path;
+    }
+
+    /**
+     * 首次手工选择 P2 卡组时写入 lastcategory/lastdeck，使人机模式默认卡组与该 P2 卡组一致；
+     * 同一次显示内再次改选 P2 卡组不再覆盖玩家最后使用卡组（下次显示重新计首次）。
+     */
+    private void saveP2DeckAsLastDeckOnce(String deckPath) {
+        if (p2DeckLastDeckSaved || !isBotUsableDeck(deckPath)) return;
+        AppsSettings.get().setLastDeckPath(deckPath);
+        p2DeckLastDeckSaved = true;
     }
 
     /**
@@ -1052,12 +1120,27 @@ public class SingleModeDialog {
     /** 重新显示此前隐藏的对话框：不重新 inflate/不重读 bot、残局列表，回到关闭前选择状态 */
     public void reshow(View anchorView) {
         if (windowHost == null || windowHost.isShowing()) return;
+        // 每次显示都重读“上次卡组”并重新计首次写入闸门：本窗实例跨关闭长期复用，只在 show()
+        // 里载入的话，lastdeck 在选卡组窗/等待界面被改写后本窗永远看不到，P2 按钮也不回显 lastdeck
+        loadLastDeckInfo();
+        p2DeckLastDeckSaved = false;
         // 收藏记录可能在关闭期间由其他入口（如 /ai 呼叫弹窗）变更：停在人机页时重排一次，
         // 保证每次显示收藏项都置顶；残局页不动，避免误把 P2 卡组单元重新显示出来
         if (tagBotListView != null && tagBotListView.getAdapter() == tagBotAdapter) {
+            fillEmptyBotSeatDecks(selectedBotIndex);
             refreshBotListDisplay(selectedBotIndex);
         }
         windowHost.show();
+    }
+
+    /** 把当前需要卡组但还空着的席位按“上次卡组”基线补齐（已在席位上点选过的保留） */
+    private void fillEmptyBotSeatDecks(int selectedPosition) {
+        for (int slot : deckSeatSlots(selectedPosition)) {
+            if (!TextUtils.isEmpty(botSeatDeckPaths[slot])) continue;
+            botSeatDeckPaths[slot] = selectedDeckPath;
+            botSeatDeckNames[slot] = selectedDeckName;
+            botSeatDeckCategories[slot] = selectedDeckCategory;
+        }
     }
 
     /** 内部跳转（人机对战建主进入玩家等待界面）：抑制外部 dismiss 回调后关闭，
