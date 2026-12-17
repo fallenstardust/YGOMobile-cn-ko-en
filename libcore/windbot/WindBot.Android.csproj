@@ -16,11 +16,12 @@
 
     约束：windbot 标准库（默认 ../../../windbot）保持零改动，便于随时同步上游；
     Server.cs 不参与编译，Android 通过 JNI 启动机器人；
-    需要 Android 适配的 3 个文件通过 Exclude 排除，由本目录 glue/ 提供等价实现：
-      Program.cs -> glue/AndroidProgram.cs     （Android 资源路径 + 线程入口）
-      Logger.cs  -> glue/AndroidLogger.cs      （logcat 输出，避免桌面 Console 颜色）
-      Game/AI/DecksManager.cs -> glue/AndroidDecksManager.cs
-                     （NativeAOT 下只对 Executor 子类读取 [Deck]，规避设计器特性异常）
+    需要 Android 适配的 4 个文件通过 Exclude 排除，由本目录 glue/ 提供等价实现：
+      Program.cs             -> glue/AndroidProgram.cs       （Android 资源路径 + 线程入口 + 多库路径解析）
+      Logger.cs              -> glue/AndroidLogger.cs        （logcat 输出，避免桌面 Console 颜色）
+      Game/AI/DecksManager.cs -> glue/AndroidDecksManager.cs （NativeAOT 下只对 Executor 子类读取 [Deck]，规避设计器特性异常）
+      YGOSharp.OCGWrapper/NamedCardsManager.cs -> glue/AndroidNamedCardsManager.cs
+                     （多库顺序加载：后入库同 ID 覆盖先入库，LEFT JOIN + COALESCE 处理 NULL 与缺 texts 行）
 
     用法（编译命令见同目录 Makefile，由 libcore/build.gradle 调用）：
       make -f libcore/windbot/Makefile windbot-arm64
@@ -65,7 +66,7 @@
   <ItemGroup>
     <!-- 标准库源码（排除 Android 适配文件） -->
     <Compile Include="$(WindbotSourceDir)/**/*.cs"
-             Exclude="$(WindbotSourceDir)/Program.cs;$(WindbotSourceDir)/Logger.cs;$(WindbotSourceDir)/Server.cs;$(WindbotSourceDir)/Game/AI/DecksManager.cs;$(WindbotSourceDir)/Android/**/*.cs;$(WindbotSourceDir)/BotWrapper/**/*.cs;$(WindbotSourceDir)/Properties/AssemblyInfo.cs;$(WindbotSourceDir)/bin/**/*.cs;$(WindbotSourceDir)/obj/**/*.cs" />
+             Exclude="$(WindbotSourceDir)/Program.cs;$(WindbotSourceDir)/Logger.cs;$(WindbotSourceDir)/Server.cs;$(WindbotSourceDir)/Game/AI/DecksManager.cs;$(WindbotSourceDir)/YGOSharp.OCGWrapper/NamedCardsManager.cs;$(WindbotSourceDir)/Android/**/*.cs;$(WindbotSourceDir)/BotWrapper/**/*.cs;$(WindbotSourceDir)/Properties/AssemblyInfo.cs;$(WindbotSourceDir)/bin/**/*.cs;$(WindbotSourceDir)/obj/**/*.cs" />
     <!-- Android 覆盖层 -->
     <Compile Include="glue/**/*.cs" />
     <EmbeddedResource Include="$(WindbotSourceDir)/ThirdParty/Mono.Data.Sqlite/resources/SR.resx"

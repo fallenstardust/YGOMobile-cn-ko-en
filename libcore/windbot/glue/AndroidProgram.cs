@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using WindBot.Game;
@@ -24,16 +25,33 @@ namespace WindBot
         // Android 资源根目录；为空时按桌面端相对路径查找
         internal static string AssetPath;
 
-        public static void InitDatas(string databasePath)
+        /// <summary>
+        /// 初始化卡片数据库。
+        /// <param name="databasePaths"/>
+        /// 接受分号（;）分隔的多个 cdb 绝对路径列表，按数组顺序低→高优先级加载（后入库同 ID 覆盖先入库）。
+        /// 单个文件路径也可（只有一个元素的列表）保持与旧接口兼容。
+        /// </summary>
+        public static void InitDatas(string databasePaths)
         {
             DecksManager.Init();
-            string absolutePath = Path.GetFullPath(databasePath);
-            if (!File.Exists(absolutePath))
+            // 按分号分割并解析为绝对路径；过滤不存在的文件
+            var validPaths = new List<string>();
+            foreach (string raw in databasePaths.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
-                Logger.WriteErrorLine("Can't find cards database file.", null);
-                throw new FileNotFoundException("Can't find cards database file: " + absolutePath);
+                string trimmed = raw.Trim();
+                if (trimmed.Length == 0) continue;
+                string absolute = Path.GetFullPath(trimmed);
+                if (File.Exists(absolute))
+                    validPaths.Add(absolute);
+                else
+                    Logger.DebugWriteLine("InitDatas: skip missing cdb " + absolute);
             }
-            NamedCardsManager.Init(absolutePath);
+            if (validPaths.Count == 0)
+            {
+                Logger.WriteErrorLine("Can't find any cards database file in: " + databasePaths, null);
+                throw new FileNotFoundException("Can't find any cards database file: " + databasePaths);
+            }
+            NamedCardsManager.Init(validPaths.ToArray());
         }
 
         /// <summary>单个机器人实例的主循环（行为与上游 Program.Run 一致）。</summary>
