@@ -8,7 +8,6 @@ import static cn.garymb.ygomobile.Constants.ASSETS_PATH;
 import static cn.garymb.ygomobile.Constants.ASSETS_PT;
 import static cn.garymb.ygomobile.Constants.BOT_CONF;
 import static cn.garymb.ygomobile.Constants.CORE_BOT_CONF_PATH;
-import static cn.garymb.ygomobile.Constants.CORE_LIMIT_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_SINGLE_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_STRING_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_SYSTEM_PATH;
@@ -61,7 +60,6 @@ import cn.garymb.ygomobile.utils.SystemUtils;
 import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
-import ocgcore.LimitManager;
 
 public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     public static final int ERROR_NONE = 0;
@@ -683,7 +681,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             //老安装里解压落地的 script/ 目录：让位给档案直读，顺便回占的 31.5MB
             pruneLegacyScriptsDir(resPath, unit);
         });
-        mCdbUnit = addUnit(R.string.cards_cdb, W_LANGUAGE, (unit) -> copyLanguageData(true, unit));
+        mCdbUnit = addUnit(R.string.cards_cdb, W_LANGUAGE, (unit) -> copyLanguageData(unit));
         addUnit(R.string.tip_new_deck, W_CARDS, (unit) -> {
             if (!needsUpdate) {
                 return;
@@ -744,33 +742,33 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
      * 按系统语言（或用户在设置里指定的资料语言）复制 cdb/残局/配置；进度全部归到 {@code unit}
      * 名下（数据库 0–0.4、残局 0.4–0.7、配置 0.7–1.0）
      */
-    private void copyLanguageData(boolean needsUpdate, int unit) throws IOException {
+    private void copyLanguageData(int unit) throws IOException {
         String language = mContext.getResources().getConfiguration().locale.getLanguage();
         if (language.isEmpty()) {
             return;
         }
         if (mSettings.getDataLanguage() == -1) {
             if (language.equals(languageEnum.Chinese.name)) {
-                copyCnData(needsUpdate, unit);
+                copyCnData(unit);
             } else if (language.equals(languageEnum.Korean.name)) {
-                copyKorData(needsUpdate, unit);
+                copyKorData(unit);
             } else if (language.equals(languageEnum.Spanish.name)) {
-                copyEsData(needsUpdate, unit);
+                copyEsData(unit);
             } else if (language.equals(languageEnum.Japanese.name)) {
-                copyJpData(needsUpdate, unit);
+                copyJpData(unit);
             } else if (language.equals(languageEnum.Portuguese.name)) {
-                copyPtData(needsUpdate, unit);
+                copyPtData(unit);
             } else {
-                copyEnData(needsUpdate, unit);
+                copyEnData(unit);
             }
             return;
         }
-        if (mSettings.getDataLanguage() == languageEnum.Chinese.code) copyCnData(needsUpdate, unit);
-        if (mSettings.getDataLanguage() == languageEnum.Korean.code) copyKorData(needsUpdate, unit);
-        if (mSettings.getDataLanguage() == languageEnum.English.code) copyEnData(needsUpdate, unit);
-        if (mSettings.getDataLanguage() == languageEnum.Spanish.code) copyEsData(needsUpdate, unit);
-        if (mSettings.getDataLanguage() == languageEnum.Japanese.code) copyJpData(needsUpdate, unit);
-        if (mSettings.getDataLanguage() == languageEnum.Portuguese.code) copyPtData(needsUpdate, unit);
+        if (mSettings.getDataLanguage() == languageEnum.Chinese.code) copyCnData(unit);
+        if (mSettings.getDataLanguage() == languageEnum.Korean.code) copyKorData(unit);
+        if (mSettings.getDataLanguage() == languageEnum.English.code) copyEnData(unit);
+        if (mSettings.getDataLanguage() == languageEnum.Spanish.code) copyEsData(unit);
+        if (mSettings.getDataLanguage() == languageEnum.Japanese.code) copyJpData(unit);
+        if (mSettings.getDataLanguage() == languageEnum.Portuguese.code) copyPtData(unit);
     }
 
     /**
@@ -844,54 +842,54 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         }
     }
 
-    public int copyCnData(Boolean needsUpdate, int unit) throws IOException {
+    public int copyCnData(int unit) throws IOException {
         // 用户确认：cards.cdb / strings.conf / bot.conf / fonts 不再拷贝，
         // native 与 Java 侧按当前资料语言直读 APK assets；残局 single/ 同口径不再拷贝，
         // UI 直接列 asset:data/single。
-        // 本方法只回收旧版落地副本与拷贝与语言无关的 system.conf / lflist.conf
+        // 本方法只回收旧版落地副本与拷贝与语言无关的 system.conf（禁限表也已改为直读 assets）
         cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), unit);
         mSettings.setDataLanguage(languageEnum.Chinese.code);
         return ERROR_NONE;
     }
 
-    public int copyEnData(Boolean needsUpdate, int unit) throws IOException {
+    public int copyEnData(int unit) throws IOException {
         cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), unit);
         mSettings.setDataLanguage(languageEnum.English.code);
         return ERROR_NONE;
     }
 
-    public int copyKorData(Boolean needsUpdate, int unit) throws IOException {
+    public int copyKorData(int unit) throws IOException {
         cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), unit);
         mSettings.setDataLanguage(languageEnum.Korean.code);
         return ERROR_NONE;
     }
 
-    public int copyEsData(Boolean needsUpdate, int unit) throws IOException {
+    public int copyEsData(int unit) throws IOException {
         cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), unit);
         mSettings.setDataLanguage(languageEnum.Spanish.code);
         return ERROR_NONE;
     }
 
-    public int copyJpData(Boolean needsUpdate, int unit) throws IOException {
+    public int copyJpData(int unit) throws IOException {
         cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), unit);
         mSettings.setDataLanguage(languageEnum.Japanese.code);
         return ERROR_NONE;
     }
 
-    public int copyPtData(Boolean needsUpdate, int unit) throws IOException {
+    public int copyPtData(int unit) throws IOException {
         cleanupLegacyLocalResources();
         advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), needsUpdate, unit);
+        copyStaticCoreConf(mSettings.getResourcePath(), unit);
         mSettings.setDataLanguage(languageEnum.Portuguese.code);
         return ERROR_NONE;
     }
@@ -961,69 +959,15 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     }
 
     /**
-     * 复制与资料语言无关的两个本地配置：system.conf（首次）与 lflist.conf（升级）。
-     * strings.conf / bot.conf 已改为 native 与 Java 直读 APK assets，本方法不再处理；
-     * {@code unit} 非负时把本方法占的语言单元区间 0.7–1.0 再细分
-     *（system 0.70–0.76、禁卡表 0.76–1.00）
+     * 复制与资料语言无关的本地配置：只剩 system.conf（首次）。
+     * strings.conf / bot.conf / lflist.conf 已改为 native 与 Java 直读 APK assets，本方法不再处理；
+     * {@code unit} 非负时把本方法占的语言单元区间 0.7–1.0 全给 system.conf
      */
-    private int copyStaticCoreConf(String toPath, boolean needsUpdate, int unit) throws IOException {
+    private int copyStaticCoreConf(String toPath, int unit) throws IOException {
         File systemfile = new File(mSettings.getResourcePath(), CORE_SYSTEM_PATH);
         if (!systemfile.exists()) {
             IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_SYSTEM_PATH,
-                    toPath, false, progressRange(unit, 0.7, 0.76));
-        }
-
-        // 在更新禁卡表之前，先保存旧的内置禁卡表列表的第一个名称和最后使用的禁卡表名称
-        String oldBuiltInFirstLimitName = null;
-        String lastUsedLimit = null;
-        if (needsUpdate) {
-            // 获取旧的内置禁卡表（通过临时读取当前的 CORE_LIMIT_PATH 文件）
-            File currentBuiltInFile = new File(mSettings.getResourcePath(), Constants.CORE_LIMIT_PATH);
-            if (currentBuiltInFile.exists()) {
-                try {
-                    LimitManager tempOldBuiltInManager = new LimitManager();
-                    tempOldBuiltInManager.loadFile(currentBuiltInFile);
-
-                    if (!tempOldBuiltInManager.getLimitNames().isEmpty()) {
-                        oldBuiltInFirstLimitName = tempOldBuiltInManager.getLimitNames().get(0);
-                    }
-                    tempOldBuiltInManager.close();
-                } catch (Exception e) {
-                    LogUtil.e(TAG, "Error reading old built-in limit list", e);
-                }
-            }
-
-            lastUsedLimit = AppsSettings.get().getLastLimit();
-        }
-
-        IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_LIMIT_PATH, toPath,
-                needsUpdate, progressRange(unit, 0.76, 1));
-
-        // 如果更新了禁卡表，检查并调整最后使用的禁卡表
-        if (needsUpdate && oldBuiltInFirstLimitName != null && lastUsedLimit != null) {
-            // 判断最后使用的禁卡表是否是内置的第一个禁卡表
-            if (oldBuiltInFirstLimitName.equals(lastUsedLimit)) {
-                // 读取新的内置禁卡表文件，获取新的第一个禁卡表名称
-                try {
-                    File newBuiltInFile = new File(mSettings.getResourcePath(), Constants.CORE_LIMIT_PATH);
-                    if (newBuiltInFile.exists()) {
-                        LimitManager tempNewBuiltInManager = new LimitManager();
-                        tempNewBuiltInManager.loadFile(newBuiltInFile);
-
-                        if (!tempNewBuiltInManager.getLimitNames().isEmpty()) {
-                            String newBuiltInFirstLimitName = tempNewBuiltInManager.getLimitNames().get(0);
-
-                            // 将最后使用的禁卡表更新为新的内置第一个禁卡表
-                            AppsSettings.get().setLastLimit(newBuiltInFirstLimitName);
-                        }
-
-                        tempNewBuiltInManager.close();
-                    }
-                } catch (Exception e) {
-                    LogUtil.e(TAG, "Error updating limit list preference", e);
-                }
-            }
-            // 如果最后使用的禁卡表不是内置的第一个，则保持不变（不做任何操作）
+                    toPath, false, progressRange(unit, 0.7, 1));
         }
 
         advanceUnit(unit, 1);

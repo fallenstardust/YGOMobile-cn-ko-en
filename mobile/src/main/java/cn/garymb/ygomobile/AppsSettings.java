@@ -9,6 +9,7 @@ import static cn.garymb.ygomobile.Constants.BOT_CONF;
 import static cn.garymb.ygomobile.Constants.CORE_BOT_CONF_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_DECK_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_EXPANSIONS;
+import static cn.garymb.ygomobile.Constants.CORE_LIMIT_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_PACK_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_REPLAY_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_STRING_PATH;
@@ -327,9 +328,9 @@ public class AppsSettings extends AppsSettingsBase {
     }
 
     /**
-     * 回收旧版落地到 files/ygocore 的主资料副本：cards.cdb、strings.conf、bot.conf、
-     * 整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列 asset:data/pack）。
-     * single/ 不回收：用户可能自行下载 lua 到该目录。新版一律直读 APK assets，
+     * 回收旧版落地到 files/ygocore 的主资料副本：cards.cdb、strings.conf、bot.conf、内置禁限
+     * 卡表 lflist.conf、整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列
+     * asset:data/pack）。single/ 不回收：用户可能自行下载 lua 到该目录。新版一律直读 APK assets，
      * 本方法在首次资源检查与“重置资源”里都会执行一次；文件不存在时静默。
      * 日志风格与 {@code SettingFragment.deleteLegacyCoreArchive} 对齐（info 级，带绝对路径）
      */
@@ -338,7 +339,8 @@ public class AppsSettings extends AppsSettingsBase {
         String[] files = new String[]{
                 DATABASE_NAME,
                 CORE_STRING_PATH,
-                BOT_CONF
+                BOT_CONF,
+                CORE_LIMIT_PATH
         };
         for (String name : files) {
             File f = new File(root, name);
