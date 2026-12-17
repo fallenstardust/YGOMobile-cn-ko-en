@@ -22,7 +22,6 @@ import android.database.sqlite.SQLiteException;
 import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Handler;
-import android.os.Message;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
@@ -35,8 +34,6 @@ import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import androidx.annotation.NonNull;
 
 import java.io.File;
 import java.io.FilenameFilter;
@@ -100,19 +97,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     private final Handler handler;
     protected int mError = ERROR_NONE;
     private Exception taskException = null;
-    Handler han = new Handler() {
-
-        @Override
-        public void handleMessage(@NonNull Message msg) {
-            super.handleMessage(msg);
-            switch (msg.what) {
-                case 0:
-                    // 资源更新后强制重初始化，按最新 bot.conf / cards.cdb 重建 WindBot 状态
-                    checkWindbot(true);
-                    break;
-            }
-        }
-    };
     private DialogPlus dialog = null;
     /** 顶部进度条浮窗及其步骤文字/进度条；mBanner 为 null 表示本次退回模态对话框。 */
     private View mBanner;
@@ -141,7 +125,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         mListener = listener;
         handler = new Handler(context.getMainLooper());
         mSettings = AppsSettings.get();
-        checkWindbot();
     }
 
     /**
@@ -655,8 +638,9 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             runUnitsInParallel();
             Log.i(TAG, "并行资源检查完成：" + mUnits.size() + " 单元 / " + lanes
                     + " 路，耗时=" + (SystemClock.uptimeMillis() - begin) + "ms");
-            // 人机重初始化依赖 bot.conf 与 cards.cdb 已落盘，必须在并行单元之后
-            han.sendEmptyMessage(0);
+            // 人机重初始化依赖 bot.conf 与 cards.cdb 已落盘，必须在并行单元之后；
+            // 直接在后台线程执行，避免经 Handler 切回主线程做卡包解压/并库而阻塞 UI
+            checkWindbot(true);
             // ---- 串行收尾：卡数据要等 cdb/禁卡表/strings 全部落盘 ----
             setLabel(mContext.getString(R.string.loading));
             loadData();
@@ -1058,7 +1042,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     public void checkWindbot(boolean forceReinit) {
         // windbot 初始化与 RUN_WINDBOT 监听已抽取到 WindBotService：
         // 接收器进程级只注册一次；initAndroid 进程内仅成功执行一次，
-        // 资源更新后(han case 0)以 forceReinit=true 强制重初始化
+        // 资源更新后（ResCheckTask 后台线程检查完成）以 forceReinit=true 强制重初始化
         WindBotService.startListening(mContext, forceReinit);
     }
 
