@@ -23,6 +23,7 @@ import java.util.Map;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.LogUtil;
 import ocgcore.data.LimitList;
@@ -321,9 +322,8 @@ public class LimitManager implements Closeable {
                 }
             }
         }
-        // 3.加载主资源路径(ygocore文件夹）下的lflist.conf文件对象，这是内置默认文件
-        File ygocore_lflist = new File(AppsSettings.get().getResourcePath(), Constants.CORE_LIMIT_PATH);
-        default_res3 = loadFile(ygocore_lflist);
+        // 3.加载内置禁限卡表：不再从 assets 复制到 files/ygocore，直读 APK assets
+        default_res3 = loadBuiltInLimitFile();
         
         // 4.添加一个空卡表N/A（为了和ygopro显示一致才这么写） 无禁限
         mLimitLists.put(LIMIT_NAME_NA, newNaLimit(false));
@@ -339,6 +339,20 @@ public class LimitManager implements Closeable {
         mCount = mLimitNames.size();
         mGenesys_Count = mGenesys_LimitNames.size();
         return expansion_zip_rs1 && expansion_rs2 && default_res3;
+    }
+
+    /**
+     * 载入内置禁限卡表：直读 APK assets 的 data/conf/lflist.conf（与 gframe 侧同一个源，
+     * 不再依赖 files/ygocore 下的副本）；assets 读不到时（无 App 实例等异常）回退旧版
+     * 落地的副本，保证升级过渡期仍能用上内置表。loadFile 内部负责关流。
+     */
+    private boolean loadBuiltInLimitFile() {
+        try {
+            return loadFile(DeckUtil.openAssetStream(MultiLangData.assetLflistConfPath()));
+        } catch (IOException | RuntimeException assetFailed) {
+            LogUtil.w("LimitManager", "assets 内置禁限卡表不可读，回退旧版副本: " + assetFailed.getMessage());
+            return loadFile(new File(AppsSettings.get().getResourcePath(), Constants.CORE_LIMIT_PATH));
+        }
     }
 
     /**
