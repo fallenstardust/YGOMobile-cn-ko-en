@@ -52,7 +52,6 @@ import com.bumptech.glide.signature.MediaStoreSignature;
 import org.json.JSONArray;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -287,44 +286,6 @@ public class AppsSettings extends AppsSettingsBase {
             this.code = code;
             this.name = name;
         }
-    }
-
-    public void copyCnData() throws IOException {
-        // 用户确认：cards.cdb / strings.conf / bot.conf / fonts 不再拷贝到 files/ygocore，
-        // 而按当前资料语言直读 APK assets。本方法只负责设置语言与回收旧版落地副本
-        cleanupLegacyLocalResources();
-        //设置语言为0=中文
-        setDataLanguage(languageEnum.Chinese.code);
-    }
-
-    public void copyKorData() throws IOException {
-        cleanupLegacyLocalResources();
-        //设置语言为1=Korean
-        setDataLanguage(languageEnum.Korean.code);
-    }
-
-    public void copyEnData() throws IOException {
-        cleanupLegacyLocalResources();
-        //设置语言为2=English
-        setDataLanguage(languageEnum.English.code);
-    }
-
-    public void copyEsData() throws IOException {
-        cleanupLegacyLocalResources();
-        //设置语言为3=Spanish
-        setDataLanguage(languageEnum.Spanish.code);
-    }
-
-    public void copyJpData() throws IOException {
-        cleanupLegacyLocalResources();
-        //设置语言为4=Japanese
-        setDataLanguage(languageEnum.Japanese.code);
-    }
-
-    public void copyPtData() throws IOException {
-        cleanupLegacyLocalResources();
-        //设置语言为5=Portuguese
-        setDataLanguage(languageEnum.Portuguese.code);
     }
 
     /**

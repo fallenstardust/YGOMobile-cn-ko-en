@@ -87,40 +87,6 @@ namespace ygo {
 		return rmdir(source.c_str()) == 0;
 #endif
 	}
-	void Utils::CreateResourceFolders() {
-		//create directories if missing
-		Makedirectory(TEXT("deck"));
-		Makedirectory(TEXT("puzzles"));
-		Makedirectory(TEXT("pics"));
-		Makedirectory(TEXT("pics/field"));
-		Makedirectory(TEXT("pics/cover"));
-		Makedirectory(TEXT("pics/temp/"));
-		ClearDirectory(TEXT("pics/temp/"));
-		Makedirectory(TEXT("replay"));
-		Makedirectory(TEXT("screenshots"));
-	}
-
-	void Utils::takeScreenshot(irr::IrrlichtDevice* device)
-	{
-		irr::video::IVideoDriver* const driver = device->getVideoDriver();
-
-		//get image from the last rendered frame 
-		irr::video::IImage* const image = driver->createScreenShot();
-		if (image) //should always be true, but you never know. ;) 
-		{
-			//construct a filename, consisting of local time and file extension 
-			irr::c8 filename[64];
-			snprintf(filename, 64, "screenshots/ygopro_%u.png", device->getTimer()->getRealTime());
-
-			//write screenshot to file 
-			if (!driver->writeImageToFile(image, filename))
-				device->getLogger()->log(L"Failed to take screenshot.", irr::ELL_WARNING);
-
-			//Don't forget to drop image since we don't need it anymore. 
-			image->drop();
-		}
-	}
-
 	void Utils::changeCursor(irr::gui::ECURSOR_ICON icon) {
 		irr::gui::ICursorControl* cursor = mainGame->device->getCursorControl();
 		if (cursor->getActiveIcon() != icon) {

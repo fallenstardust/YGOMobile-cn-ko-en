@@ -15,9 +15,6 @@ import static cn.garymb.ygomobile.Constants.DATABASE_NAME;
 
 import android.app.Activity;
 import android.content.Context;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
-import android.database.sqlite.SQLiteException;
 import android.os.AsyncTask;
 import android.os.Build;
 import android.os.Handler;
@@ -47,7 +44,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import cn.garymb.ygomobile.AppsSettings;
-import cn.garymb.ygomobile.AppsSettings.languageEnum;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.WindBotService;
 import cn.garymb.ygomobile.engine.ScriptLoadStatus;
@@ -60,6 +56,7 @@ import cn.garymb.ygomobile.utils.SystemUtils;
 import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
+import ocgcore.MultiLangData;
 
 public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     public static final int ERROR_NONE = 0;
@@ -147,64 +144,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             path = path.substring(1);
         }
         return ASSETS_PATH + path;
-    }
-
-    public static boolean checkDataBase(String path) {
-        if (!new File(path).exists()) {
-            return false;
-        }
-        SQLiteDatabase db = null;
-        try {
-            db = SQLiteDatabase.openDatabase(path, null,
-                    SQLiteDatabase.OPEN_READWRITE);
-            Cursor cursor = db.rawQuery("select * from datas,texts where datas.id=texts.id limit 1;", null);
-            if (cursor == null) {
-                return false;
-            }
-            cursor.close();
-        } catch (Exception e) {
-            return false;
-        } finally {
-            IOUtils.close(db);
-        }
-        return true;
-    }
-
-    public static void doSomeTrickOnDatabase(String myPath)
-            throws SQLiteException {
-        SQLiteDatabase db = null;
-        db = SQLiteDatabase.openDatabase(myPath, null,
-                SQLiteDatabase.OPEN_READWRITE);
-        try {
-            db.rawQuery("select * from datas where datas._id = 0;", null);
-            db.close();
-            return;
-        } catch (Exception e) {
-
-        }
-        try {
-            db.beginTransaction();
-            db.execSQL("ALTER TABLE datas RENAME TO datas_backup;");
-            db.execSQL("CREATE TABLE datas (_id integer PRIMARY KEY, ot integer, alias integer, setcode integer, type integer,"
-                    + " atk integer, def integer, level integer, race integer, attribute integer, category integer);");
-            db.execSQL("INSERT INTO datas (_id, ot, alias, setcode, type, atk, def, level, race, attribute, category) "
-                    + "SELECT id, ot, alias, setcode, type, atk, def, level, race, attribute, category FROM datas_backup;");
-            db.execSQL("DROP TABLE datas_backup;");
-            db.execSQL("ALTER TABLE texts RENAME TO texts_backup;");
-            db.execSQL("CREATE TABLE texts (_id integer PRIMARY KEY, name varchar(128), \"desc\" varchar(1024),"
-                    + " str1 varchar(256), str2 varchar(256), str3 varchar(256), str4 varchar(256), str5 varchar(256),"
-                    + " str6 varchar(256), str7 varchar(256), str8 varchar(256), str9 varchar(256), str10 varchar(256),"
-                    + " str11 varchar(256), str12 varchar(256), str13 varchar(256), str14 varchar(256), str15 varchar(256), str16 varchar(256));");
-            db.execSQL("INSERT INTO texts (_id, name, \"desc\", str1, str2, str3, str4, str5, str6, str7, str8, str9, str10, str11, str12, str13, str14, str15, str16)"
-                    + " SELECT id, name, \"desc\", str1, str2, str3, str4, str5, str6, str7, str8, str9, str10, str11, str12, str13, str14, str15, str16 FROM texts_backup;");
-            db.execSQL("DROP TABLE texts_backup;");
-            db.setTransactionSuccessful();
-        } finally {
-            db.endTransaction();
-        }
-        if (db != null) {
-            db.close();
-        }
     }
 
     public void unregisterMReceiver() {
@@ -681,7 +620,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             //老安装里解压落地的 script/ 目录：让位给档案直读，顺便回占的 31.5MB
             pruneLegacyScriptsDir(resPath, unit);
         });
-        mCdbUnit = addUnit(R.string.cards_cdb, W_LANGUAGE, (unit) -> copyLanguageData(unit));
+        mCdbUnit = addUnit(R.string.cards_cdb, W_LANGUAGE, (unit) -> prepareCoreData(unit));
         addUnit(R.string.tip_new_deck, W_CARDS, (unit) -> {
             if (!needsUpdate) {
                 return;
@@ -739,36 +678,19 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     }
 
     /**
-     * 按系统语言（或用户在设置里指定的资料语言）复制 cdb/残局/配置；进度全部归到 {@code unit}
-     * 名下（数据库 0–0.4、残局 0.4–0.7、配置 0.7–1.0）
+     * 资料单元：cards.cdb / strings.conf / bot.conf / lflist.conf / 残局 / 字体均已改为按资料语言
+     * 直读 APK assets，切换资料语言只改 pref（见 SettingFragmentBase#changeDataLanguage），不再复制
+     * 任何文件。本单元只剩：回收旧版落地副本、首次补 system.conf、首次定下资料语言；
+     * 进度全归到 {@code unit} 名下（旧副本回收 0–0.7、system.conf 0.7–1.0）
      */
-    private void copyLanguageData(int unit) throws IOException {
-        String language = mContext.getResources().getConfiguration().locale.getLanguage();
-        if (language.isEmpty()) {
-            return;
-        }
+    private void prepareCoreData(int unit) throws IOException {
+        cleanupLegacyLocalResources();
+        advanceUnit(unit, 0.7);
+        copyStaticCoreConf(mSettings.getResourcePath(), unit);
+        // 首次运行（资料语言还是 -1）按系统语言写一次，口径与 MultiLangData 直读时的推断一致
         if (mSettings.getDataLanguage() == -1) {
-            if (language.equals(languageEnum.Chinese.name)) {
-                copyCnData(unit);
-            } else if (language.equals(languageEnum.Korean.name)) {
-                copyKorData(unit);
-            } else if (language.equals(languageEnum.Spanish.name)) {
-                copyEsData(unit);
-            } else if (language.equals(languageEnum.Japanese.name)) {
-                copyJpData(unit);
-            } else if (language.equals(languageEnum.Portuguese.name)) {
-                copyPtData(unit);
-            } else {
-                copyEnData(unit);
-            }
-            return;
+            mSettings.setDataLanguage(MultiLangData.resolveMainLangIndex());
         }
-        if (mSettings.getDataLanguage() == languageEnum.Chinese.code) copyCnData(unit);
-        if (mSettings.getDataLanguage() == languageEnum.Korean.code) copyKorData(unit);
-        if (mSettings.getDataLanguage() == languageEnum.English.code) copyEnData(unit);
-        if (mSettings.getDataLanguage() == languageEnum.Spanish.code) copyEsData(unit);
-        if (mSettings.getDataLanguage() == languageEnum.Japanese.code) copyJpData(unit);
-        if (mSettings.getDataLanguage() == languageEnum.Portuguese.code) copyPtData(unit);
     }
 
     /**
@@ -816,7 +738,8 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         advanceUnit(unit, 1);
     }
 
-    // 移动 picsFolder 文件到 expansionsCardImagePath（并行单元内调用，进度归到该单元）
+    // 移动 picsFolder 文件到 expansionsCardImagePath（并行单元内调用，进度归到该单元）；
+    // 搬空后的旧 pics 目录一并回收（不再创建、也不再往 files/ygocore/pics 落卡图）
     public void movePicsToExpansions(int unit) {
         File picsFolder = new File(mSettings.getCardImagePath());
         if (picsFolder.exists() && picsFolder.isDirectory()) {
@@ -839,59 +762,11 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                     Log.e(TAG, "Failed to move file: " + picsFolder.getAbsolutePath(), e);
                 }
             }
+            File[] leftover = picsFolder.listFiles();
+            if (leftover != null && leftover.length == 0 && picsFolder.delete()) {
+                Log.i(TAG, "回收已搬空的旧卡图目录: " + picsFolder.getAbsolutePath());
+            }
         }
-    }
-
-    public int copyCnData(int unit) throws IOException {
-        // 用户确认：cards.cdb / strings.conf / bot.conf / fonts 不再拷贝，
-        // native 与 Java 侧按当前资料语言直读 APK assets；残局 single/ 同口径不再拷贝，
-        // UI 直接列 asset:data/single。
-        // 本方法只回收旧版落地副本与拷贝与语言无关的 system.conf（禁限表也已改为直读 assets）
-        cleanupLegacyLocalResources();
-        advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), unit);
-        mSettings.setDataLanguage(languageEnum.Chinese.code);
-        return ERROR_NONE;
-    }
-
-    public int copyEnData(int unit) throws IOException {
-        cleanupLegacyLocalResources();
-        advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), unit);
-        mSettings.setDataLanguage(languageEnum.English.code);
-        return ERROR_NONE;
-    }
-
-    public int copyKorData(int unit) throws IOException {
-        cleanupLegacyLocalResources();
-        advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), unit);
-        mSettings.setDataLanguage(languageEnum.Korean.code);
-        return ERROR_NONE;
-    }
-
-    public int copyEsData(int unit) throws IOException {
-        cleanupLegacyLocalResources();
-        advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), unit);
-        mSettings.setDataLanguage(languageEnum.Spanish.code);
-        return ERROR_NONE;
-    }
-
-    public int copyJpData(int unit) throws IOException {
-        cleanupLegacyLocalResources();
-        advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), unit);
-        mSettings.setDataLanguage(languageEnum.Japanese.code);
-        return ERROR_NONE;
-    }
-
-    public int copyPtData(int unit) throws IOException {
-        cleanupLegacyLocalResources();
-        advanceUnit(unit, 0.7);
-        copyStaticCoreConf(mSettings.getResourcePath(), unit);
-        mSettings.setDataLanguage(languageEnum.Portuguese.code);
-        return ERROR_NONE;
     }
 
     /**
@@ -909,8 +784,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
 
     private void checkDirs() {
         String[] dirs = {
-                //脚本文件夹
-                Constants.CORE_SCRIPT_PATH,
+                // 脚本目录不再创建：主脚本直读 scripts.zip，旧解压副本由 pruneLegacyScriptsDir 回收
                 //残局文件夹：不再从 assets 拷贝到本地，但保留目录作为
                 //用户下载 lua / 分享 lua 的写入目标
                 CORE_SINGLE_PATH,
@@ -920,10 +794,9 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 //录像文件夹
                 Constants.CORE_REPLAY_PATH,
                 // 字体目录不再创建：native 与 Java 均从 asset:data/fonts/ygo.ttf 直读
+                //卡图目录不再创建：主卡图读 asset:data/pics.zip，旧落地图片由 movePicsToExpansions 搬进 expansions/pics
                 //资源文件夹
                 Constants.CORE_SKIN_PATH,
-                //卡图文件夹
-                Constants.CORE_IMAGE_PATH,
                 //log文件夹
                 Constants.MOBILE_LOG,
                 //卡组分享截图文件夹
@@ -936,26 +809,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             dirFile = new File(mSettings.getResourcePath(), dir);
             IOUtils.createFolder(dirFile);
         }
-    }
-
-    private String getCurVersion(File verPath) {
-        if (!verPath.exists()) {
-            Log.e(TAG, "check core config no exists " + verPath);
-            return null;
-        }
-        String[] files = verPath.list();
-        if (files == null) {
-            return null;
-        }
-        for (String file : files) {
-            File f = new File(verPath, file);
-            if (f.isDirectory()) {
-                return f.getName();
-            } else {
-                Log.e(TAG, "check core config is file " + f.getAbsolutePath());
-            }
-        }
-        return null;
     }
 
     /**
@@ -972,11 +825,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
 
         advanceUnit(unit, 1);
         return ERROR_NONE;
-    }
-
-    private void fixString(String stringfile) {
-        List<String> lines = FileUtils.readLines(stringfile, Constants.DEF_ENCODING);
-        FileUtils.writeLines(stringfile, lines, Constants.DEF_ENCODING, "\n");
     }
 
     public void checkWindbot() {

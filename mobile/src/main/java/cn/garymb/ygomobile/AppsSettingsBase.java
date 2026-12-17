@@ -617,27 +617,6 @@ abstract class AppsSettingsBase {
     }
 
     /***
-     * 字体路径
-     */
-    public void setFontPath(String font) {
-        mSharedPreferences.putString(Constants.PREF_GAME_FONT, font);
-    }
-
-    /**
-     * 默认字体
-     */
-    protected String getFontDefault() {
-        return new File(getFontDirPath(), Constants.DEFAULT_FONT_NAME).getAbsolutePath();
-    }
-
-    /***
-     * 字体目录
-     */
-    public String getFontDirPath() {
-        return new File(getResourcePath(), Constants.FONT_DIRECTORY).getAbsolutePath();
-    }
-
-    /***
      * 返回存储游戏资源的根目录，为app-specific external storage
      * 优先返回sharedPreference中存储的设置值，该值为空时返回context.getExternalFilesDir()
      */
