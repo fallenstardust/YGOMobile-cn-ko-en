@@ -68,6 +68,7 @@ public final class AiDeckUtil {
      * ① Deck 原名精确匹配（Level VIII）；② 显示名精确匹配（谜之剑士LV4-L8）；
      * ③ 昵称 Name= 精确匹配（谜之剑士LV4，多条命中时随机取一）；
      * ④ 兼容旧卡组文件名：规范化后比较（Level8→Level VIII、BlueEyes→Blue-Eyes 等）。
+     * SELECT_DECKFILE 条目（如 P2-自选卡组）必须由上层选择卡组，聊天命令不提供卡组，必须排除。
      * 未命中返回 null，调用方不得再把未命中的参数直接当 Deck 传给 WindBot（会随机选执行器）。
      */
     public static BotUtil.BotInfo resolveBot(File botConf, String query) {
@@ -75,7 +76,7 @@ public final class AiDeckUtil {
         List<BotUtil.BotInfo> bots = new ArrayList<>();
         for (BotUtil.BotInfo bot : BotUtil.parseBotConfig(botConf)) {
             String deck = BotUtil.getCommandParam(bot.command, "Deck");
-            if (deck != null && !deck.isEmpty()) bots.add(bot);
+            if (deck != null && !deck.isEmpty() && !bot.supportsDeckSelection) bots.add(bot);
         }
         // ① Deck 原名
         for (BotUtil.BotInfo bot : bots) {
@@ -158,6 +159,7 @@ public final class AiDeckUtil {
         for (BotUtil.BotInfo bot : BotUtil.parseBotConfig(botConf)) {
             String deckName = BotUtil.getCommandParam(bot.command, "Deck");
             if (deckName == null || deckName.isEmpty()
+                    || bot.supportsDeckSelection
                     || bot.displayName == null || bot.displayName.isEmpty()) continue;
             String key = normalizeDeckKey(deckName);
             if (!key.isEmpty() && !bots.containsKey(key)) {

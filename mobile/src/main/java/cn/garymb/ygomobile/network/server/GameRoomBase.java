@@ -349,6 +349,14 @@ abstract class GameRoomBase implements YGOProtocol {
         broadcastChat(chatPayload(CHAT_PLAYER_TYPE_SYSTEM, text));
     }
 
+    /**
+     * 广播一条服务端错误提示（chat_player_type=9）给在场决斗位与观战：
+     * 客户端按脚本错误口径显示为红色，不归一为隐藏观战名。
+     */
+    void broadcastErrorChat(String text) {
+        broadcastChat(chatPayload(CHAT_PLAYER_TYPE_SCRIPT_ERROR, text));
+    }
+
     /** 观战发言的 chat_player_type 起始编号与可用槽数（gframe/官方服务端约定 11..19）：
      *  客户端对 11-19 不给昵称前缀、按编号取观战弹幕色，且不受「屏蔽观战」开关管辖——
      *  这正是观战者发言在聊天里的专属编号。 */

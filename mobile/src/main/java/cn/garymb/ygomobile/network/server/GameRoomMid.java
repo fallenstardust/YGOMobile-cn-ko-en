@@ -899,10 +899,13 @@ abstract class GameRoomMid extends GameRoomBase {
                     + (chatBotJoinDeadline - now) + "ms left)");
             return false;
         }
-        // 仅在确实广播了拉起时才占用排他窗；卡组名未命中等人机未拉起的情形不屏蔽后续重呼
-        if (server.requestChatBot(deckName, hostInfo.lflist)) {
-            chatBotJoinDeadline = now + CHAT_BOT_JOIN_PENDING_MS;
+        // 仅在确实广播了拉起时才占用排他窗；卡组名未命中或需要手动选卡组的人机不得入房，
+        // 只回系统提示并吞掉这条聊天命令
+        if (!server.requestChatBot(deckName, hostInfo.lflist)) {
+            broadcastErrorChat("未找到这个AI角色或卡组");
+            return false;
         }
+        chatBotJoinDeadline = now + CHAT_BOT_JOIN_PENDING_MS;
         return true;
     }
 

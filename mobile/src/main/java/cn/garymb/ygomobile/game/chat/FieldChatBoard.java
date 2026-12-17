@@ -88,22 +88,23 @@ public class FieldChatBoard extends FieldChatBoardBase {
             DuelLogDialog.addChat(playerType, message, formatChatLogLine(playerType, message));
         AppsSettings settings = AppsSettings.get();
         // 严格对齐 gframe duelclient.cpp STOC_CHAT 对 chat_player_type 的门控分组：
-        // · 0-3 决斗座位与 8 系统消息受 chkIgnore1（本端 chkDisableChatting）管辖；
+        // · 0-3 决斗座位、8 系统消息与 9 脚本错误受 chkIgnore1（本端 chkDisableChatting）管辖；
         // · 11-19 观战编号不受任何屏蔽开关管辖（原样透传，弹幕用观战配色）；
-        // · 其余全部非玩家类型（4-7/9/10/20+，含内置服务端的观战 type=7）受 chkIgnore2
+        // · 其余全部非玩家类型（4-7/10/20+，含内置服务端的观战 type=7）受 chkIgnore2
         //   （本端 chkMuteSpectators）管辖，通过门控后归一为 10，显示为隐藏名「[********]: 」。
         // 历史缺陷修复点①：旧实现在决斗态先用 chkDisableChatting 丢弃“全部”消息，
         // 系统/观战消息被一并吞掉；②：观战发言 type=7 既不落 11-19 判定区间，也无归一
         // 分支，颜色与前缀都不对；③：服务端从不下发 8/9/10，故这些分支永不触发
-        //（现由 GameRoom.broadcastSystemChat 在进入/离开/被踢事件点生产 type=8）。
+        //（现由 GameRoom.broadcastSystemChat / broadcastErrorChat 按事件点生产 type=8/9）。
         boolean ignorePlayerOrSystem = settings.getIntSettings("chkDisableChatting", 0) == 1;
         boolean ignoreSpectator = settings.getIntSettings("chkMuteSpectators", 0) == 1;
         int showType = playerType;
         if (playerType < 4) {
             if (ignorePlayerOrSystem) return;
-        } else if (playerType == 8) {
+        } else if (playerType == 8 || playerType == 9) {
             if (ignorePlayerOrSystem) {
-                android.util.Log.d("ChatRoute", "appendChat drop: type=8 blocked by chkDisableChatting");
+                android.util.Log.d("ChatRoute", "appendChat drop: type=" + playerType
+                        + " blocked by chkDisableChatting");
                 return;
             }
         } else if (playerType >= 11 && playerType <= 19) {
