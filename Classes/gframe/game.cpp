@@ -2062,25 +2062,29 @@ void Game::RefreshReplay() {
 void Game::RefreshSingleplay() {
 	lstSinglePlayList->clear();
 	stSinglePlayInfo->setText(L"");
-	// 用户确认：files/ygocore/single 不再从 assets 拷贝，gframe 列表优先看
-	// 当前资料语言的 asset 目录（中文 data/single、其他 en/data/single）；
-	// 通过 AndroidAssetFileArchive 的 FileList 列 *.lua（helper 内 addDirectoryToFileList 幂等注入，
-	// 必须用 getFullFileName 匹配路径前缀；getFileName 只返 basename）；
-	// 旧行为下的 <workingDir>/single 实体目录仍作为回退保留
+	// 残局列表合并两处来源：先列当前资料语言的 asset 目录（中文 data/single、其他 en/data/single，
+	// 通过 AndroidAssetFileArchive 的 FileList 列 *.lua），再追加 <workingDir>/single 实体目录中
+	// 玩家自行放入的 lua；同名项以 asset 为准（与脚本读取 asset 优先、本地兜底一致），避免列表重复
+	std::vector<std::wstring> names;
 	if (singleAssetPrefix.size() > 0) {
 		auto assetLua = listAndroidAssetDirFiles(singleAssetPrefix.c_str(), ".lua");
 		for (const auto& f : assetLua) {
 			wchar_t wname[512]{};
 			BufferIO::DecodeUTF8(f.c_str(), wname);
-			lstSinglePlayList->addItem(wname);
+			names.emplace_back(wname);
 		}
-		if (!assetLua.empty()) return;
 	}
-	// 回退：asset 未命中或 prefix 未设时，仍按旧行为列 <workingDir>/single
-	FileSystem::TraversalDir(L"./single", [this](const wchar_t* name, bool isdir) {
-		if(!isdir && IsExtension(name, L".lua"))
-			lstSinglePlayList->addItem(name);
+	FileSystem::TraversalDir(L"./single", [&names](const wchar_t* name, bool isdir) {
+		if(isdir || !IsExtension(name, L".lua"))
+			return;
+		for (const auto& existing : names) {
+			if(!std::wcscmp(existing.c_str(), name))
+				return;
+		}
+		names.emplace_back(name);
 	});
+	for (const auto& name : names)
+		lstSinglePlayList->addItem(name.c_str());
 }
 void Game::RefreshBot() {
 	if(!gameConf.enable_bot_mode)
