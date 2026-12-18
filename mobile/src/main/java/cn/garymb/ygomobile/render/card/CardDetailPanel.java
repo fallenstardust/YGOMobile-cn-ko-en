@@ -70,6 +70,9 @@ public class CardDetailPanel extends CardDetailPanelMid {
     public void bindViews() {
         layout = activity.findViewById(R.id.layout_card_detail);
         panelRoot = activity.findViewById(R.id.layout_card_detail_panel);
+        imageFav = activity.findViewById(R.id.image_fav);
+        // 收藏按钮引用注入 binder：星标选中态随当前展示卡绑定刷新
+        binder.setFavoriteButton(imageFav);
         btnRelatedCards = activity.findViewById(R.id.btn_related_cards);
         // 初始统一收起为 INVISIBLE（用户规格：不再 GONE，恒定占位避免描述区高度逐卡跳动），
         // 显隐交由 binder 随当前卡是否有关联卡刷新（updateRelatedButtonVisibility）
@@ -204,6 +207,11 @@ public class CardDetailPanel extends CardDetailPanelMid {
 
         if (btnCancelOrFinish != null) {
             btnCancelOrFinish.setOnClickListener(v -> cancelOrFinish());
+        }
+
+        // 收藏入口（卡名行最左侧的 image_fav 星标按钮）：点击翻转当前展示卡的收藏状态并更新图标
+        if (imageFav != null) {
+            imageFav.setOnClickListener(v -> binder.toggleFavorite());
         }
 
         // 关联卡片入口（横竖屏同 ID 的 btn_related_cards 图标按钮）：点击交由 binder 计算关联卡

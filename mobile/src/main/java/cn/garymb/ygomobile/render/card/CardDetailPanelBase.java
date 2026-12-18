@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import cn.garymb.ygomobile.AppsSettings;
@@ -52,7 +53,10 @@ abstract class CardDetailPanelBase {
     protected LinearLayout layoutBottomActions;
     protected Button btnSurrender, btnIgnoreTiming, btnShowTiming, btnAvailableTiming;
     protected Button btnCancelOrFinish, btnShuffleHand;
-    // 关联卡片入口：横竖屏布局同为属性/等级行右上角的 btn_related_cards（ic_related 图标、
+    // 收藏按钮：卡名行最左侧的 image_fav（selector_favorite 星标），选中态由 CardInfoBinder
+    // 随当前展示卡刷新（同 CardDetail 的 image_fav），点击由 binder 添加/取消收藏
+    protected ImageView imageFav;
+    // 关联卡片入口：横竖屏布局同为卡名行最右侧的 btn_related_cards（ic_related 图标、
     // list_item_bg 背景的 ImageButton，参考 CardDetail.btn_related），点击交由 CardInfoBinder
     // 按当前卡计算关联卡并分流；仅当前卡存在关联卡时由 binder 显示
     protected ImageButton btnRelatedCards;
