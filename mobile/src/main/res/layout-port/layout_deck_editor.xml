@@ -155,7 +155,7 @@
                                 android:layout_marginStart="2dp"
                                 android:layout_weight="0.2"
                                 android:gravity="center|start"
-                                android:text="子类："
+                                android:text="子类:"
                                 android:textColor="@color/white"
                                 android:textSize="7sp" />
 

@@ -24,6 +24,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.greenrobot.eventbus.EventBus;
+import org.greenrobot.eventbus.Subscribe;
+import org.greenrobot.eventbus.ThreadMode;
+
+import cn.garymb.ygomobile.bean.events.CardFavoriteChangedEvent;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.CardLoader;
 import cn.garymb.ygomobile.loader.ImageLoader;
@@ -74,6 +79,10 @@ public class CardSearcherManager extends CardSearcherManagerBase {
         btnFilterMarks = root.findViewById(R.id.btn_filter_marks);
         btnFilterSearch = root.findViewById(R.id.btn_filter_search);
         btnFilterClear = root.findViewById(R.id.btn_filter_clear);
+        // 收藏变化事件：收藏列表显示中收到后按当前排序档位即时重刷（含决斗卡详面板星标入口）
+        if (!EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().register(this);
+        }
     }
 
     public void setupLabels() {
@@ -499,6 +508,24 @@ public class CardSearcherManager extends CardSearcherManagerBase {
         List<Card> results = cards == null ? new ArrayList<>() : new ArrayList<>(cards);
         Collections.sort(results, buildSortComparator());
         applySearchResults(searchGeneration.incrementAndGet(), results);
+    }
+
+    /** 退出卡组编辑时摘除收藏变化监听（下次 bindViews 重新挂上），避免隐藏后的实例继续接收全局事件 */
+    public void release() {
+        if (EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().unregister(this);
+        }
+    }
+
+    /**
+     * 收藏夹增删后（任何入口，含决斗卡详面板的收藏星标）：收藏列表显示中则按当前排序档位
+     * 即时重刷，避免新加入的卡停在末尾或已移除的卡残留在列表中
+     */
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onCardFavoriteChanged(CardFavoriteChangedEvent event) {
+        if (showFavorite) {
+            showFavoriteResults();
+        }
     }
 
     /** 收藏夹与搜索结果列表互切：退出收藏时按当前筛选条件重跑搜索还原结果列表 */
