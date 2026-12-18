@@ -1,11 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?><!-- 竖屏顶部面板（占屏高 1/3，与下方 layout_game_right 2/3 共同构成主流程）：
-     上＝卡片详情栏 layout_card_detail（卡片名称独立顶行，其下左卡图右详情文字，weight=1 吃满剩余高度，
-     无选中卡片时 GONE 不占位）；下＝时点/录像/卡组三组互斥操作按钮行（横向排列，
-     三组统一 weightSum=6 按最大按钮数量等分屏宽，每按钮 0dp+weight=1 占 1/6、minWidth=0，
-     卡组 5 按钮行尾留一格空白，任何屏宽下都完整显示且三组按钮宽度一致）。
-     不透明背景：竖屏决斗背景图只平铺显示在下方 layout_game_right 区域，顶部不透出。
-     全部控件 ID 与横屏版一致（CardDetailPanel/DeckEditorViewHost 按 ID 驱动），
-     显隐由 YGOProActivity.setGameTopPanelVisible 与决斗/卡组编辑器生命周期同步 -->
+<?xml version="1.0" encoding="utf-8"?><!-- 竖屏顶部面板 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/layout_game_top_panel"
     android:layout_width="match_parent"
@@ -25,10 +18,7 @@
         android:padding="2dp"
         android:visibility="gone">
 
-        <!-- 卡名行（用户规格）：最左侧收藏按钮、中间卡名、最右侧关联卡片按钮；
-             卡详全部文字支持长按选中复制，与横屏 layout_card_detail_panel 同口径：
-             textIsSelectable 会创建 Editor 接管长按选词，描述里的关键词 ClickableSpan
-             点击仍由 CardInfoBinder 设的 movementMethod 处理 -->
+        <!-- 卡名行 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -59,7 +49,7 @@
                 android:text="Unknown[999999999]"
                 android:textColor="@color/white"
                 android:textIsSelectable="true"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <!-- 关联卡片入口：卡名行最右侧（与横屏 layout_card_detail_panel 同 ID）：点击后按当前卡的

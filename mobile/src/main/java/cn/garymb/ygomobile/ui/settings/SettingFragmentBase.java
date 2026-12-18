@@ -279,7 +279,7 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         if (mSettings.getDataLanguage() == code) return;
         Dialog dlg = DialogPlus.show(getContext(), null, getString(R.string.message));
         VUiKit.defer().when(() -> {
-            // 用户确认：不再将 cards.cdb / strings.conf / bot.conf / fonts 拷贝到 files/ygocore，
+            // 不再将 cards.cdb / strings.conf / bot.conf / fonts 拷贝到 files/ygocore，
             // 而按当前资料语言直读 APK assets。切语言时只写 pref、回收旧版落地副本；
             // native gframe 侧的 strings/bot/font 在 Game::Initialize 一次性读取，因此仍需重启
             mSettings.cleanupLegacyLocalResources();
@@ -291,9 +291,6 @@ abstract class SettingFragmentBase extends BaseFragemnt {
             YGOUtil.show(R.string.loading_failed);
         }).done((rs) -> {
             dlg.dismiss();
-            // 新旧 UI 同步提醒：Java 侧 DataManager 即时重载，native gframe UI 需重启后才会
-            // 重新从新语言的 asset 读 strings/bot/font
-            YGOUtil.show(getString(R.string.restart_app), Toast.LENGTH_LONG);
             DataManager.get().load(true);
             updateLangSelection(mSettings.getDataLanguage());
         });
