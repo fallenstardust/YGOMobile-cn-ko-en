@@ -328,6 +328,7 @@
     <string name="patch_import_ready">The update package is ready. Install it now?</string>
     <string name="patch_import_failed">Import failed: %1$s</string>
     <string name="patch_import_no_space">Not enough storage space. Free some space and try again</string>
+    <string name="patch_import_busy">Another update task is running. Try importing the update package again later</string>
     <string name="self_update_background">Background</string>
     <string name="self_update_background_tip">The download continues in the background and pauses during duels. When it is done, install it from the notification or Check update</string>
     <string name="self_update_network_failed">Network failure. The %1$s downloaded so far is kept; tap Retry when the network is back</string>

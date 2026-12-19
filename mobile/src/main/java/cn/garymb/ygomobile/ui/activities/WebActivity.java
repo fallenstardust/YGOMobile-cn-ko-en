@@ -37,12 +37,15 @@ import java.io.File;
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.util.List;
+import java.util.Locale;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.file.FileActivity;
 import cn.garymb.ygomobile.ui.file.FileOpenType;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdate;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdateDialog;
 import cn.garymb.ygomobile.ui.mycard.MyCard;
 import cn.garymb.ygomobile.ui.plus.DefWebChromeClient;
 import cn.garymb.ygomobile.ui.plus.DefWebViewClient;
@@ -150,7 +153,11 @@ public class WebActivity extends BaseActivity implements View.OnClickListener, O
                     throw new RuntimeException(e);
                 }
                 String destFileDir = "";
-                if (fileName.endsWith(Constants.YDK_FILE_EX)) {
+                //增量升级包：下到应用自己的缓存里，下完直接合成新安装包，不落到资源目录
+                boolean isYmp = isYmp(fileName);
+                if (isYmp) {
+                    destFileDir = AppSelfUpdate.importScratchDir(WebActivity.this).getAbsolutePath();
+                } else if (fileName.endsWith(Constants.YDK_FILE_EX)) {
                     destFileDir = AppsSettings.get().getDeckDir();
                 } else if (fileName.endsWith(Constants.YRP_FILE_EX)) {
                     destFileDir = AppsSettings.get().getReplayDir();
@@ -166,6 +173,12 @@ public class WebActivity extends BaseActivity implements View.OnClickListener, O
                 DownloadUtil.get().download(url, destFileDir, file.getName(), new DownloadUtil.OnDownloadListener() {
                     @Override
                     public void onDownloadSuccess(File file) {
+                        if (isYmp) {
+                            //下载线程回调：回主线程交给应用内更新合成（临时包由它用完删）
+                            runOnUiThread(() -> AppSelfUpdateDialog.importPatch(WebActivity.this,
+                                    Uri.fromFile(file), file));
+                            return;
+                        }
                         Message message = new Message();
                         message.what = DownloadUtil.TYPE_DOWNLOAD_OK;
                         message.obj = file.getName();
@@ -193,6 +206,11 @@ public class WebActivity extends BaseActivity implements View.OnClickListener, O
             }
         });
         DuelAssistantManagement.getInstance().addDuelAssistantListener(this);
+    }
+
+    /** 是不是本应用的增量升级包（扩展名大小写不敏感） */
+    private static boolean isYmp(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(Constants.YMP_FILE_EX);
     }
 
     @Override

@@ -12,6 +12,8 @@ import android.view.View;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import java.io.File;
+
 import androidx.annotation.Nullable;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleEventObserver;
@@ -226,12 +228,33 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
      * 校验全部在 {@link AppSelfUpdate#importPatch} 里做（旧包哈希、新包哈希、包名、版本、签名）。
      */
     public static void importPatch(Activity activity, Uri uri) {
+        importPatch(activity, uri, null);
+    }
+
+    /**
+     * 同上，用于应用内网页刚下载完的 .ymp：{@code downloadedFile} 是落地的临时包，由
+     * {@link AppSelfUpdate} 在流程结束时删掉（用户自己的文件不要传）。
+     */
+    public static void importPatch(Activity activity, Uri uri, @Nullable File downloadedFile) {
+        if (AppSelfUpdate.isRunning() || AppSelfUpdate.isImporting()) {
+            //下载任务或另一个导入正占着缓存目录：不弹进度框（真正的抢占在 AppSelfUpdate 里，这里挡不住的竞态走 onBusy）
+            LogUtil.i(TAG, "已有更新任务在跑，暂不导入升级包");
+            YGOUtil.show(R.string.patch_import_busy);
+            return;
+        }
         DialogPlus progress = new DialogPlus(activity);
         progress.setMessage(R.string.patch_importing);
         progress.hideButton(true);
         progress.setCancelable(false);
         progress.show();
-        AppSelfUpdate.importPatch(activity, uri, new AppSelfUpdate.ImportListener() {
+        AppSelfUpdate.importPatch(activity, uri, downloadedFile, new AppSelfUpdate.ImportListener() {
+            @Override
+            public void onBusy() {
+                //下载任务或另一个导入正占着缓存目录：不合成，说一声（临时包已由 AppSelfUpdate 删掉）
+                dismissImportProgress(progress, activity);
+                YGOUtil.show(R.string.patch_import_busy);
+            }
+
             @Override
             public void onMerging() {
                 progress.setMessage(R.string.patch_importing);
@@ -244,31 +267,37 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
 
             @Override
             public void onReady(String version) {
-                if (activity.isFinishing() || activity.isDestroyed()) {
+                if (!dismissImportProgress(progress, activity)) {
                     return;
                 }
-                progress.dismiss();
                 showImportReady(activity, version);
             }
 
             @Override
             public void onNoSpace() {
-                if (activity.isFinishing() || activity.isDestroyed()) {
+                if (!dismissImportProgress(progress, activity)) {
                     return;
                 }
-                progress.dismiss();
                 showImportFailed(activity, activity.getString(R.string.patch_import_no_space));
             }
 
             @Override
             public void onFailed(String reason) {
-                if (activity.isFinishing() || activity.isDestroyed()) {
+                if (!dismissImportProgress(progress, activity)) {
                     return;
                 }
-                progress.dismiss();
                 showImportFailed(activity, activity.getString(R.string.patch_import_failed, reason));
             }
         });
+    }
+
+    /** 页面还在就关掉进度框并返回 true；已经 finishing/销毁了返回 false（调用方不再弹后续对话框） */
+    private static boolean dismissImportProgress(DialogPlus progress, Activity activity) {
+        if (activity.isFinishing() || activity.isDestroyed()) {
+            return false;
+        }
+        progress.dismiss();
+        return true;
     }
 
     private static void showImportReady(Activity activity, String version) {

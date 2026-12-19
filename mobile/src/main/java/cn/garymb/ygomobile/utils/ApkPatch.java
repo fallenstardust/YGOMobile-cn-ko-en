@@ -290,6 +290,18 @@ public final class ApkPatch {
         throw new IOException("zip 成员级差分里有不认识的成员指令：" + mode);
     }
 
+    /**
+     * 只读补丁头、不做合成：调用方用 {@link Header#newSize} 在动手之前判断空间够不够。
+     *
+     * @throws IOException 不是 YGOPATCH 补丁、格式版本不支持或文件太短
+     */
+    public static Header readHeader(File patch) throws IOException {
+        try (DataInputStream in = new DataInputStream(
+                new BufferedInputStream(new FileInputStream(patch), BUFFER_SIZE))) {
+            return readHeader(in);
+        }
+    }
+
     private static Header readHeader(DataInputStream in) throws IOException {
         byte[] magic = new byte[MAGIC.length];
         in.readFully(magic);

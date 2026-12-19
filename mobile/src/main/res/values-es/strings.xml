@@ -317,6 +317,7 @@
     <string name="patch_import_ready">El paquete de actualización está listo. ¿Instalarlo ahora?</string>
     <string name="patch_import_failed">Error al importar: %1$s</string>
     <string name="patch_import_no_space">Espacio de almacenamiento insuficiente. Libera espacio e inténtalo de nuevo</string>
+    <string name="patch_import_busy">Ya hay otra tarea de actualización en curso. Importa el paquete de actualización más tarde</string>
     <string name="self_update_background">Segundo plano</string>
     <string name="self_update_background_tip">La descarga continúa en segundo plano y se pausa durante los duelos. Cuando termine, instálala desde la notificación o desde Comprobar actualizaciones</string>
     <string name="self_update_network_failed">Error de red. Se conservan los %1$s ya descargados; pulsa Reintentar cuando vuelva la red</string>

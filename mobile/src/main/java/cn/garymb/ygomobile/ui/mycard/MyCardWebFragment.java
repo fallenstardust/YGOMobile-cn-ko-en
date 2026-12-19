@@ -29,6 +29,8 @@ import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.base.BaseFragemnt;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdate;
+import cn.garymb.ygomobile.ui.home.AppSelfUpdateDialog;
 import cn.garymb.ygomobile.ui.home.HomeActivity;
 import cn.garymb.ygomobile.utils.DownloadUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -215,6 +217,15 @@ public class MyCardWebFragment extends BaseFragemnt {
             public void onDownloadSuccess(File file) {
                 Log.d(TAG, "下载成功: " + file.getAbsolutePath());
 
+                // 增量升级包：下到缓存里，下完直接交给应用内更新合成（临时包由 AppSelfUpdate 用完删）
+                if (Constants.YMP_FILE_EX.equalsIgnoreCase(extension)) {
+                    final Activity act = getActivity();
+                    if (act != null) {
+                        act.runOnUiThread(() -> AppSelfUpdateDialog.importPatch(act, Uri.fromFile(file), file));
+                    }
+                    return;
+                }
+
                 // 根据文件类型显示不同的成功提示
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() -> {
@@ -388,7 +399,14 @@ public class MyCardWebFragment extends BaseFragemnt {
      */
     private String getSaveDirectoryPath(String extension) {
         // 根据扩展名选择不同的保存目录
-        if (Constants.YDK_FILE_EX.equalsIgnoreCase(extension)) {
+        if (Constants.YMP_FILE_EX.equalsIgnoreCase(extension)) {
+            // .ymp 增量升级包：不落到资源目录，下完直接合成，只临时放在应用缓存里
+            Activity act = getActivity();
+            if (act != null) {
+                return AppSelfUpdate.importScratchDir(act).getAbsolutePath();
+            }
+            return AppsSettings.get().getResourcePath() + File.separator + "Downloads";
+        } else if (Constants.YDK_FILE_EX.equalsIgnoreCase(extension)) {
             // .ydk 卡组文件
             return AppsSettings.get().getDeckDir();
         } else if (Constants.YRP_FILE_EX.equalsIgnoreCase(extension)) {

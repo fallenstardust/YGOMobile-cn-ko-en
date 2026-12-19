@@ -39,6 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
 import androidx.annotation.NonNull;
@@ -81,7 +82,9 @@ import static cn.garymb.ygomobile.utils.ResumableDownload.elapsed;
  *     {@code ver_code.json} 带 {@code sha256} 时再核对哈希，不带就跳过。任何一项不符都删掉文件；</li>
  *     <li>增量：{@code ver_code.json} 带 {@code incremental}、本机已安装的包与它给的 {@code from_sha256}
  *     一致时，只下补丁（体积远小于完整包），用本机 APK 合成完整的新包再走上面的校验；条件不满足、
- *     补丁或合成出错就改下完整包，补丁的网络失败与全量一样保留续传；</li>
+ *     补丁或合成出错、本机安装包读不了、补丁地址不满足续传条件就改下完整包，补丁的网络失败与全量一样保留续传；</li>
+ *     <li>导入：外部或应用内网页下载的 {@code .ymp} 走 {@link #importPatch}，在专门的临时目录里合成
+ *     （与下载任务互斥，合成完再拷进缓存目录）；</li>
  *     <li>安装：从不自动调起。校验通过只回报 {@link Listener#onReady}，用户点"安装"才调 {@link #install}；
  *     会话限定只能装本应用的包（{@code setAppPackageName}），系统照常弹确认界面，结果由
  *     {@link AppSelfUpdateReceiver} 接收。</li>
@@ -105,6 +108,8 @@ public final class AppSelfUpdate {
     private static final long SPACE_MARGIN = 50L * 1024 * 1024;
     /** 导入 .ymp 的大小上限：正常增量补丁远小于这个值，超过说明选错了文件 */
     private static final long MAX_IMPORT_SIZE = 1024L * 1024 * 1024;
+    /** 导入 .ymp 的临时子目录（在 {@code app-update} 里面）：与下载任务的续传缓存分开，两边都不会删到对方 */
+    private static final String IMPORT_DIR = "import-tmp";
     /** 交给系统的安装会话回调里带上版本号：进程被结束过、收到结果时也知道装的是哪个版本 */
     static final String EXTRA_VERSION = "self_update_version";
 
@@ -382,6 +387,8 @@ public final class AppSelfUpdate {
 
     private static AppSelfUpdate current;
     private static volatile boolean paused;
+    /** 导入 .ymp 正在合成：与下载任务、与其他导入都互斥（都要往同一个缓存目录写整包） */
+    private static final AtomicBoolean importing = new AtomicBoolean();
     /** 用户已确认用流量下载的版本：一次下载只问一次，之后切网、重试、再打开都不再问 */
     private static String meteredConfirmedVersion;
 
@@ -469,6 +476,11 @@ public final class AppSelfUpdate {
 
     public static synchronized boolean isRunning() {
         return current != null;
+    }
+
+    /** 有导入正在合成 */
+    public static synchronized boolean isImporting() {
+        return importing.get();
     }
 
     private static synchronized boolean isCurrent(AppSelfUpdate task) {
@@ -715,7 +727,9 @@ public final class AppSelfUpdate {
         for (File f : files) {
             String name = f.getName();
             //同版本的安装包、续传记录与增量补丁都留着：它们的文件名都以 "YGOMobile_<版本>.apk" 开头
-            boolean keepFile = keep != null && (name.equals(keep) || name.startsWith(keep + "."));
+            //导入用的临时子目录由导入流程自己管，这里不动（否则会把正在合成的文件删掉）
+            boolean keepFile = name.equals(IMPORT_DIR)
+                    || (keep != null && (name.equals(keep) || name.startsWith(keep + ".")));
             if (!keepFile) {
                 LogUtil.i(TAG, "删掉不再需要的缓存：" + name);
                 FileUtils.deleteDir(f);
@@ -787,7 +801,9 @@ public final class AppSelfUpdate {
             File[] files = dir.listFiles();
             if (files != null) {
                 for (File f : files) {
-                    if (!f.equals(apk) && !f.equals(metaFile) && !f.equals(patch) && !f.equals(patchMeta)) {
+                    //导入的临时子目录归导入流程自己清，任务开始时不动它
+                    if (!f.equals(apk) && !f.equals(metaFile) && !f.equals(patch) && !f.equals(patchMeta)
+                            && !f.getName().equals(IMPORT_DIR)) {
                         FileUtils.deleteDir(f);
                     }
                 }
@@ -919,7 +935,8 @@ public final class AppSelfUpdate {
      * 改下完整包。
      *
      * <p>补丁的下载失败（网络、流量、取消、空间不足）与全量一样向上抛：补丁保留续传，不白耗流量；
-     * 只有补丁内容或合成的问题才删掉补丁、改下完整包。
+     * 只有补丁内容、合成的问题，或本机安装包读不了、补丁地址不满足续传条件这些
+     * "增量这条路本身走不通"的情况才删掉补丁、改下完整包。
      */
     private boolean tryIncremental() throws Exception {
         if (!incremental.usable()) {
@@ -935,7 +952,14 @@ public final class AppSelfUpdate {
             return false;
         }
         //本机安装包必须与发布时的旧包逐字节相同（来源不同、改包都会对不上），否则补丁不可能成功
-        String baseSha = MD5Util.getStreamSHA256(new FileInputStream(base));
+        String baseSha;
+        try {
+            baseSha = MD5Util.getStreamSHA256(new FileInputStream(base));
+        } catch (IOException e) {
+            //个别系统/渠道不让应用读自己的安装包：这是本机的问题，不是补丁的问题，改下完整包
+            LogUtil.w(TAG, "读不了本机安装包 " + base + "，不走增量：" + ResumableDownload.describe(e));
+            return false;
+        }
         if (cancelled) {
             throw new CancelledException();
         }
@@ -944,8 +968,21 @@ public final class AppSelfUpdate {
                     + abbreviate(incremental.fromSha256) + "，不走增量");
             return false;
         }
+        //增量最后要落两份整包（合成的新包 + 系统安装时再拷一份）：先把话说在前面，别下完补丁才发现放不下
+        long need = incrementalSpace(base.length());
+        if (dir.getUsableSpace() < need) {
+            throw new NoSpaceException(need - dir.getUsableSpace());
+        }
         LogUtil.i(TAG, "增量更新 " + incremental.from + " → " + version + "，补丁 " + incremental.patchUrl);
-        downloadTo(patch, patchMeta, incremental.patchUrl, "增量补丁");
+        try {
+            downloadTo(patch, patchMeta, incremental.patchUrl, "增量补丁");
+        } catch (FailedException e) {
+            //补丁的地址不满足续传的硬性条件（不支持 HEAD、没有强 ETag 等）：换完整包那条地址再试
+            LogUtil.w(TAG, "增量补丁取不到（" + e.getMessage() + "），改下完整包");
+            patch.delete();
+            patchMeta.delete();
+            return false;
+        }
         try {
             verifyPatch();
             if (cancelled) {
@@ -968,7 +1005,13 @@ public final class AppSelfUpdate {
         if (TextUtils.isEmpty(incremental.patchSha256)) {
             return;
         }
-        String got = MD5Util.getStreamSHA256(new FileInputStream(patch));
+        String got;
+        try {
+            got = MD5Util.getStreamSHA256(new FileInputStream(patch));
+        } catch (IOException e) {
+            //补丁文件读写不了（被系统清了、目录挂载问题）：不是哈希不合，但同样只能改下完整包
+            throw new IncrementalFallbackException("读不了已下载的补丁：" + ResumableDownload.describe(e));
+        }
         if (cancelled) {
             throw new CancelledException();
         }
@@ -992,7 +1035,8 @@ public final class AppSelfUpdate {
         tmp.delete();
         boolean ok = false;
         try {
-            long need = base.length() + SPACE_MARGIN;
+            //合成的整包一份，系统安装时还要再拷一份
+            long need = incrementalSpace(base.length());
             if (dir.getUsableSpace() < need) {
                 throw new NoSpaceException(need - dir.getUsableSpace());
             }
@@ -1034,7 +1078,7 @@ public final class AppSelfUpdate {
             LogUtil.i(TAG, "增量合成完成：" + apk + "，" + apk.length() + " 字节" + elapsed(startTime));
         } catch (IOException e) {
             if (ResumableDownload.isDiskFull(e)) {
-                throw new NoSpaceException(Math.max(base.length() - dir.getUsableSpace(), 1));
+                throw new NoSpaceException(Math.max(incrementalSpace(base.length()) - dir.getUsableSpace(), 1));
             }
             throw new IncrementalFallbackException("补丁合成失败：" + ResumableDownload.describe(e));
         } finally {
@@ -1054,6 +1098,14 @@ public final class AppSelfUpdate {
                 out.write(buf, 0, n);
             }
         }
+    }
+
+    /**
+     * 增量更新要占的空间：合成出的完整安装包（跟本机已安装的差不多大）+ 系统安装时再拷一份 + 余量。
+     * 与全量下载按"残片 + 整包 + 余量"算（见 {@link #downloadTo}）同一口径。
+     */
+    private static long incrementalSpace(long installedApkSize) {
+        return installedApkSize * 2 + SPACE_MARGIN;
     }
 
     private static String abbreviate(String s) {
@@ -1501,6 +1553,9 @@ public final class AppSelfUpdate {
         /** 存储空间不足 */
         void onNoSpace();
 
+        /** 下载任务或另一个导入正占着缓存目录，这次没开始 */
+        void onBusy();
+
         /** 补丁不可用（损坏、与当前安装的版本不匹配等）；{@code reason} 已写进日志 */
         void onFailed(String reason);
     }
@@ -1511,26 +1566,69 @@ public final class AppSelfUpdate {
      * {@link ImportListener#onReady}，由界面调 {@link #install} 安装。全部工作在后台线程，回调在主线程。
      */
     public static void importPatch(Context context, Uri uri, ImportListener listener) {
+        importPatch(context, uri, null, listener);
+    }
+
+    /**
+     * 同上，并在流程结束时删掉 {@code downloadedFile}：那是应用内网页下载 ymp 用的临时文件
+     * （见 {@link #importScratchDir}）。从文件管理器选的用户原文件传 null，不要替用户删掉。
+     *
+     * <p>同时只跑一个导入，也不与下载任务并行：两者都要往 {@code cache/app-update} 写一份整包。
+     * 抢不到时回调 {@link ImportListener#onBusy}，不会开始合成。
+     */
+    public static void importPatch(Context context, Uri uri, @Nullable File downloadedFile, ImportListener listener) {
         if (listener == null) {
             return;
         }
         Context app = context.getApplicationContext();
-        new Thread(() -> importPatchRun(app, uri, listener), TAG).start();
+        if (isRunning() || !importing.compareAndSet(false, true)) {
+            LogUtil.i(TAG, "已有更新下载或导入在跑，不开始这次导入");
+            deleteSource(downloadedFile);
+            MAIN.post(listener::onBusy);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                importPatchRun(app, uri, downloadedFile, listener);
+            } finally {
+                importing.set(false);
+            }
+        }, TAG).start();
     }
 
-    private static void importPatchRun(Context app, Uri uri, ImportListener listener) {
+    /**
+     * 导入用的临时目录：在更新缓存目录里面（关掉应用内更新时一起清），但与续传缓存分开，
+     * 下载任务并不会把它当成残片删掉。网页里点下载 .ymp 时先落这里，下完直接合成。
+     */
+    public static File importScratchDir(Context context) {
+        return new File(cacheDir(context.getApplicationContext()), IMPORT_DIR);
+    }
+
+    private static void deleteSource(@Nullable File file) {
+        if (file != null) {
+            FileUtils.deleteFile(file);
+        }
+    }
+
+    private static void importPatchRun(Context app, Uri uri, @Nullable File downloadedFile, ImportListener listener) {
+        File scratch = importScratchDir(app);
+        File patch = new File(scratch, "import.ymp");
+        File tmp = new File(scratch, "import.tmp.apk");
         File dir = cacheDir(app);
-        File patch = new File(dir, "import.ymp");
-        File tmp = new File(dir, "import.tmp.apk");
         try {
-            if (!dir.isDirectory() && !dir.mkdirs()) {
-                throw new FailedException("建不了缓存目录 " + dir);
+            //上次可能被杀在中间：整个临时目录先清一遍再建
+            FileUtils.deleteDir(scratch);
+            if (!scratch.mkdirs()) {
+                throw new FailedException("建不了导入临时目录 " + scratch);
             }
-            patch.delete();
-            tmp.delete();
             copyUri(app, uri, patch);
             if (patch.length() <= 0) {
                 throw new FailedException("选择的升级包是空的");
+            }
+            //补丁头里写着新包多大：合成之前先把空间说清楚，不要写到一半才失败
+            long need = ApkPatch.readHeader(patch).newSize + SPACE_MARGIN;
+            if (scratch.getUsableSpace() < need) {
+                throw new NoSpaceException(need - scratch.getUsableSpace());
             }
             importPost(listener, listener::onMerging);
             File base = new File(app.getPackageCodePath());
@@ -1548,7 +1646,11 @@ public final class AppSelfUpdate {
             PackageInfo archive = verifyArchive(app, tmp, null, null);
             String version = TextUtils.isEmpty(archive.versionName)
                     ? String.valueOf(versionCode(archive)) : archive.versionName;
+            //正式安装包要放到与下载任务同一个缓存目录里，install 才找得到；临时目录结束时整个删掉
             File apk = new File(dir, fileName(version));
+            if (apk.getParentFile() != null) {
+                apk.getParentFile().mkdirs();
+            }
             apk.delete();
             if (!tmp.renameTo(apk)) {
                 copyFile(tmp, apk);
@@ -1557,6 +1659,9 @@ public final class AppSelfUpdate {
             writeMeta(new File(dir, apk.getName() + META_SUFFIX), "", apk.length());
             LogUtil.i(TAG, "导入升级包完成：" + patch + " → " + apk + "（" + version + "）");
             importPost(listener, () -> listener.onReady(version));
+        } catch (NoSpaceException e) {
+            LogUtil.w(TAG, "导入升级包空间不足：" + e.getMessage());
+            importPost(listener, listener::onNoSpace);
         } catch (Exception e) {
             if (ResumableDownload.isDiskFull(e)) {
                 importPost(listener, listener::onNoSpace);
@@ -1566,8 +1671,8 @@ public final class AppSelfUpdate {
             String reason = ResumableDownload.describe(e);
             importPost(listener, () -> listener.onFailed(reason));
         } finally {
-            tmp.delete();
-            patch.delete();
+            FileUtils.deleteDir(scratch);
+            deleteSource(downloadedFile);
         }
     }
 
