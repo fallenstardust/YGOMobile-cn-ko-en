@@ -19,6 +19,7 @@
     <string name="coping_pendulum_image">复制灵摆数字图片</string>
     <string name="dialog_select_file">请选择一个文件</string>
     <string name="dialog_select_image">请选择一张图片</string>
+    <string name="image_pick_failed">无法打开图片选择器，或所选图片处理失败</string>
     <string name="dialog_select_database">请选择一个数据库文件</string>
     <string name="copy_databse">复制数据库中</string>
     <string name="card_cover">卡片背面</string>
@@ -417,6 +418,7 @@
     <string name="deck_back_up">备份</string>
     <string name="deck_restore">还原</string>
     <string name="deck_backup_n_restore">备份/还原</string>
+    <string name="deck_restore_no_backup">没有找到卡组备份，请先执行备份。</string>
     <string name="deck_explain">备份：将当前所有卡组备份到内存根目录的ygocore文件夹
         \n还原：将已在上述备份路径的所有卡组还原到此</string>
     <string name="restore_deck">发现本机有卡组备份记录，是否还原？</string>

@@ -3,15 +3,11 @@ package cn.garymb.ygomobile;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
-import android.widget.ImageView;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
 import com.tencent.smtt.export.external.TbsCoreSettings;
 import com.tencent.smtt.sdk.QbSdk;
-import com.yuyh.library.imgsel.ISNav;
-import com.yuyh.library.imgsel.common.ImageLoader;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -32,7 +28,6 @@ import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.ProcessUtils;
-import cn.garymb.ygomobile.utils.glide.GlideCompat;
 import ocgcore.MultiLangData;
 
 public class App extends GameApplication {
@@ -62,8 +57,6 @@ public class App extends GameApplication {
             DuelPresence.reportFromGameProcess(this);
         }
         if(!ProcessUtils.getCurrentProcessName(this).endsWith(":game")){
-            //初始化图片选择器
-            initImgsel();
             //x5
             HashMap map = new HashMap();
             map.put(TbsCoreSettings.TBS_SETTINGS_USE_SPEEDY_CLASSLOADER, true);
@@ -196,10 +189,8 @@ public class App extends GameApplication {
 
     @Override
     public void runWindbot(String args) {
-        Intent intent = new Intent();
-        intent.putExtra("args", args);
-        intent.setAction("RUN_WINDBOT");
-        getBaseContext().sendBroadcast(intent);
+        // 统一走 WindBotService（内部已限定到本包，接收器按 NOT_EXPORTED 注册）
+        WindBotService.broadcastRun(this, args);
     }
 
     public void deleteDeckSync(String deckPath) {
@@ -373,15 +364,6 @@ public class App extends GameApplication {
         });
     }
 
-    private void initImgsel() {
-        // 自定义图片加载器
-        ISNav.getInstance().init(new ImageLoader() {
-            @Override
-            public void displayImage(Context context, String path, ImageView imageView) {
-                GlideCompat.with(context).load(path).into(imageView);
-            }
-        });
-    }
 /*
     public void initBugly() {
         Beta.initDelay = 0;

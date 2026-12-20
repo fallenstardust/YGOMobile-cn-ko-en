@@ -1,5 +1,7 @@
 package cn.garymb.ygomobile.ui.home;
 
+import android.Manifest;
+import android.app.Activity;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -22,6 +24,7 @@ import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.DuelPresence;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.ui.activities.BaseActivity;
 import cn.garymb.ygomobile.utils.LogUtil;
 
 /**
@@ -61,6 +64,8 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
 
     /** 正在下载的服务（有进度通知），对局开始/结束时按状态重发 */
     private static AppSelfUpdateService running;
+    /** 本进程是否已经问过通知权限：长期不授权后再调 requestPermissions 不会弹框，只会白跑一趟回调 */
+    private static boolean sNotificationAsked;
 
     private String version = "";
     private int lastPercent = -1;
@@ -93,8 +98,8 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
     }
 
     /**
-     * 建通知渠道。在用户打开"应用内更新"时调用：targetSdk 29 的应用在 Android 13 起由系统在建第一个渠道后
-     * 自己弹通知权限请求，放在这里，权限请求只会在用户打开开关时出现。拒绝了不影响下载，只是看不到通知。
+     * 建通知渠道，并按需申请通知权限。在用户打开"应用内更新"时调用（共三处入口：更新对话框确认、
+     * 授权回来、设置页的开关），所以授权框只会在用户主动要更新的时候出现，不在启动时抢弹。
      */
     public static void ensureChannel(Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -109,6 +114,35 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
                 nm.createNotificationChannel(channel);
             }
         }
+        askNotificationPermission(context);
+    }
+
+    /**
+     * Android 13 起通知是运行时权限，且只对 targetSdk 33+ 的包要：本包 targetSdk 33，所以从这一版开始
+     * 不申请就看不到下载进度与“点此安装”通知（targetSdk 32 及以下系统才按兼容行为当作已允许）。
+     * 所以设备与包 targetSdk 都到 33 才问。
+     *
+     * <p>只在能弹框的上下文（首页 Activity）问一次，本进程的 {@link #sNotificationAsked} 保证不反复骚扰。
+     * 未授权不拦下载、也不另提示：通知发不出去时 {@code notificationsVisible()} 会把进度与结果
+     * 降级成首页提示（见 {@link #onReady} 与 {@code AppSelfUpdateDialog.markPrompt}）。
+     */
+    private static void askNotificationPermission(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        // 服务自己 onCreate 里也调 ensureChannel，那一次弹不了框：提前返回，别把"已经问过"的标记吃掉
+        if (!(context instanceof Activity)) {
+            return;
+        }
+        if (context.getApplicationInfo().targetSdkVersion < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (NotificationManagerCompat.from(context).areNotificationsEnabled() || sNotificationAsked) {
+            return;
+        }
+        sNotificationAsked = true;
+        BaseActivity.requestPermissionsOnly(context, new String[]{Manifest.permission.POST_NOTIFICATIONS});
+        LogUtil.i(TAG, "已请求通知权限（Android 13+），未授权则降级为首页提示");
     }
 
     /** 对局页面开了或关了（{@link DuelPresence}，经 {@link AppSelfUpdate#init}）：按新状态重发还在通知栏里的通知 */

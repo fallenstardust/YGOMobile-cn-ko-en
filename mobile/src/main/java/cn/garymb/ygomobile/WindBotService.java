@@ -8,6 +8,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.util.Log;
 
+import androidx.core.content.ContextCompat;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -129,9 +131,26 @@ public final class WindBotService {
                     }
                 }
             };
-            context.getApplicationContext()
-                    .registerReceiver(sReceiver, new IntentFilter(ACTION_RUN_WINDBOT));
+            // Android 14 起运行时注册的接收器必须显式声明导出性；本接收器只收本包广播，
+            // 按 NOT_EXPORTED 注册（与 DuelPresence 同一口径），配合 broadcastRun 里的 setPackage
+            ContextCompat.registerReceiver(context.getApplicationContext(), sReceiver,
+                    new IntentFilter(ACTION_RUN_WINDBOT), ContextCompat.RECEIVER_NOT_EXPORTED);
             Log.i(TAG, "RUN_WINDBOT listener registered");
         }
+    }
+
+    /**
+     * 投递一次人机启动请求（给 {@link #startListening} 注册的常驻接收器）。
+     *
+     * <p>广播显式限定到本包：接收器按 {@code RECEIVER_NOT_EXPORTED} 注册，而且隐式广播在部分 ROM
+     * 上不保证能送达自己。调用方不自己拼 Intent，避免漏了包限定。
+     */
+    public static void broadcastRun(Context context, String args) {
+        if (context == null) {
+            return;
+        }
+        context.sendBroadcast(new Intent(ACTION_RUN_WINDBOT)
+                .setPackage(context.getPackageName())
+                .putExtra(EXTRA_ARGS, args));
     }
 }

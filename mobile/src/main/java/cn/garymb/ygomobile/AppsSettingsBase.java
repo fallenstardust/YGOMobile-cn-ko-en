@@ -64,6 +64,7 @@ import cn.garymb.ygomobile.ui.settings.SharedPreferencesPlus;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.SharedStoragePaths;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
 import ocgcore.LimitManager;
@@ -634,17 +635,32 @@ abstract class AppsSettingsBase {
         */
 
         defPath = new File(String.valueOf(context.getExternalFilesDir(Constants.PREF_DEF_GAME_DIR))).getAbsolutePath();
+        String saved;
         try {
-            return mSharedPreferences.getString(Constants.PREF_GAME_PATH, defPath);
+            saved = mSharedPreferences.getString(Constants.PREF_GAME_PATH, defPath);
         } catch (Exception e) {
             Log.e(TAG, "Failed to get resource path from SharedPreferences, using default path", e);
             return defPath;
         }
+        if (TextUtils.isEmpty(saved) || saved.equals(defPath)) {
+            return defPath;
+        }
+        // 游戏资源目录可手动指到任意路径，旧版本还允许选公共外部存储。分区存储生效后那条路
+        // 会整体读不到也建不了目录（native 与 Java 都拿不到卡组/录像/卡包，表现为“资源全丢”），
+        // 所以这里实测一次：不可用就回落默认位置并忘掉坏值（结果进程内只探一次）。
+        if (!SharedStoragePaths.usableDir(saved)) {
+            Log.w(TAG, "PREF_GAME_PATH 指向的目录已不可用，回落默认位置：" + saved);
+            mSharedPreferences.putString(Constants.PREF_GAME_PATH, "");
+            return defPath;
+        }
+        return saved;
     }
 
     public void setResourcePath(String path) {
         if (TextUtils.equals(path, getResourcePath())) return;
         mSharedPreferences.putString(Constants.PREF_GAME_PATH, path);
+        //换了目录要重探可用性
+        SharedStoragePaths.clearCache();
     }
 
     /**

@@ -8,9 +8,9 @@ android {
         applicationId "cn.garymb.ygomobile"
         minSdkVersion 25
         //noinspection ExpiredTargetSdkVersion
-        targetSdkVersion 29
-        versionCode 312014006
-        versionName "3.14.0fix5"
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 312014008
+        versionName "3.14.1"
         // 主程序协议版本号（十六进制），供 Constants.PRO_VERSION 使用
         buildConfigField 'int', 'PRO_VERSION', '0x1362'
         // 先行卡增量更新总开关；false 时先行卡一律走原来的完整下载
@@ -142,8 +142,8 @@ dependencies {
     implementation 'io.github.cymchad:BaseRecyclerViewAdapterHelper:3.0.14'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'com.google.android.material:material:1.12.0'
-    //图片选择
-    implementation 'com.github.smuyyh:ImageSelector:3.0'
+    //图片选择已改走系统选择器（Photo Picker / GET_CONTENT / PICK）+ 本应用内 ImageCropActivity
+    //裁剪，不再依赖自建相册的 ImageSelector（它要扫 MediaStore，在 Android 13+ 上卡在权限上）
     //跨进程SharedPreferencesPlus工具
     implementation 'com.github.zhangliangming:PreferencesProvider:v1.3'
     implementation 'org.apache.commons:commons-lang3:3.7'

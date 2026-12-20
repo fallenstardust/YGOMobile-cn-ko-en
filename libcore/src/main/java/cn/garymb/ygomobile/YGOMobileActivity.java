@@ -11,6 +11,7 @@ import static cn.garymb.ygomobile.core.IrrlichtBridge.ACTION_SHARE_FILE;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.os.Build;
 import android.os.PowerManager;
 import android.os.Process;
 import android.util.Log;
@@ -164,8 +165,11 @@ public class YGOMobileActivity extends GameActivity implements
     }
 
     private void handleExternalCommand(Intent intent) {
-        YGOGameOptions options = intent
-                .getParcelableExtra(YGOGameOptions.YGO_GAME_OPTIONS_BUNDLE_KEY);
+        // 不带 Class 参数的 getParcelableExtra 在 Android 13 上已进废弃/移除时间表（还要靠运行时类加载器
+        // 反推类型）：33+ 走带类型的重载，低版本保持旧调用（本模块 minSdk 21）
+        YGOGameOptions options = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? intent.getParcelableExtra(YGOGameOptions.YGO_GAME_OPTIONS_BUNDLE_KEY, YGOGameOptions.class)
+                : intent.getParcelableExtra(YGOGameOptions.YGO_GAME_OPTIONS_BUNDLE_KEY);
         long time = intent.getLongExtra(YGOGameOptions.YGO_GAME_OPTIONS_BUNDLE_TIME, 0);
         if (System.currentTimeMillis() - time >= YGOGameOptions.TIME_OUT) {
             if (DEBUG)

@@ -7,13 +7,15 @@
     android:paddingHorizontal="5dp"
     android:background="?attr/selectableItemBackground">
 
+    <!-- 占位图用项目自己的 unknown（原本引 ImageSelector 库的 ic_album，库已摘除）；
+         实际内容由 McNewsAdapter 用 Glide 加载新闻图覆盖 -->
     <ImageView
         android:id="@+id/iv_news_image"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:scaleType="fitCenter"
         android:adjustViewBounds="true"
-        android:src="@drawable/ic_album" />
+        android:src="@drawable/unknown" />
 
     <TextView
         android:id="@+id/tv_news_title"

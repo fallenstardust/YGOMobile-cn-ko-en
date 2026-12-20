@@ -19,6 +19,7 @@
     <string name="coping_pendulum_image">ペンデュラム画像をコピーする</string>
     <string name="dialog_select_file">ファイルを選択してください</string>
     <string name="dialog_select_image">画像を選択してください</string>
+    <string name="image_pick_failed">画像ピッカーを開けないか、選択した画像を処理できませんでした。</string>
     <string name="dialog_select_database">データベースを選択してください</string>
     <string name="copy_databse">データベースをコピー中</string>
     <string name="card_cover">プロテクター</string>
@@ -390,6 +391,7 @@
     <string name="deck_back_up">バックアップ</string>
     <string name="deck_restore">復元</string>
     <string name="deck_backup_n_restore">バックアップ/復元</string>
+    <string name="deck_restore_no_backup">デッキのバックアップが見つかりません。先にバックアップしてください。</string>
     <string name="deck_explain">バックアップ：すべてのデッキをygocoreの目録に保存します
         \n復元：すべてのデッキここに復元しました</string>
     <string name="restore_deck">復元記録を発見しました，復元をしますか？</string>

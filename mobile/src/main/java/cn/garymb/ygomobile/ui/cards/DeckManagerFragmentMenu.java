@@ -1,7 +1,6 @@
 package cn.garymb.ygomobile.ui.cards;
 
 import static android.content.Context.CLIPBOARD_SERVICE;
-import static cn.garymb.ygomobile.Constants.ORI_DECK;
 import static cn.garymb.ygomobile.Constants.YDK_FILE_EX;
 import static cn.garymb.ygomobile.core.IrrlichtBridge.ACTION_SHARE_FILE;
 
@@ -117,6 +116,7 @@ import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.ShareUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
+import cn.garymb.ygomobile.utils.SharedStoragePaths;
 import cn.garymb.ygomobile.utils.YGODeckDialogUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
@@ -154,7 +154,9 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
         DialogPlus builder = new DialogPlus(getContext());
         switch (menuId) {
             case R.id.action_deck_backup_n_restore:
-                // 存储权限不再在打开菜单时提前申请：真正点备份/还原、访问外部存储目录时才申请
+                // 存储权限不再在打开菜单时提前申请：真正点备份/还原时才申请；
+                // 备份落点按能力选定（外部根仍可直写就留公共目录，否则进应用私有目录），
+                // 所以不再要求存储权限——分区存储真生效时没有运行时权限能换来公共目录访问
                 // 显示备份与恢复卡组的选择对话框
                 builder.setTitle(R.string.question);
                 builder.setMessage(R.string.deck_explain);
@@ -163,11 +165,11 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                 builder.setRightButtonText(R.string.deck_back_up);
                 builder.setRightButtonListener((dialog, which) -> {
                     dialog.dismiss();
-                    mContext.runWithPermissions(this::doBackUpDeck); // 权限就绪后执行卡组备份
+                    mContext.runWithPermissions(this::doBackUpDeck, BaseActivity.sharedStoragePermissions(mContext)); // 权限就绪后执行卡组备份
                 });
                 builder.setLeftButtonListener((dialog, which) -> {
                     dialog.dismiss();
-                    mContext.runWithPermissions(this::doRestoreDeck); // 权限就绪后执行卡组恢复
+                    mContext.runWithPermissions(this::doRestoreDeck, BaseActivity.sharedStoragePermissions(mContext)); // 权限就绪后执行卡组恢复
                 });
                 builder.show();
                 break;
@@ -720,27 +722,50 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
         save(ydk, false);
     }
 
+    /**
+     * 备份卡组：落点由 {@link SharedStoragePaths#deckBackupDir()} 按能力选定——外部存储根仍可直写时
+     * 继续留在老位置（{@code /storage/emulated/0/ygocore/deck}，文件管理器里直接能看到），
+     * 分区存储生效后退到应用私有目录。两边都保留，还原时两处都找。
+     */
     protected void doBackUpDeck() {
+        File target = SharedStoragePaths.deckBackupDir();
         try {
-            FileUtils.delFile(ORI_DECK);//备份前删除原备份
-            FileUtils.copyDir(mSettings.getDeckDir(), ORI_DECK, true);
-            File ydks = new File(ORI_DECK);
-            File[] subYdks = ydks.listFiles();
-            for (File files : subYdks) {
-                if (files.getName().contains("-") && files.getName().contains(" new cards"))
-                    files.delete();
+            FileUtils.delFile(target.getAbsolutePath());//备份前删除同位置的旧备份
+            FileUtils.copyDir(mSettings.getDeckDir(), target.getAbsolutePath(), true);
+            File[] subYdks = target.listFiles();
+            if (subYdks != null) {
+                for (File files : subYdks) {
+                    if (files.getName().contains("-") && files.getName().contains(" new cards"))
+                        files.delete();
+                }
             }
+            Log.i(Constants.TAG, "卡组已备份到 " + target.getAbsolutePath());
         } catch (Throwable e) {
+            LogUtil.e(Constants.TAG, "卡组备份失败：" + target, e);
             YGOUtil.show(e + "");
+            return;
         }
         YGOUtil.show(R.string.done);
     }
 
+    /** 还原卡组：公共老目录里的历史备份与私有目录的新备份都要能找到 */
     protected void doRestoreDeck() {
+        List<File> sources = SharedStoragePaths.deckBackupCandidates();
+        if (sources.isEmpty()) {
+            LogUtil.i(Constants.TAG, "未找到卡组备份（公共与私有位置都没内容）");
+            YGOUtil.show(R.string.deck_restore_no_backup);
+            return;
+        }
         try {
-            FileUtils.copyDir(ORI_DECK, mSettings.getDeckDir(), false);
+            for (File source : sources) {
+                //不覆盖同名：先老备份、后新备份，新备份里同名的卡组自己已经有，不会被旧版本顶掉
+                FileUtils.copyDir(source.getAbsolutePath(), mSettings.getDeckDir(), false);
+            }
+            Log.i(Constants.TAG, "卡组从 " + sources + " 还原完成");
         } catch (Throwable e) {
+            LogUtil.e(Constants.TAG, "卡组还原失败", e);
             YGOUtil.show(e + "");
+            return;
         }
         YGOUtil.show(R.string.done);
     }

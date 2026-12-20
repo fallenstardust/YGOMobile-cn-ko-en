@@ -2,7 +2,6 @@ package cn.garymb.ygomobile.ui.activities;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -21,6 +20,7 @@ import java.util.List;
 
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
+import cn.garymb.ygomobile.utils.LogUtil;
 
 /**
  * 权限获取页面
@@ -136,7 +136,7 @@ public class PermissionsActivity extends AppCompatActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == PERMISSION_REQUEST_CODE && hasAllPermissionsGranted(grantResults)) {
+        if (requestCode == PERMISSION_REQUEST_CODE && hasAnyPermissionGranted(grantResults)) {
             isRequireCheck = true;
             allPermissionsGranted();
         } else {
@@ -157,41 +157,41 @@ public class PermissionsActivity extends AppCompatActivity {
         return permissionList;
     }
 
-    // 含有全部的权限
-    private boolean hasAllPermissionsGranted(@NonNull int[] grantResults) {
+    /**
+     * 至少授得一项就算授权流程走通了（全被拒才算失败）。
+     *
+     * <p>不要求“全部到手”：表里有项可能在当前系统上根本申请不到（如 Android 13 起
+     * {@code WRITE_EXTERNAL_STORAGE} 不弹框直接回未授予），要求全部到手会把整个功能锁死在
+     * “缺少权限”提示上。调用方自己按实际拿到多少能力降级（见 {@code SharedStoragePaths}）。
+     */
+    private boolean hasAnyPermissionGranted(@NonNull int[] grantResults) {
         for (int grantResult : grantResults) {
-            if (grantResult == PackageManager.PERMISSION_DENIED) {
-                return false;
+            if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
-    // 显示缺失权限提示
+    /**
+     * 显示缺权限提示：文案用七语言都有的 {@code string_help_text}，不把 {@code android.permission.*}
+     * 原名拼给用户看（看不懂）；被拒的具体哪几项写进日志供排查。
+     *
+     * <p>左按钮只代表“这次操作不做了”：回 {@code PERMISSIONS_DENIED} 后由调用方放弃动作，
+     * 不关调用方的页面、更不退出应用——按需申请的权限缺失只影响这一个功能。
+     */
     private void showMissingPermissionDialog(List<String> permissionList) {
         DialogPlus builder = new DialogPlus(PermissionsActivity.this);
         builder.setTitle(R.string.tip);
-        String noPermission = "";
-        for (String s : permissionList)
-            noPermission += "\n" + s;
-        builder.setMessage(getString(R.string.string_help_text) + noPermission);
-
-        // 拒绝, 退出应用
-        builder.setLeftButtonText(R.string.quit);
-        builder.setLeftButtonListener(new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                setResult(PERMISSIONS_DENIED);
-                finish();
-            }
+        builder.setMessage(R.string.string_help_text);
+        LogUtil.i("PermissionsActivity", "未获得授权：" + permissionList);
+        builder.setLeftButtonText(R.string.OK);
+        builder.setLeftButtonListener((dialog, which) -> {
+            setResult(PERMISSIONS_DENIED);
+            finish();
         });
         builder.setRightButtonText(R.string.settings);
-        builder.setRightButtonListener(new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                startAppSettings();
-            }
-        });
+        builder.setRightButtonListener((dialog, which) -> startAppSettings());
         builder.show();
     }
 

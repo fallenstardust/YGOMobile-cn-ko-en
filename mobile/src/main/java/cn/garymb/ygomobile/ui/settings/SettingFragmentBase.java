@@ -3,9 +3,6 @@ package cn.garymb.ygomobile.ui.settings;
 import static cn.garymb.ygomobile.Constants.CORE_SKIN_AVATAR_SIZE;
 import static cn.garymb.ygomobile.Constants.CORE_SKIN_BG_SIZE;
 import static cn.garymb.ygomobile.Constants.CORE_SKIN_CARD_COVER_SIZE;
-import static cn.garymb.ygomobile.Constants.ORI_EXPANSIONS;
-import static cn.garymb.ygomobile.Constants.ORI_PICS;
-import static cn.garymb.ygomobile.Constants.ORI_REPLAY;
 import static cn.garymb.ygomobile.Constants.PREF_CHANGE_LOG;
 import static cn.garymb.ygomobile.Constants.PREF_CHECK_UPDATE;
 import static cn.garymb.ygomobile.Constants.PREF_DATA_LANGUAGE;
@@ -23,6 +20,7 @@ import static cn.garymb.ygomobile.Constants.PREF_WINDOW_TOP_BOTTOM;
 import static cn.garymb.ygomobile.Constants.REQUEST_CHOOSE_FILE;
 import static cn.garymb.ygomobile.Constants.REQUEST_CHOOSE_FOLDER;
 import static cn.garymb.ygomobile.Constants.REQUEST_CHOOSE_IMG;
+import static cn.garymb.ygomobile.Constants.REQUEST_CUT_IMG;
 import static cn.garymb.ygomobile.Constants.URL_BILIBILI_DYNAMIC;
 import static cn.garymb.ygomobile.Constants.URL_HOME_VERSION;
 import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
@@ -30,13 +28,17 @@ import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Message;
+import android.provider.MediaStore;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -55,9 +57,6 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
 import com.ourygo.lib.duelassistant.service.DuelAssistantService;
-import com.yuyh.library.imgsel.ISNav;
-import com.yuyh.library.imgsel.config.ISListConfig;
-import com.yuyh.library.imgsel.ui.ISListActivity;
 
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
@@ -82,6 +81,8 @@ import cn.garymb.ygomobile.bean.ImageItem;
 import cn.garymb.ygomobile.bean.events.ExCardEvent;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.ui.activities.BaseActivity;
+import cn.garymb.ygomobile.ui.activities.ImageCropActivity;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.ui.file.FileActivity;
 import cn.garymb.ygomobile.ui.file.FileOpenType;
@@ -91,6 +92,7 @@ import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.utils.CurImageInfo;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
@@ -423,17 +425,18 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         items.add(new ImageItem("album_item", true));
 
         // 设置适配器
-        DialogImageAdapter dialogImageAdapter = new DialogImageAdapter(dlg, getContext(), imageView, items, itemWidth_itemHeight, outFile, (outFilePath, title, width, height) -> {
-            // 左上角第一个「打开本地文件/相册」按钮：真正访问外部存储（系统相册）时才申请
-            // 存储权限，授权后自动继续打开系统图片选择器
-            Runnable action = () -> showImageCropChooser(title, outFilePath, true,
-                    itemWidth_itemHeight[0], itemWidth_itemHeight[1], kind);
-            if (activity != null) {
-                activity.runWithPermissions(action);
-            } else {
-                action.run();
-            }
-        });
+        DialogImageAdapter dialogImageAdapter = new DialogImageAdapter(dlg, getContext(), imageView, items, itemWidth_itemHeight, outFile,
+                (srcPath, outFilePath, width, height) -> {
+                    if (srcPath != null) {
+                        // 本目录已有的图：直接进裁剪页，与相册选图走完全同一条链
+                        cropLocalImage(srcPath, outFilePath, width, height, kind);
+                        return;
+                    }
+                    // 左上角第一个「打开相册」：走系统图片选择器，由系统进程读相册，本应用不需要
+                    // 任何存储/媒体权限——旧实现用 ImageSelector 库自己扫 MediaStore，在 Android 13+
+                    // 上只会卡在“请打开存储权限”上
+                    pickSystemImage(outFilePath, width, height, kind);
+                });
         vImgSel.setAdapter(dialogImageAdapter);
 
         // 本地图片过多时，目录扫描(listFiles)会阻塞主线程导致弹窗卡顿，改到后台线程执行，扫描完再回填
@@ -457,10 +460,11 @@ abstract class SettingFragmentBase extends BaseFragemnt {
     // ==================== 文件/图片选择（原PreferenceFragmentPlus逻辑） ====================
 
     protected void showFileChooser(int purpose, String type, String defPath, String title) {
-        // 打开本地文件浏览器需要读外部存储：只在真正选文件时申请权限
+        // 自带文件浏览器可能要翻公共目录：权限表按「设备 + 包 targetSdk」分流，
+        // 分区存储真生效时不再申请拿不到授权的存储权限
         Runnable action = () -> doShowFileChooser(purpose, type, defPath, title);
         if (activity != null) {
-            activity.runWithPermissions(action);
+            activity.runWithPermissions(action, BaseActivity.sharedStoragePermissions(activity));
         } else {
             action.run();
         }
@@ -473,9 +477,10 @@ abstract class SettingFragmentBase extends BaseFragemnt {
     }
 
     protected void showFolderChooser(String defPath, String title) {
+        // 与选文件同一套分流（选目录同样可能翻到公共目录）
         Runnable action = () -> doShowFolderChooser(defPath, title);
         if (activity != null) {
-            activity.runWithPermissions(action);
+            activity.runWithPermissions(action, BaseActivity.sharedStoragePermissions(activity));
         } else {
             action.run();
         }
@@ -487,61 +492,134 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         startActivityForResult(intent, REQUEST_CHOOSE_FOLDER);
     }
 
-    protected void showImageCropChooser(String title, String outFile, boolean isJpeg, int width, int height, int kind) {
+    /**
+     * 用本目录已有的图进裁剪页：与相册选图共用 {@link ImageCropActivity} 这一套裁剪与落盘，
+     * 避免“一个裁、一个不裁”导致尺寸不一致。
+     */
+    protected void cropLocalImage(String srcPath, String outFile, int width, int height, int kind) {
         mCurImageInfo = new CurImageInfo();
         mCurImageInfo.mOutFile = outFile;
-        mCurImageInfo.mJpeg = isJpeg;
         mCurImageInfo.width = width;
         mCurImageInfo.height = height;
-        mCurImageInfo.mCurTitle = title;
         mPendingPurpose = kind;
-        ISListConfig config = new ISListConfig.Builder()
-                // 是否多选, 默认true
-                .multiSelect(false)
-                // 是否记住上次选中记录, 仅当multiSelect为true的时候配置，默认为true
-                .rememberSelected(false)
-                // "确定"按钮背景色
-                .btnBgColor(Color.BLACK)
-                // "确定"按钮文字颜色
-                .btnTextColor(Color.WHITE)
-                // 使用沉浸式状态栏
-                .statusBarColor(Color.parseColor("#11113d"))
-                // 返回图标ResId
-                .backResId(R.drawable.ic_back)
-                // 标题
-                .title(getString(R.string.images))
-                // 标题文字颜色
-                .titleColor(Color.WHITE)
-                // TitleBar背景色
-                .titleBgColor(Color.parseColor("#11113d"))
-                .needCrop(true)
-                // 裁剪大小。needCrop为true的时候配置
-                .cropSize(mCurImageInfo.width, mCurImageInfo.height, mCurImageInfo.width, mCurImageInfo.height)
-                // 第一个是否显示相机，默认true
-                .needCamera(false)
-                // 最大选择图片数量，默认9
-                .maxNum(1)
-                .build();
-
-        // 跳转到图片选择器
-        ISNav.getInstance().toListActivity(this, config, REQUEST_CHOOSE_IMG);
+        startCropForResult(srcPath);
     }
+
+    /** 拉起裁剪页；前提是 mCurImageInfo/mPendingPurpose 已设好，输出参数都从那里取 */
+    private void startCropForResult(String srcPath) {
+        Context ctx = getContext();
+        CurImageInfo info = mCurImageInfo;
+        if (ctx == null || info == null) {
+            clearPendingImage();
+            return;
+        }
+        try {
+            startActivityForResult(ImageCropActivity.getIntent(ctx, srcPath, info.mOutFile,
+                    info.width, info.height), REQUEST_CUT_IMG);
+        } catch (Exception e) {
+            LogUtil.w(Constants.TAG, "打不开裁剪页：" + e);
+            clearPendingImage();
+            YGOUtil.show(R.string.image_pick_failed);
+        }
+    }
+
+    /**
+     * 打开系统图片选择器：Android 13+ 用 Photo Picker（{@code ACTION_PICK_IMAGES}），拿不起来时
+     * 依次回退到 {@code ACTION_GET_CONTENT} 与 {@code ACTION_PICK}。
+     *
+     * <p>这三条路都不需要任何运行时权限：相册由系统进程展示，返回的 content uri 自带读授权。
+     * 拿回来后先拷成缓存文件，再交给 {@link ImageCropActivity} 让用户框选并裁成目标尺寸
+     * （旧实现的相册与裁剪都靠 ImageSelector 库，那条链路在 Android 13+ 上权限模型已不适用）。
+     */
+    protected void pickSystemImage(String outFile, int width, int height, int kind) {
+        mCurImageInfo = new CurImageInfo();
+        mCurImageInfo.mOutFile = outFile;
+        mCurImageInfo.width = width;
+        mCurImageInfo.height = height;
+        mPendingPurpose = kind;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && startImagePicker(new Intent(MediaStore.ACTION_PICK_IMAGES))) {
+            return;
+        }
+        if (startImagePicker(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"))) {
+            return;
+        }
+        // 来头不明或没有 SAF 组件的设备：试最老牌的图库 PICK（从 API 早期就普遍可用）
+        if (startImagePicker(new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))) {
+            return;
+        }
+        // 三种都起不来（精简 ROM）：复位待处理状态并提示，不要把用户留在空结果上
+        LogUtil.w(Constants.TAG, "系统图片选择器均不可用");
+        clearPendingImage();
+        YGOUtil.show(R.string.image_pick_failed);
+    }
+
+    /** 拉起一个系统选择器；设备上没有对应组件时返回 false，由调用方换下一种 */
+    private boolean startImagePicker(Intent intent) {
+        try {
+            startActivityForResult(intent, REQUEST_CHOOSE_IMG);
+            return true;
+        } catch (Exception e) {
+            LogUtil.w(Constants.TAG, "这种图片选择方式不可用：" + e);
+            return false;
+        }
+    }
+
+    /** 选图→裁剪→落盘整条链的待处理状态；任一环节取消或失败都要清掉，否则会回填到错误的预览位 */
+    private void clearPendingImage() {
+        mCurImageInfo = null;
+        mPendingPurpose = -1;
+    }
+
+    /** 选择器的结果 uri：单选在 getData()，个别实现把它放在 clipData 里 */
+    private static Uri pickedImageUri(Intent data) {
+        ClipData clip = data.getClipData();
+        if (clip != null && clip.getItemCount() > 0) {
+            Uri first = clip.getItemAt(0).getUri();
+            if (first != null) {
+                return first;
+            }
+        }
+        return data.getData();
+    }
+
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQUEST_CHOOSE_IMG && resultCode == Activity.RESULT_OK && data != null) {
-            ArrayList<String> photos = data.getStringArrayListExtra(ISListActivity.INTENT_RESULT);
-            if (mCurImageInfo != null && photos != null && !photos.isEmpty()) {
-                String cachePath = photos.get(0);
-                try {
-                    FileUtils.copyFile(cachePath, mCurImageInfo.mOutFile);
-                    refreshPreviewByKind(mPendingPurpose);
-                } catch (IOException e) {
-                    YGOUtil.show(e + "", Toast.LENGTH_LONG);
-                }
+        if (requestCode == REQUEST_CHOOSE_IMG) {
+            final CurImageInfo info = mCurImageInfo;
+            final Context ctx = getContext();
+            final Uri picked = resultCode == Activity.RESULT_OK && data != null ? pickedImageUri(data) : null;
+            if (picked == null || info == null || ctx == null) {
+                // 用户取消或页面已detach：只清状态，不报错
+                clearPendingImage();
+                return;
             }
-            mCurImageInfo = null;
-            mPendingPurpose = -1;
+            // 系统选择器的 uri 读权只覆盖本次结果，先后台拷成缓存文件再交给裁剪页
+            final File cache = new File(ctx.getCacheDir(), "crop_src.tmp");
+            final boolean[] copied = new boolean[1];
+            VUiKit.defer().when(() -> {
+                copied[0] = FileUtils.copyUriToFile(ctx, picked, cache);
+            }).done((rs) -> {
+                if (!copied[0]) {
+                    clearPendingImage();
+                    YGOUtil.show(R.string.image_pick_failed);
+                    return;
+                }
+                startCropForResult(cache.getAbsolutePath());
+            }).fail((e) -> {
+                clearPendingImage();
+                YGOUtil.show(R.string.image_pick_failed);
+            });
+            return;
+        } else if (requestCode == REQUEST_CUT_IMG) {
+            // 裁剪页自己写好了目标文件，这里只负责回填预览；取消则什么都不改
+            final int kind = mPendingPurpose;
+            final boolean ok = resultCode == Activity.RESULT_OK;
+            clearPendingImage();
+            if (ok) {
+                refreshPreviewByKind(kind);
+            }
         } else if (requestCode == REQUEST_CHOOSE_FILE) {
             //选择文件
             if (data != null) {

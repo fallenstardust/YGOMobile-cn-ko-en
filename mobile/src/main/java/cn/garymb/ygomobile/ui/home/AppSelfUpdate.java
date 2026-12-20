@@ -86,8 +86,10 @@ import static cn.garymb.ygomobile.utils.ResumableDownload.elapsed;
  *     <li>导入：外部或应用内网页下载的 {@code .ymp} 走 {@link #importPatch}，在专门的临时目录里合成
  *     （与下载任务互斥，合成完再拷进缓存目录）；</li>
  *     <li>安装：从不自动调起。校验通过只回报 {@link Listener#onReady}，用户点"安装"才调 {@link #install}；
- *     会话限定只能装本应用的包（{@code setAppPackageName}），系统照常弹确认界面，结果由
- *     {@link AppSelfUpdateReceiver} 接收。</li>
+ *     会话限定只能装本应用的包（{@code setAppPackageName}），并向系统请求免掉确认界面
+ *     （{@code USER_ACTION_NOT_REQUIRED}；条件不满足时照常回 {@code STATUS_PENDING_USER_ACTION}，
+ *     行为退回原来的确认安装），结果由 {@link AppSelfUpdateReceiver} 接收；装完系统随即结束本进程，
+ *     接收器会自己把应用重新拉回前台，不需要用户手动重开。</li>
  * </ul>
  * 同一时间只跑一个任务。回调发给服务（更新通知）和当前开着的对话框（{@link #setUi}）。
  *
@@ -751,7 +753,11 @@ public final class AppSelfUpdate {
     }
 
     /**
-     * 用户点"安装"：把已校验的安装包交给系统安装（系统会弹确认界面）。在后台线程里做，出错时提示一句。
+     * 用户点"安装"：把已校验的安装包交给系统安装。在后台线程里做，出错时提示一句。
+     *
+     * <p>会话请求免掉系统确认界面（{@link #commitSession}），条件不满足时系统照常弹确认；
+     * 对局中不提交（免确认下装完就直接结束进程，会把对局掐了），改为重发"点此安装"通知；
+     * 装成功后由 {@link AppSelfUpdateReceiver} 自动重开首页。
      */
     static void install(Context context, String version) {
         Context app = context.getApplicationContext();
@@ -760,6 +766,13 @@ public final class AppSelfUpdate {
             // 系统里撤销了"安装未知应用"（或在授权页又关了）：不提交注定被系统取消的会话
             LogUtil.i(TAG, "没有安装未知应用权限，不提交安装：" + apk);
             MAIN.post(() -> YGOUtil.show(R.string.self_update_permission_denied));
+            return;
+        }
+        if (DuelPresence.isInDuel()) {
+            // 对局中不提交：免确认安装装完就把本进程结束掉，会把正在打的对局直接掐了。
+            // 改成发一条“点此安装”通知，等用户关了对局再从通知装
+            LogUtil.i(TAG, "对局中不提交安装，改发“点此安装”通知");
+            AppSelfUpdateService.notifyReadyAgain(app, version);
             return;
         }
         new Thread(() -> {
@@ -1511,6 +1524,13 @@ public final class AppSelfUpdate {
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         //限定这个会话只能装本应用的包
         params.setAppPackageName(context.getPackageName());
+        //自更新请求免掉系统确认界面（要声明 UPDATE_PACKAGES_WITHOUT_USER_ACTION）。系统还会看被装包的
+        //targetSdk：Android 12 要 29+、13 要 30+、14 要 31+、15 要 33+、16 要 34+——本包 targetSdk 33，
+        //所以 Android 12~15 上不弹系统确认界面，Android 16 及以上照常回 STATUS_PENDING_USER_ACTION
+        //（由接收器弹确认），不会因为设了这项而失败
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        }
         params.setSize(apk.length());
         int sessionId = installer.createSession(params);
         try (PackageInstaller.Session session = installer.openSession(sessionId)) {

@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
@@ -220,7 +221,10 @@ public class FileActivity extends BaseActivity implements AdapterView.OnItemClic
     private boolean doIntent(Intent intent) {
         mIntent = intent;
         if (intent != null && intent.hasExtra(Intent.EXTRA_STREAM)) {
-            mFileOpenInfo = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            // 不带 Class 参数的 getParcelableExtra 在 Android 13 上已进废弃/移除时间表：33+ 走带类型的重载
+            mFileOpenInfo = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? intent.getParcelableExtra(Intent.EXTRA_STREAM, FileOpenInfo.class)
+                    : intent.getParcelableExtra(Intent.EXTRA_STREAM);
             return true;
         }
         return false;

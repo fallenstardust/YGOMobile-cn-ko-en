@@ -1,7 +1,6 @@
 package cn.garymb.ygomobile.game.engine;
 import cn.garymb.ygomobile.game.replay.ReplayPlayer;
 
-import android.content.Intent;
 import android.util.Log;
 
 
@@ -11,6 +10,7 @@ import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.GameApplication;
+import cn.garymb.ygomobile.WindBotService;
 import cn.garymb.ygomobile.network.LanDiscoveryManager;
 import cn.garymb.ygomobile.network.YGOProtocol;
 import cn.garymb.ygomobile.network.server.LanGameServer;
@@ -467,10 +467,7 @@ public class ConnectionManager {
 
                 engine.mainHandler.post(() -> {
                     try {
-                        Intent intent = new Intent();
-                        intent.putExtra("args", windbotArgs);
-                        intent.setAction("RUN_WINDBOT");
-                        GameApplication.get().sendBroadcast(intent);
+                        WindBotService.broadcastRun(GameApplication.get(), windbotArgs);
                         scheduleBotJoinTimeout();
                     } catch (Exception e) {
                         Log.e(TAG, "Failed to launch WindBot", e);
@@ -514,10 +511,7 @@ public class ConnectionManager {
         // 直接复用 bot.conf 命令行（含 Name/Deck/Dialog），由对应执行器加载默认卡组；不再手拼参数、也不传 DeckFile
         String args = buildWindBotArgs("127.0.0.1", server.getPort(), bot.command, "", 0);
         try {
-            Intent intent = new Intent();
-            intent.putExtra("args", args);
-            intent.setAction("RUN_WINDBOT");
-            GameApplication.get().sendBroadcast(intent);
+            WindBotService.broadcastRun(GameApplication.get(), args);
             Log.i(TAG, "Launching WindBot from /ai chat: " + args);
             return true;
         } catch (Exception e) {
@@ -573,10 +567,7 @@ public class ConnectionManager {
                 String args = buildWindBotArgs(host, port, commands.get(i), deckFile, i);
                 Log.i(TAG, "Launching WindBot seat " + (i + 1) + ": " + args);
                 try {
-                    final Intent intent = new Intent();
-                    intent.putExtra("args", args);
-                    intent.setAction("RUN_WINDBOT");
-                    GameApplication.get().sendBroadcast(intent);
+                    WindBotService.broadcastRun(GameApplication.get(), args);
                 } catch (Exception e) {
                     Log.e(TAG, "Failed to launch WindBot", e);
                     if (engine.listener != null) engine.listener.onNoticeMessage("启动AI失败: " + e.getMessage());

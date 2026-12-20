@@ -20,6 +20,7 @@
     <string name="coping_pendulum_image">펜듈럼 이미지 복사</string>
     <string name="dialog_select_file">파일 선택</string>
     <string name="dialog_select_image">이미지 선택</string>
+    <string name="image_pick_failed">이미지 선택기를 열 수 없거나 선택한 이미지를 처리하지 못했습니다.</string>
     <string name="dialog_select_database">데이터베이스 파일 선택</string>
     <string name="copy_databse">데이터베이스 파일 복사중</string>
     <string name="card_cover">카드 커버</string>
@@ -411,6 +412,7 @@
     <string name="deck_back_up">백업</string>
     <string name="deck_restore">복원</string>
     <string name="deck_backup_n_restore">백업/복원</string>
+    <string name="deck_restore_no_backup">백업된 덱이 없습니다. 먼저 백업을 실행하세요.</string>
     <string name="deck_explain">백업\: 내장 메모리에 저장된 덱을 전부 백업합니다.
         \n복원\: 백업된 덱을 전부 복원합니다.</string>
     <string name="restore_deck">기기에서 백업된 덱을 발견했습니다. 복원하시겠습니까\?</string>

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?><!-- 图片裁剪页：上方可拖动/双指缩放的取景区，中央固定比例的裁剪框，
+     底部确定/取消。遮罩四块与裁剪框的位置由 ImageCropActivity 按目标宽高比测量后摆放。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#11113d"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:id="@+id/layout_crop_area"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/img_crop"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/images"
+            android:scaleType="matrix" />
+
+        <View
+            android:id="@+id/crop_mask_top"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:background="#99000000" />
+
+        <View
+            android:id="@+id/crop_mask_bottom"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:background="#99000000" />
+
+        <View
+            android:id="@+id/crop_mask_left"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:background="#99000000" />
+
+        <View
+            android:id="@+id/crop_mask_right"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:background="#99000000" />
+
+        <View
+            android:id="@+id/crop_frame"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:background="@drawable/shape_crop_frame" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingLeft="12dp"
+        android:paddingTop="8dp"
+        android:paddingRight="12dp"
+        android:paddingBottom="8dp">
+
+        <Button
+            android:id="@+id/btn_crop_cancel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/Cancel" />
+
+        <Button
+            android:id="@+id/btn_crop_ok"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/OK" />
+    </LinearLayout>
+</LinearLayout>

@@ -325,7 +325,9 @@ public class MyOnlineDeckListAdapter extends BaseMultiItemQuickAdapter<DeckListI
         long code = deckItem.getDeckCoverCard1();
 
         if (deckItem.isDelete()) {
-            iv_box.setColorFilter(YGOUtil.c(R.color.bottom_bg));
+            // 原本引的是 ImageSelector 库自带的 bottom_bg（#AA000000），库已摘除：
+            // 改用项目里同值的 blackLinght，遮罩观感不变
+            iv_box.setColorFilter(YGOUtil.c(R.color.blackLinght));
             delete_my_online_deck_btn.setVisibility(View.GONE);
             ll_switch_show.setVisibility(View.GONE);
         } else {
