@@ -1,10 +1,6 @@
 package cn.garymb.ygomobile.ui.activities;
 
-import static cn.garymb.ygomobile.Constants.CORE_LIMIT_PATH;
-import static cn.garymb.ygomobile.Constants.CORE_PICS_ZIP;
-import static cn.garymb.ygomobile.Constants.CORE_SCRIPTS_ZIP;
 import static cn.garymb.ygomobile.Constants.CORE_SKIN_PATH;
-import static cn.garymb.ygomobile.Constants.CORE_STRING_PATH;
 import static cn.garymb.ygomobile.Constants.DEFAULT_THEME_NAME;
 import static cn.garymb.ygomobile.Constants.RESOURCE_CDB;
 import static cn.garymb.ygomobile.Constants.RESOURCE_LFLIST;
@@ -23,7 +19,6 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
-import androidx.core.content.FileProvider;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -35,12 +30,14 @@ import java.util.List;
 import java.util.Map;
 
 import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.AssetShareProvider;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.home.ResCheckTask;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.TexturesNameTable;
+import ocgcore.MultiLangData;
 
 /**
  * 资源分享/卡组保存/主题使用 Activity
@@ -48,6 +45,8 @@ import cn.garymb.ygomobile.utils.TexturesNameTable;
  */
 public class ResourceShareActivity extends Activity implements ResCheckTask.ResCheckListener {
     private static final String TAG = "ResourceShareActivity";
+    /** 资源检查总开关：主资源已全部直读 APK assets、不再复制落地，无需再检查更新；改回 false 恢复原检查 */
+    public static final boolean SKIP_RES_CHECK = true;
 
     private DialogPlus mProgressDialog;
 
@@ -328,6 +327,11 @@ public class ResourceShareActivity extends Activity implements ResCheckTask.ResC
             return;
         }
 
+        if (SKIP_RES_CHECK) {
+            showResourceConfirmDialog();
+            return;
+        }
+
         mProgressDialog = new DialogPlus(this);
         mProgressDialog.setMessage(getString(R.string.check_res));
         mProgressDialog.setCancelable(false);
@@ -354,41 +358,42 @@ public class ResourceShareActivity extends Activity implements ResCheckTask.ResC
     private void showResourceConfirmDialog() {
         int[] resources = getIntent().getIntArrayExtra(Constants.ARG_RESOURCES);
         List<String> resourceNames = new ArrayList<>();
-        final Map<Integer, File> resourceFiles = new LinkedHashMap<>();
+        final Map<Integer, Uri> resourceUris = new LinkedHashMap<>();
 
         for (int type : resources) {
-            File file = null;
+            String assetPath = null;
             String name = null;
             switch (type) {
                 case RESOURCE_CDB:
-                    file = AppsSettings.get().getDatabaseFile();
+                    assetPath = MultiLangData.assetPrefixForMain()
+                            + Constants.ASSETS_PATH + Constants.DATABASE_NAME;
                     name = getString(R.string.resource_cdb);
                     break;
                 case RESOURCE_LFLIST:
-                    file = new File(AppsSettings.get().getResourcePath(), CORE_LIMIT_PATH);
+                    assetPath = MultiLangData.assetLflistConfPath();
                     name = getString(R.string.resource_lflist);
                     break;
                 case RESOURCE_STRINGS:
-                    file = new File(AppsSettings.get().getResourcePath(), CORE_STRING_PATH);
+                    assetPath = MultiLangData.assetPrefixForMain()
+                            + Constants.ASSETS_CONF_PATH + Constants.CORE_STRING_PATH;
                     name = getString(R.string.resource_strings);
                     break;
                 case RESOURCE_PICS:
-                    file = new File(AppsSettings.get().getResourcePath(), CORE_PICS_ZIP);
+                    assetPath = Constants.ASSETS_PATH + Constants.CORE_PICS_ZIP;
                     name = getString(R.string.resource_pics);
                     break;
                 case RESOURCE_SCRIPTS:
-                    //资源检查已把包内 scripts.zip 拷到资源根目录，直接分享该档案
-                    file = new File(AppsSettings.get().getResourcePath(), CORE_SCRIPTS_ZIP);
+                    assetPath = Constants.ASSETS_PATH + Constants.CORE_SCRIPTS_ZIP;
                     name = getString(R.string.resource_scripts);
                     break;
             }
-            if (file != null && file.exists()) {
-                resourceFiles.put(type, file);
+            if (assetPath != null) {
+                resourceUris.put(type, AssetShareProvider.buildShareUri(this, assetPath));
                 resourceNames.add(name);
             }
         }
 
-        if (resourceFiles.isEmpty()) {
+        if (resourceUris.isEmpty()) {
             setResult(RESULT_CANCELED);
             finish();
             return;
@@ -411,18 +416,17 @@ public class ResourceShareActivity extends Activity implements ResCheckTask.ResC
             finish();
         });
         dialog.setRightButtonListener((dlg, s) -> {
-            shareResources(resourceFiles);
+            shareResources(resourceUris);
         });
         dialog.show();
     }
 
-    private void shareResources(Map<Integer, File> resourceFiles) {
+    private void shareResources(Map<Integer, Uri> resourceUris) {
         Bundle resourceUriMap = new Bundle();
         ArrayList<Uri> uriList = new ArrayList<>();
 
-        for (Map.Entry<Integer, File> entry : resourceFiles.entrySet()) {
-            File file = entry.getValue();
-            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".gamefiles", file);
+        for (Map.Entry<Integer, Uri> entry : resourceUris.entrySet()) {
+            Uri uri = entry.getValue();
             resourceUriMap.putParcelable(String.valueOf(entry.getKey()), uri);
             uriList.add(uri);
         }
