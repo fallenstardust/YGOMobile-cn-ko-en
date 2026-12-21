@@ -261,6 +261,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <provider
+            android:name="cn.garymb.ygomobile.AssetShareProvider"
+            android:authorities="${applicationId}.assets"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- 应用内更新：接收安装会话的结果 -->
         <receiver
             android:name="cn.garymb.ygomobile.ui.home.AppSelfUpdateReceiver"

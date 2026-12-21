@@ -1,11 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?><!-- 竖屏顶部面板（占屏高 1/3，与下方 layout_game_right 2/3 共同构成主流程）：
-     上＝卡片详情栏 layout_card_detail（卡片名称独立顶行，其下左卡图右详情文字，weight=1 吃满剩余高度，
-     无选中卡片时 GONE 不占位）；下＝时点/录像/卡组三组互斥操作按钮行（横向排列，
-     三组统一 weightSum=6 按最大按钮数量等分屏宽，每按钮 0dp+weight=1 占 1/6、minWidth=0，
-     卡组 5 按钮行尾留一格空白，任何屏宽下都完整显示且三组按钮宽度一致）。
-     不透明背景：竖屏决斗背景图只平铺显示在下方 layout_game_right 区域，顶部不透出。
-     全部控件 ID 与横屏版一致（CardDetailPanel/DeckEditorViewHost 按 ID 驱动），
-     显隐由 YGOProActivity.setGameTopPanelVisible 与决斗/卡组编辑器生命周期同步 -->
+<?xml version="1.0" encoding="utf-8"?><!-- 竖屏顶部面板 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/layout_game_top_panel"
     android:layout_width="match_parent"
@@ -25,23 +18,55 @@
         android:padding="2dp"
         android:visibility="gone">
 
-        <!-- 卡详全部文字支持长按选中复制（用户规格，与横屏 layout_card_detail_panel 同口径）：
-             textIsSelectable 会创建 Editor 接管长按选词，描述里的关键词 ClickableSpan
-             点击仍由 CardInfoBinder 设的 movementMethod 处理 -->
-        <TextView
-            android:id="@+id/tv_card_name"
+        <!-- 卡名行 -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@drawable/btn_sci_fi_bg"
-            android:gravity="center"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:padding="2dp"
-            android:text="Unknown[999999999]"
-            android:textColor="@color/white"
-            android:textIsSelectable="true"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- 收藏按钮（用户规格）：与 dialog_cardinfo 的 image_fav 同款 selector_favorite，
+                 选中态由 CardInfoBinder 随当前展示卡刷新，点击添加/取消收藏 -->
+            <ImageView
+                android:id="@+id/image_fav"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="2dp"
+                android:contentDescription="@string/my_favorites"
+                android:scaleType="fitCenter"
+                android:src="@drawable/selector_favorite" />
+
+            <TextView
+                android:id="@+id/tv_card_name"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:padding="2dp"
+                android:text="Unknown[999999999]"
+                android:textColor="@color/white"
+                android:textIsSelectable="true"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <!-- 关联卡片入口：卡名行最右侧（与横屏 layout_card_detail_panel 同 ID）：点击后按当前卡的
+                 字段/卡名/描述关键词聚合关联卡，决斗态弹关键词列表、卡组编辑态填搜索结果列表；无关联卡时 invisible -->
+            <ImageButton
+                android:id="@+id/btn_related_cards"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="2dp"
+                android:background="@drawable/list_item_bg"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_related"
+                android:visibility="invisible" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -104,21 +129,6 @@
                             android:textSize="10sp"
                             android:visibility="visible" />
                     </LinearLayout>
-
-                    <!-- 关联卡片入口（与横屏 layout_card_detail_panel 同 ID）：点击后按当前卡的
-                     字段/卡名/描述关键词聚合关联卡，决斗态弹关键词列表、卡组编辑态填搜索结果列表； -->
-                    <ImageButton
-                        android:id="@+id/btn_related_cards"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_gravity="end"
-                        android:background="@drawable/list_item_bg"
-                        android:minWidth="0dp"
-                        android:minHeight="0dp"
-                        android:padding="0dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_related"
-                        android:visibility="invisible" />
                 </FrameLayout>
 
                 <!-- 效果文本滚动区：用 FadingEdgeScrollView 做上下边缘虚化渐变（用户规格：

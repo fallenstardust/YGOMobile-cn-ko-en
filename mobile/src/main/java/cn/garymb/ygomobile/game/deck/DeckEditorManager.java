@@ -211,11 +211,12 @@ public class DeckEditorManager extends DeckEditorManagerMid implements CardDragH
     }
 
     /**
-     * 退出卡组编辑时摘除对共享历史 {@link DeckHistory} 的监听（单例常驻，不摘会随
-     * Activity 重建累积指向旧视图树的回调）；下次进入编辑器经 setup 重新挂上。
+     * 退出卡组编辑时摘除对共享历史 {@link DeckHistory} 与收藏变化事件的监听（单例常驻，
+     * 不摘会随 Activity 重建累积指向旧视图树的回调）；下次进入编辑器经 setup 重新挂上。
      */
     public void releaseHistoryListener() {
         if (historyPanel != null) historyPanel.release();
+        if (cardSearcherManager != null) cardSearcherManager.release();
     }
 
     /**

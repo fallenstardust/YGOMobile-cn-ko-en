@@ -71,7 +71,7 @@
                             android:background="@drawable/button3_bg"
                             android:text="@string/save"
                             android:textColor="@color/white"
-                            android:textSize="10sp" />
+                            android:textSize="8sp" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -92,7 +92,7 @@
                             android:paddingStart="4dp"
                             android:textColor="@color/white"
                             android:textColorHint="#888888"
-                            android:textSize="10sp" />
+                            android:textSize="8sp" />
 
                         <Button
                             android:id="@+id/btn_deck_save_as"
@@ -102,7 +102,7 @@
                             android:background="@drawable/button3_bg"
                             android:text="@string/save_as_deck"
                             android:textColor="@color/white"
-                            android:textSize="10sp" />
+                            android:textSize="8sp" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -139,7 +139,7 @@
                                 android:gravity="center|start"
                                 android:text="种类:"
                                 android:textColor="@color/white"
-                                android:textSize="8sp" />
+                                android:textSize="7sp" />
 
                             <Spinner
                                 android:id="@+id/spinner_filter_type"
@@ -155,9 +155,9 @@
                                 android:layout_marginStart="2dp"
                                 android:layout_weight="0.2"
                                 android:gravity="center|start"
-                                android:text="子类："
+                                android:text="子类:"
                                 android:textColor="@color/white"
-                                android:textSize="8sp" />
+                                android:textSize="7sp" />
 
                             <Spinner
                                 android:id="@+id/spinner_filter_type2"
@@ -184,7 +184,7 @@
                                 android:gravity="center|start"
                                 android:text="属性:"
                                 android:textColor="@color/white"
-                                android:textSize="8sp" />
+                                android:textSize="7sp" />
 
                             <Spinner
                                 android:id="@+id/spinner_filter_attribute"
@@ -202,7 +202,7 @@
                                 android:gravity="center|start"
                                 android:text="种族:"
                                 android:textColor="@color/white"
-                                android:textSize="8sp" />
+                                android:textSize="7sp" />
 
                             <Spinner
                                 android:id="@+id/spinner_filter_race"
@@ -230,7 +230,7 @@
                                 android:gravity="center|start"
                                 android:text="星数:"
                                 android:textColor="@color/white"
-                                android:textSize="8sp" />
+                                android:textSize="7sp" />
 
                             <EditText
                                 android:id="@+id/et_filter_star"
@@ -251,7 +251,7 @@
                                 android:gravity="center|start"
                                 android:text="刻度:"
                                 android:textColor="@color/white"
-                                android:textSize="8sp" />
+                                android:textSize="7sp" />
 
                             <EditText
                                 android:id="@+id/et_filter_scale"
@@ -334,7 +334,7 @@
                                         android:gravity="center|start"
                                         android:text="禁限:"
                                         android:textColor="@color/white"
-                                        android:textSize="8sp" />
+                                        android:textSize="7sp" />
 
                                     <Spinner
                                         android:id="@+id/spinner_filter_limit"
@@ -360,7 +360,7 @@
                                         android:gravity="center|start"
                                         android:text="ATK:"
                                         android:textColor="@color/white"
-                                        android:textSize="8sp" />
+                                        android:textSize="7sp" />
 
                                     <EditText
                                         android:id="@+id/et_filter_attack"
@@ -382,7 +382,7 @@
                                         android:gravity="center|start"
                                         android:text="DEF:"
                                         android:textColor="@color/white"
-                                        android:textSize="8sp" />
+                                        android:textSize="7sp" />
 
                                     <EditText
                                         android:id="@+id/et_filter_defense"
@@ -415,7 +415,7 @@
                                 android:gravity="center|start"
                                 android:text="关键字:"
                                 android:textColor="@color/white"
-                                android:textSize="8sp" />
+                                android:textSize="7sp" />
 
                             <EditText
                                 android:id="@+id/et_filter_keyword"
@@ -987,7 +987,8 @@
                 <!-- 搜索结果抽屉（用户规格：结果数量 / 宫格列表切换 / 排序 + 结果列表整体做成
                      抽屉自右缘滑出；展开时覆盖在卡组区之上，不再挤占卡组区宽度。
                      面板宽度由 DeckEditorManagerMid.setupSearchDrawer 按屏宽比例写入，
-                     这里先占位 0dp；开关按钮在底部按钮行最右侧（btn_deck_search_drawer） -->
+                     这里用 wrap_content 占位（水平 LinearLayout 子视图无 layout_weight 时
+                     写 0dp 会被 Lint 判为不可见）；开关按钮在底部按钮行最右侧（btn_deck_search_drawer） -->
                 <LinearLayout
                     android:id="@+id/layout_deck_search_drawer"
                     android:layout_width="wrap_content"
@@ -998,84 +999,86 @@
 
                     <LinearLayout
                         android:id="@+id/layout_deck_right_panel"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="match_parent"
                         android:background="@drawable/sdialogl"
                         android:orientation="vertical">
 
-                    <!-- 搜索结果标题 + 展现模式 + 排序（与横屏同名区块逐字一致，改一处要同步另一处） -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="15dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <!-- 一组：结果计数 + 展现模式切换键，整组占行宽的 2/3（用户规格）。
-                             计数格吃组内剩余宽、数字靠左，切换键定宽 15dp 贴在组右缘，
-                             也就是三分线的位量；右侧排序方式拿剩下的 1/3 -->
+                        <!-- 搜索结果标题 + 展现模式 + 排序（与横屏同名区块逐字一致，改一处要同步另一处） -->
                         <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="match_parent"
-                            android:layout_weight="2"
+                            android:layout_width="match_parent"
+                            android:layout_height="15dp"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
-                            <!-- 结果计数：按用户规格只显统计数字（不再带“搜索结果:”前缀） -->
-                            <TextView
-                                android:id="@+id/tv_deck_search_result"
+                            <!-- 一组：结果计数 + 展现模式切换键，整组占行宽的 2/3（用户规格）。
+                                 计数格吃组内剩余宽、数字靠左，切换键定宽 15dp 贴在组右缘，
+                                 也就是三分线的位量；右侧排序方式拿剩下的 1/3 -->
+                            <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="match_parent"
+                                android:layout_weight="3"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <!-- 结果计数 -->
+                                <TextView
+                                    android:id="@+id/tv_deck_search_result"
+                                    android:layout_width="0dp"
+                                    android:layout_height="match_parent"
+                                    android:layout_weight="3"
+                                    android:background="@drawable/ygopro_deck_background"
+                                    android:gravity="center|left"
+                                    android:text="0"
+                                    android:textColor="@color/white"
+                                    android:textSize="8sp" />
+
+                                <!-- 收藏夹开关（与卡查页、卡组编辑页结果区顶行同款）：
+                                     空心星=搜索结果，实心星=正在展示收藏列表，点击在收藏夹与搜索结果间切换 -->
+                                <ImageButton
+                                    android:id="@+id/btn_deck_favorite"
+                                    android:layout_width="0dp"
+                                    android:layout_height="match_parent"
+                                    android:layout_weight="1"
+                                    android:layout_marginStart="2dp"
+                                    android:background="@drawable/button3_bg"
+                                    android:contentDescription="@string/my_favorites"
+                                    android:padding="1dp"
+                                    android:scaleType="fitCenter"
+                                    android:src="@drawable/selector_favorite" />
+
+                                <!-- 搜索结果展现模式切换键（与卡查页、卡组编辑页同一语义）：
+                                     图标始终显示当前模式（列表态 ic_view_list_24，宫格态 ic_view_grid_24），
+                                     开关状态按本页设置项持久化，接线与显隐见 CardSearcherManager -->
+                                <ImageButton
+                                    android:id="@+id/btn_deck_result_view_mode"
+                                    android:layout_width="0dp"
+                                    android:layout_height="match_parent"
+                                    android:layout_weight="1"
+                                    android:layout_marginStart="2dp"
+                                    android:background="@drawable/button3_bg"
+                                    android:padding="2dp"
+                                    android:scaleType="fitCenter"
+                                    android:src="@drawable/ic_view_list_24" />
+                            </LinearLayout>
+
+                            <Spinner
+                                android:id="@+id/spinner_sort_type"
+                                android:layout_width="0dp"
+                                android:layout_height="match_parent"
+                                android:layout_marginHorizontal="2dp"
                                 android:layout_weight="1"
-                                android:background="@drawable/ygopro_deck_background"
-                                android:gravity="center|left"
-                                android:text="0"
-                                android:textColor="@color/white"
-                                android:textSize="8sp" />
-
-                            <!-- 收藏夹开关（与卡查页、卡组编辑页结果区顶行同款）：
-                                 空心星=搜索结果，实心星=正在展示收藏列表，点击在收藏夹与搜索结果间切换 -->
-                            <ImageButton
-                                android:id="@+id/btn_deck_favorite"
-                                android:layout_width="15dp"
-                                android:layout_height="match_parent"
-                                android:layout_marginStart="2dp"
-                                android:background="@drawable/ic_radius_bg"
-                                android:contentDescription="@string/my_favorites"
-                                android:padding="1dp"
-                                android:scaleType="fitCenter"
-                                android:src="@drawable/selector_favorite" />
-
-                            <!-- 搜索结果展现模式切换键（与卡查页、卡组编辑页同一语义）：
-                                 图标始终显示当前模式（列表态 ic_view_list_24，宫格态 ic_view_grid_24），
-                                 开关状态按本页设置项持久化，接线与显隐见 CardSearcherManager -->
-                            <ImageButton
-                                android:id="@+id/btn_deck_result_view_mode"
-                                android:layout_width="15dp"
-                                android:layout_height="match_parent"
-                                android:layout_marginStart="2dp"
-                                android:background="@drawable/button3_bg"
-                                android:padding="2dp"
-                                android:scaleType="fitCenter"
-                                android:src="@drawable/ic_view_list_24" />
+                                android:background="@drawable/ygopro_spinner" />
                         </LinearLayout>
 
-                        <Spinner
-                            android:id="@+id/spinner_sort_type"
-                            android:layout_width="0dp"
+                        <!-- 搜索结果列表：抽屉内铺满剩余高度（旧版与副卡组底缘对齐的高度收口
+                             在抽屉形态下不再需要，见 DeckGridLayoutApplier） -->
+                        <androidx.recyclerview.widget.RecyclerView
+                            android:id="@+id/rv_deck_search_results"
+                            android:layout_width="match_parent"
                             android:layout_height="match_parent"
-                            android:layout_marginHorizontal="2dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/ygopro_spinner" />
-                    </LinearLayout>
-
-                    <!-- 搜索结果列表：抽屉内铺满剩余高度（旧版与副卡组底缘对齐的高度收口
-                         在抽屉形态下不再需要，见 DeckGridLayoutApplier） -->
-                    <androidx.recyclerview.widget.RecyclerView
-                        android:id="@+id/rv_deck_search_results"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:layout_marginTop="2dp"
-                        android:background="@drawable/ygopro_deck_background" />
+                            android:layout_marginTop="2dp"
+                            android:background="@drawable/ygopro_deck_background" />
                     </LinearLayout>
                 </LinearLayout>
             </FrameLayout>

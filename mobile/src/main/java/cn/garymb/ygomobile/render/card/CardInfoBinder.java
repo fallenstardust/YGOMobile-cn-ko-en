@@ -50,6 +50,7 @@ import cn.garymb.ygomobile.game.gamefield.EffectActivatableHints;
 import cn.garymb.ygomobile.game.gamefield.EffectActivationLedger;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
+import cn.garymb.ygomobile.ui.cards.CardFavorites;
 import cn.garymb.ygomobile.ui.dialogs.duel.KeywordCardListDialog;
 import cn.garymb.ygomobile.utils.CardUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -136,7 +137,10 @@ class CardInfoBinder {
      *  否则关掉弹窗后随便点张场卡仍带着上一个搜索词的高亮） */
     private boolean dialogKeywordOwned;
 
-    /** 关联卡片入口（横竖屏布局同 ID btn_related_cards，ic_related 图标 ImageButton）：
+    /** 收藏按钮（卡名行最左侧 image_fav，selector_favorite 星标）：由 CardDetailPanel 注入，
+     *  选中态随当前展示卡刷新，点击添加/取消收藏 */
+    private View btnFavorite;
+    /** 关联卡片入口（横竖屏布局同 ID btn_related_cards，卡名行最右侧 ic_related 图标 ImageButton）：
      *  由 CardDetailPanel 注入，仅当前卡存在关联卡时显示；类型用 View 兼容不同布局容器 */
     private View btnRelatedCards;
     /** 当前卡描述里解析出的「」/""关键词，供 relatedCards 匹配（对齐 CardDetail.spanStringList） */
@@ -180,6 +184,12 @@ class CardInfoBinder {
     /** 由 CardDetailPanel 转发卡组编辑器的检索词供体（退出卡组编辑时置空，决斗态不带高亮） */
     public void setKeywordHighlightSource(Supplier<String> source) {
         this.keywordSource = source;
+    }
+
+    /** 由 CardDetailPanel.bindViews 注入收藏按钮引用（用于随当前展示卡刷新选中态） */
+    void setFavoriteButton(View button) {
+        this.btnFavorite = button;
+        updateFavoriteButtonState();
     }
 
     /** 由 CardDetailPanel.bindViews 注入关联卡片入口引用（用于随当前卡刷新显隐） */
@@ -367,6 +377,7 @@ class CardInfoBinder {
 
     void setCurrentCardCode(int code) {
         currentCardCode = code;
+        updateFavoriteButtonState();
     }
 
     /** 面板隐藏时由 CardDetailPanel.hide() 调用：收起关键词卡片列表弹窗并清理当前卡引用 */
@@ -494,6 +505,7 @@ class CardInfoBinder {
 
         boolean langCardChanged = code != currentCardCode;
         currentCardCode = code;
+        updateFavoriteButtonState();
         if (langCardChanged) resetLangToMain();
         if (layout != null) {
             layout.setVisibility(View.VISIBLE);
@@ -543,6 +555,7 @@ class CardInfoBinder {
         // 用户规格：语言 tab 切换只对当前这张卡生效——换卡时回到“资料语言”默认显示
         boolean langCardChanged = imageCode != currentCardCode;
         currentCardCode = imageCode;
+        updateFavoriteButtonState();
         if (langCardChanged) resetLangToMain();
         if (layout != null) {
             layout.setVisibility(View.VISIBLE);
@@ -1786,15 +1799,32 @@ class CardInfoBinder {
         spanStringList.clear();
         lastRelatedCards = Collections.emptyList();
         updateRelatedButtonVisibility();
+        updateFavoriteButtonState();
     }
 
     /** 仅当前展示卡存在关联卡时显示按钮；无当前卡/未知卡/无关联卡时 INVISIBLE（用户规格：
-     *  不再 GONE——按钮居于卡名/属性区 FrameLayout 右侧不影响测高，但部分布局变体下显隐
-     *  切换仍会牵动下方描述区高度，恒定占位可避免逐卡跳动） */
+     *  不再 GONE——按钮居于卡名行最右侧不影响测高，但部分布局变体下显隐切换仍会牵动
+     *  下方描述区高度，恒定占位可避免逐卡跳动） */
     private void updateRelatedButtonVisibility() {
         if (btnRelatedCards == null) return;
         boolean show = currentDisplayCard != null && !lastRelatedCards.isEmpty();
         btnRelatedCards.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    /** 收藏按钮选中态随当前展示卡刷新（对齐 CardDetailMid.setCardInfo 的 mImageFav.setSelected）：
+     *  无当前卡/未知卡（卡码<=0）置未选中 */
+    private void updateFavoriteButtonState() {
+        if (btnFavorite == null) return;
+        int code = currentCardCode;
+        btnFavorite.setSelected(code > 0 && CardFavorites.get().hasCard(code));
+    }
+
+    /** 收藏按钮点击入口：对当前展示卡添加/取消收藏并同步星标选中态（对齐 CardDetail.doMyFavorites） */
+    void toggleFavorite() {
+        int code = currentCardCode;
+        if (code <= 0) return;
+        boolean added = CardFavorites.get().toggle(code);
+        if (btnFavorite != null) btnFavorite.setSelected(added);
     }
 
     /** 关联卡片按钮点击入口：按当前卡聚合的关联卡列表分流展示（卡组编辑态→搜索结果列表，决斗态→关键词列表弹窗） */
