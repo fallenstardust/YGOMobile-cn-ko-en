@@ -175,7 +175,7 @@ public class MultiLangData {
     private MultiLangData() {
     }
 
-    /** 该语言 strings.conf 是否已可用：主语言恒可用；其余语言以解析完成标记为准 */
+    /** 该语言 strings.conf 是否已可用：以解析完成标记为准（六种语言均独立加载） */
     public boolean isReady(int lang) {
         if (lang < 0 || lang >= LANG_COUNT) return false;
         return mReady.get(lang) == 1;
@@ -319,14 +319,13 @@ public class MultiLangData {
         }
     }
 
-    /** 后台线程：主语言标记可用（不重复载入），其余语言逐个解析 strings.conf（卡文本已随 CardManager 缓存） */
+    /**
+     * 后台线程：六种语言的 strings.conf 全部独立解析并建立 StringManager（卡文本已随
+     * CardManager 缓存）。主语言也需加载：切换资料语言后原主语言会作为卡详 tab 使用，
+     * 否则该语言属性/种族/类型/字段名缺失只能回退当前主语言造成中英混用。
+     */
     private void loadAll(Context context) {
-        int main = resolveMainLangIndex();
         for (int lang = 0; lang < LANG_COUNT; lang++) {
-            if (lang == main) {
-                publish(lang);
-                continue;
-            }
             long begin = SystemClock.uptimeMillis();
             try {
                 loadLanguageStrings(context, lang);
