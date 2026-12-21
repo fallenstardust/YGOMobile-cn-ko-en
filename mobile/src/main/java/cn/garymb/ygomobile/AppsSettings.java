@@ -292,12 +292,16 @@ public class AppsSettings extends AppsSettingsBase {
         }
     }
 
+    public boolean isLegacyLocalResourcesCleaned() {
+        return mSharedPreferences.getBoolean(KEY_LEGACY_LOCAL_CLEANED, false);
+    }
+
     /**
-     * 回收旧版落地到 files/ygocore 的主资料副本：cards.cdb、strings.conf、bot.conf、内置禁限
-     * 卡表 lflist.conf、整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列
-     * asset:data/pack）。single/ 不回收：用户可能自行下载 lua 到该目录。新版一律直读 APK assets，
-     * 本方法在首次资源检查与“重置资源”里都会执行一次；文件不存在时静默。
-     * 日志风格与 {@code SettingFragment.deleteLegacyCoreArchive} 对齐（info 级，带绝对路径）
+     * 一次性回收旧版落地到 files/ygocore 的自动生成副本：cards.cdb、strings.conf、bot.conf、
+     * 内置禁限卡表 lflist.conf、整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列
+     * asset:data/pack）；同时清理本地 single/ 中与内置残局内容完全一致的旧副本（保留用户修改/自建
+     * 文件）。用户扩展与覆盖资源统一放 expansions/（散 cdb 优先级最高，所有消费端一致）。
+     * 升级后资源检查与“重置资源”会执行；完成后记标记，不再重复执行。
      */
     public void cleanupLegacyLocalResources() {
         String root = getResourcePath();
