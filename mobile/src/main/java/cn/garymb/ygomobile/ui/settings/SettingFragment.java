@@ -288,8 +288,8 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         int id = button.getId();
         if (id == R.id.switch_read_ex) {
             putPrefBool(PREF_READ_EX, checked);
-            //设置使用额外卡库后重新加载卡片数据
-            DataManager.get().load(true);
+            //设置使用额外卡库后后台重新加载卡片数据，避免在主线程全量重载六语言卡库
+            DataManager.get().loadAsync(true);
             EventBus.getDefault().postSticky(new ExCardEvent(ExCardEvent.EventType.exCardPrefChange));
         } else if (id == R.id.switch_duel_assistant) {
             //开关决斗助手
@@ -401,7 +401,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 simpleListAdapter.remove(pos);
                 simpleListAdapter.notifyDataSetChanged();
                 FileUtils.delFile(mSettings.getExpansionsPath().getAbsolutePath() + "/" + name);
-                DataManager.get().load(true);
+                DataManager.get().loadAsync(true);
                 YGOUtil.show(getString(R.string.done), Toast.LENGTH_LONG);
                 if (name.contains(Constants.officialExCardPackageName)) {//如果删除的是官方先行卡ypk，则更新其相关UI状态
                     SharedPreferenceUtil.setExpansionDataVer(null);//删除先行卡后，更新版本状态

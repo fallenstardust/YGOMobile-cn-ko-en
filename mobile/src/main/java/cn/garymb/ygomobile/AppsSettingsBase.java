@@ -271,16 +271,22 @@ abstract class AppsSettingsBase {
      */
     public File[] getExpansionFiles() {
         File[] files = new File(getResourcePath(), Constants.CORE_EXPANSIONS)
-                .listFiles((file) -> {
+                .listFiles((dir, name) -> {
+                    File file = new File(dir, name);
                     if (!file.isFile()) {
                         return false;
                     }
-                    String s_name = file.getName().toLowerCase();
-                    return s_name.endsWith(".zip") || s_name.endsWith(Constants.YPK_FILE_EX);
+                    String lower = name.toLowerCase(Locale.ROOT);
+                    if (lower.startsWith(".") || lower.equals(Constants.CORE_PICS_ZIP)
+                            || lower.equals(Constants.CORE_SCRIPTS_ZIP)) {
+                        return false;
+                    }
+                    return lower.endsWith(".zip") || lower.endsWith(Constants.YPK_FILE_EX);
                 });
         if (files != null) {
             try {
-                Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                Arrays.sort(files, (a, b) -> a.getName().toLowerCase(Locale.ROOT)
+                        .compareTo(b.getName().toLowerCase(Locale.ROOT)));
             } catch (Exception e) {
                 //
             }
@@ -304,29 +310,6 @@ abstract class AppsSettingsBase {
         pathList.add(MultiLangData.assetMainDbNativePath());
     }
 
-    /** 资源根目录（ygocore/）下的卡包档案（.zip/.ypk，排除主资源 pics.zip/scripts.zip），升序。 */
-    public File[] getRootPackFiles() {
-        File[] files = new File(getResourcePath()).listFiles((file) -> {
-            if (!file.isFile()) {
-                return false;
-            }
-            String name = file.getName().toLowerCase(Locale.US);
-            if (name.startsWith(".") || name.equals(Constants.CORE_PICS_ZIP)
-                    || name.equals(Constants.CORE_SCRIPTS_ZIP)) {
-                return false;
-            }
-            return name.endsWith(".zip") || name.endsWith(Constants.YPK_FILE_EX);
-        });
-        if (files != null) {
-            try {
-                Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-            } catch (Exception e) {
-                //
-            }
-        }
-        return files;
-    }
-
     /**
      * 返回扩展卡路径，在app-specific external storage下
      *
@@ -338,9 +321,10 @@ abstract class AppsSettingsBase {
 
     /**
      * native 档案挂载列表：C++ 侧 CFileSystem::createAndOpenFile 对 FileArchives
-     * <b>正序遍历（最先挂载者优先）</b>，后接物理工作目录，故卡包（ygocore/ 与
-     * expansions/ 下全部 .zip/.ypk）按文件名字典序<b>倒序</b>加入（靠后的包最先挂载=优先），
-     * 最后加入 pics.zip、scripts.zip（主资源优先级最低）——与 cdb/script/pics 统一优先级
+     * <b>正序遍历（最先挂载者优先）</b>，后接物理工作目录，故 extensions 卡包（仅
+     * expansions/ 下 zip/ypk，根目录旧包不再识别；与 Java CardManager / libygoengine /
+     * WindBot 统一）按文件名字典序<b>倒序</b>加入（靠后的包最先挂载=优先），最后加入
+     * pics.zip、scripts.zip（主资源优先级最低）——与 cdb/script/pics 统一优先级
      * “expansions 散文件 ＞ 卡包 zip/ypk（后名优先）＞ 主资源 ＞ 主散目录”一致
      *（参考 game.cpp、data_manager.cpp、image_manager.cpp）。
      * 主资源 pics.zip / scripts.zip 的来源已改为 APK assets（data/pics.zip、data/scripts.zip）：
@@ -357,19 +341,11 @@ abstract class AppsSettingsBase {
      */
     protected void makeZipList(List<String> pathList) {
         if (isReadExpansions()) {
-            File[] rootPacks = getRootPackFiles();
             File[] files = getExpansionFiles();
-            List<File> all = new ArrayList<>();
-            if (rootPacks != null) {
-                all.addAll(Arrays.asList(rootPacks));
-            }
             if (files != null) {
-                all.addAll(Arrays.asList(files));
-            }
-            all.sort((a, b) -> a.getName().toLowerCase(Locale.US)
-                    .compareTo(b.getName().toLowerCase(Locale.US)));
-            for (int i = all.size() - 1; i >= 0; i--) {
-                pathList.add(all.get(i).getAbsolutePath());
+                for (int i = files.length - 1; i >= 0; i--) {
+                    pathList.add(files[i].getAbsolutePath());
+                }
             }
         }
         // 主资源档案：直接读 APK assets（不再读/依赖 files/ygocore 下的本地副本）；

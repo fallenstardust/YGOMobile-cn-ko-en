@@ -1,6 +1,7 @@
 package ocgcore;
 
 import android.text.TextUtils;
+import android.util.Log;
 
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -89,20 +90,48 @@ public class DataManager {
     private volatile boolean mLoaded;
     private final Object loadLock = new Object();
 
-    public void load(boolean force) {
+    /**
+     * 加载卡库与配置。
+     *
+     * @return true=卡库可用；false=主 cards.cdb 加载失败（CardManager 保留旧表未发布空表）
+     */
+    public boolean load(boolean force) {
         //LogUtil.i("webCrawler", "DataManager load data");
         synchronized (loadLock) {
             if (mLoaded && !force) {
-                return;
+                return true;
             }
+            boolean wasLoaded = mLoaded;
             mLoaded = false;    // force 重载：加载期间就绪标志回落，等待者不会读到半途卡表
-            mStringManager.load();
-            mPackManager.load();
-            mLimitManager.load();
-            mCardManager.loadCards();
-            mLoaded = true;
+            boolean cardsOk = mCardManager.loadCards();
+            if (cardsOk) {
+                mStringManager.load();
+                mPackManager.load();
+                mLimitManager.load();
+                mLoaded = true;
+            } else {
+                // 主库失败：CardManager 未发布新表，保留上次可用数据；若此前从未成功加载则保持未就绪，
+                // 让后续 load(false) / awaitLoaded 继续重试而不是误以为数据已就绪。
+                mLoaded = wasLoaded;
+                Log.e(TAG, "load card database failed, keep previous data (wasLoaded=" + wasLoaded + ")");
+            }
             loadLock.notifyAll();
+            return cardsOk;
         }
+    }
+
+    /**
+     * 后台线程异步重载卡库（不阻塞 UI 线程）。并发调用由 {@link #loadLock} 串行化，
+     * 已加载且 force=false 时第二个调用会直接返回。
+     */
+    public void loadAsync(final boolean force) {
+        Thread thread = new Thread(() -> {
+            if (!load(force)) {
+                Log.w(TAG, "loadAsync failed (force=" + force + ")");
+            }
+        }, "DataManager-LoadAsync");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     /** 卡数据是否已完成一次加载（force 重载期间为 false） */

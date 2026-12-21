@@ -63,27 +63,23 @@ public final class WindBotService {
         if (!sInitialized || forceReinit) {
             Log.i(TAG, "init windbot: " + settings.getResourcePath()
                     + (forceReinit ? " (force reinit)" : ""));
+            // initAndroid 同步读取全部 cdb；无论成功/抛异常都在 finally 删除本次物化的临时文件
+            List<File> tempCdbs = new ArrayList<>();
             try {
                 // 用户规格：新游戏UI 的 bot.conf 直接读 assets（物化到缓存的路径）；
                 File botConf = BotUtil.getAssetBotConfFile();
                 // 收集各 cdb 路径列表（低→高优先级），交给 WindBot C# 层按顺序加载覆盖。
-                // initAndroid 同步运行，返回后即可安全删除物化临时文件。
-                List<File> tempCdbs = new ArrayList<>();
                 String dbPaths = WindBotCardDb.buildDbPaths(context, tempCdbs);
                 if (dbPaths == null || dbPaths.isEmpty()) {
-                    // 路径列表为空：退回单一本地主库或物化 assets 库
-                    File localDb = new File(settings.getDataBasePath(), DATABASE_NAME);
-                    if (localDb.isFile()) {
-                        dbPaths = localDb.getAbsolutePath();
-                    } else {
-                        File fallback = new File(context.getCacheDir(), "cards_windbot_asset.cdb");
-                        try {
-                            MultiLangData.copyAssetToFile(context,
-                                    MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH + DATABASE_NAME,
-                                    fallback);
-                            dbPaths = fallback.getAbsolutePath();
-                        } catch (Throwable ignored) {
-                        }
+                    // 路径列表为空：退回物化 assets 主库（与其它消费端一致，不再读根目录旧库）
+                    File fallback = new File(context.getCacheDir(), "cards_windbot_asset.cdb");
+                    try {
+                        MultiLangData.copyAssetToFile(context,
+                                MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH + DATABASE_NAME,
+                                fallback);
+                        tempCdbs.add(fallback);
+                        dbPaths = fallback.getAbsolutePath();
+                    } catch (Throwable ignored) {
                     }
                     Log.w(TAG, "windbot cdb: fallback single path " + dbPaths);
                 }
@@ -93,10 +89,6 @@ public final class WindBotService {
                         settings.getResourcePath(),
                         dbPaths,
                         botConf.getAbsolutePath());
-                // initAndroid 已同步读取全部 cdb，清理物化临时文件
-                for (File f : tempCdbs) {
-                    if (!f.delete()) f.deleteOnExit();
-                }
                 sInitialized = initOk;
                 if (!sInitialized) {
                     Log.e(TAG, "init windbot failed, see logcat tag WindBot for the C# exception");
@@ -104,6 +96,18 @@ public final class WindBotService {
             } catch (Throwable e) {
                 sInitialized = false;
                 Log.e(TAG, "init windbot error " + e.getMessage(), e);
+            } finally {
+                for (File f : tempCdbs) {
+                    if (f == null) continue;
+                    try {
+                        if (f.exists() && !f.delete()) {
+                            f.deleteOnExit();
+                            Log.w(TAG, "delete temp windbot cdb failed: " + f);
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "delete temp windbot cdb error: " + f, t);
+                    }
+                }
             }
         } else {
             Log.i(TAG, "windbot already initialized, skip initAndroid");

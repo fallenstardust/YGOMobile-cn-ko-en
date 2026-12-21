@@ -279,21 +279,27 @@ abstract class SettingFragmentBase extends BaseFragemnt {
 
     protected void changeDataLanguage(int code) {
         if (mSettings.getDataLanguage() == code) return;
+        final int oldCode = mSettings.getDataLanguage();
         Dialog dlg = DialogPlus.show(getContext(), null, getString(R.string.message));
         VUiKit.defer().when(() -> {
             // 不再将 cards.cdb / strings.conf / bot.conf / fonts 拷贝到 files/ygocore，
-            // 而按当前资料语言直读 APK assets。切语言时只写 pref、回收旧版落地副本；
-            // native gframe 侧的 strings/bot/font 在 Game::Initialize 一次性读取，因此仍需重启
-            mSettings.cleanupLegacyLocalResources();
+            // 而按当前资料语言直读 APK assets。切语言只写 pref，旧副本回收由升级后的资源检查
+            // 一次性完成；native gframe 侧的 strings/bot/font 在 Game::Initialize 一次性读取，
+            // 因此仍需重启。卡库全量重载放后台线程，禁止在 UI 回调主线程执行。
             putPrefString(PREF_DATA_LANGUAGE, String.valueOf(code));
             mSettings.setDataLanguage(code);
+            if (!DataManager.get().load(true)) {
+                throw new IllegalStateException("load card database failed after language change");
+            }
         }).fail((e) -> {
+            // 重载失败：恢复旧语言设置，保持与当前仍可用的卡表/串表一致
+            putPrefString(PREF_DATA_LANGUAGE, String.valueOf(oldCode));
+            mSettings.setDataLanguage(oldCode);
             dlg.dismiss();
             Log.e(Constants.TAG, "change language failed " + e);
             YGOUtil.show(R.string.loading_failed);
         }).done((rs) -> {
             dlg.dismiss();
-            DataManager.get().load(true);
             updateLangSelection(mSettings.getDataLanguage());
         });
     }
