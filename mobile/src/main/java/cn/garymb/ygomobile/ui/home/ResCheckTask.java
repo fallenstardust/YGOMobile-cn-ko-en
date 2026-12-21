@@ -774,9 +774,13 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         mSettings.cleanupLegacyLocalResources();
     }
 
-    private void loadData() {
+    private void loadData() throws IOException {
         setLabel(mContext.getString(R.string.loading));
-        DataManager.get().load(true);
+        if (!DataManager.get().load(true)) {
+            // 主 cards.cdb 加载失败不再吞掉：向上抛出交给 doInBackground 记 ERROR_COPY，
+            // 不提交 appVersion、不把资源检查当作成功，下次启动继续重试。
+            throw new IOException("卡片数据库加载失败（主 cards.cdb 读取失败或为空）");
+        }
     }
 
     private void checkDirs() {
