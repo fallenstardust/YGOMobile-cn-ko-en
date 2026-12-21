@@ -1,0 +1,8 @@
+<resources>
+	<string name="p2p_entry">P2P 联机</string>
+	<string name="p2p_room_code">房间码</string>
+	<string name="p2p_invalid_code">请输入完整的 p2p:// 房间码</string>
+	<string name="p2p_server">P2P 服务器</string>
+	<string name="p2p_create_host">创建主机</string>
+	<string name="p2p_invalid_server">请输入有效的 http:// 或 https:// 服务器地址</string>
+</resources>

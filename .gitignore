@@ -74,3 +74,5 @@ output-metadata.json
 /previous/
 *.ymp
 /mobile/cn/release
+
+/Classes/p2p/target/

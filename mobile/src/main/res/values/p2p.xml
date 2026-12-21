@@ -1,0 +1,9 @@
+<resources>
+	<string name="p2p_share">P2P</string>
+	<string name="p2p_entry">P2P Duel</string>
+	<string name="p2p_room_code">Room code</string>
+	<string name="p2p_invalid_code">Enter a complete p2p:// room code</string>
+	<string name="p2p_server">P2P server</string>
+	<string name="p2p_create_host">Create host</string>
+	<string name="p2p_invalid_server">Enter a valid http:// or https:// server address</string>
+</resources>

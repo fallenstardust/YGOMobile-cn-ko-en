@@ -59,6 +59,16 @@ import ocgcore.data.LimitList;
  * button setup on top of the base state helpers.
  */
 abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
+	private Button p2pShareButton;
+
+	public void shareP2pRoom() {
+		if (p2pShareButton == null || !p2pShareButton.isEnabled()) return;
+		if (context instanceof YGOProActivity
+				&& ((YGOProActivity) context).getEngine() != null
+				&& ((YGOProActivity) context).getEngine().isLocalHostedRoom()) {
+			cn.garymb.ygomobile.network.P2pShare.show(context, p2pShareButton);
+		}
+	}
 
     /** “/ai”人机卡组选择子窗（与卡组选择子窗一样随口窗展示/关闭） */
     protected AiDeckSelectDialog aiDeckSelectDialog;
@@ -312,6 +322,8 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         btnPwReady = root.findViewById(R.id.btn_ready);
         btnPwDeckSelect = root.findViewById(R.id.btn_deck_select);
         btnPwExitWaiting = root.findViewById(R.id.btn_exit_waiting);
+		p2pShareButton = root.findViewById(R.id.btn_p2p_share);
+		p2pShareButton.setOnClickListener(v -> shareP2pRoom());
         btnPwStartGame = root.findViewById(R.id.btn_start_game);
         btnPwKickPlayer1 = root.findViewById(R.id.btn_kick_player1);
         btnPwKickPlayer2 = root.findViewById(R.id.btn_kick_player2);
@@ -435,6 +447,10 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
     public void updateTypeChange(int selfType, boolean isTag, boolean isHost) {
         selfPos = selfType;
         this.isHost = isHost;
+		if (btnPwExitWaiting != null) {
+			View share = ((View) btnPwExitWaiting.getParent()).findViewById(R.id.btn_p2p_share);
+			if (share != null) share.setVisibility(isHost ? View.VISIBLE : View.GONE);
+		}
         this.isTagMode = isTag;
         updateSelfCheckboxInteractivity();
 

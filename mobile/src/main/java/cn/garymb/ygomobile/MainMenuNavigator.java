@@ -39,6 +39,8 @@ class MainMenuNavigator implements
     /** 回执到达后建玩家等待界面要用的昵称与 TAG 席位展开标志 */
     private String pendingNickname = "";
     private boolean pendingTagMode;
+	private boolean p2pCreateRequested;
+	private boolean pendingAutoP2p;
 
     MainMenuNavigator(YGOProActivity activity) {
         this.activity = activity;
@@ -48,9 +50,16 @@ class MainMenuNavigator implements
 
     @Override
     public void onCreateHostRequested(String nickname) {
+		p2pCreateRequested = false;
+		pendingAutoP2p = false;
         if (activity.lanModeDialog != null) activity.lanModeDialog.hideForNavigation();
         showCreateHost(nickname);
     }
+
+	void onP2pCreateHostRequested(String nickname) {
+		onCreateHostRequested(nickname);
+		p2pCreateRequested = true;
+	}
 
     @Override
     public void onCreateHostConfirmed(int lflist, int cardAllowed, int modeIdx, int duelRule,
@@ -60,6 +69,7 @@ class MainMenuNavigator implements
                                       String hostName, String password, String nickname) {
         String roomName = (hostName != null && !hostName.isEmpty()) ? hostName : "Local Game";
         String userName = (nickname != null && !nickname.isEmpty()) ? nickname : Constants.PlayerName;
+		pendingAutoP2p = p2pCreateRequested;
 
         String localIp = LanDiscoveryManager.getLocalIpAddress();
         activity.saveLastConnectionInfo(userName, localIp != null ? localIp : "127.0.0.1", 7911, roomName,
@@ -149,6 +159,9 @@ class MainMenuNavigator implements
         final boolean tagMode = pendingTagMode
                 || (activity.engine != null && activity.engine.gameMode == 2);
         final boolean fromCreateHost = pendingFromCreateHost;
+		final boolean enableP2p = fromCreateHost && pendingAutoP2p;
+		pendingAutoP2p = false;
+		p2pCreateRequested = false;
         final boolean directJoin = pendingDirectJoin;
         pendingFromCreateHost = false;
         pendingDirectJoin = false;
@@ -164,6 +177,9 @@ class MainMenuNavigator implements
         // 外部直连无源弹窗可隐，但需先收起决斗 UI（与原 showPlayerWaitingForDirectJoin 同口径）
         if (directJoin) activity.hideGameUI();
         showPlayerWaiting(nickname, tagMode);
+		if (enableP2p && activity.playerWaitingDialog != null) {
+			activity.playerWaitingDialog.shareP2pRoom();
+		}
     }
 
     /**
@@ -175,6 +191,7 @@ class MainMenuNavigator implements
      */
     boolean onRoomJoinAborted() {
         if (!awaitingRoomJoin) return false;
+		pendingAutoP2p = false;
         awaitingRoomJoin = false;
         final boolean staysInDialog = !pendingDirectJoin;
         pendingFromCreateHost = false;
@@ -185,6 +202,8 @@ class MainMenuNavigator implements
 
     @Override
     public void onCancelCreate() {
+		p2pCreateRequested = false;
+		pendingAutoP2p = false;
         if (activity.createHostDialog != null) activity.createHostDialog.hideForNavigation();
         LanModeDialog.showLanModeDialog(activity);
     }
@@ -342,7 +361,11 @@ class MainMenuNavigator implements
         if (activity.createHostDialog == null) {
             activity.createHostDialog = new CreateHostDialog(activity, this);
             // 点击外部/返回键意外关闭建主界面时回到局域网主界面
-            activity.createHostDialog.setOnDismissListener(() -> LanModeDialog.showLanModeDialog(activity));
+			activity.createHostDialog.setOnDismissListener(() -> {
+				p2pCreateRequested = false;
+				pendingAutoP2p = false;
+				LanModeDialog.showLanModeDialog(activity);
+			});
         }
         activity.createHostDialog.setNickname(nickname);
         if (activity.createHostDialog.canReshow()) {
