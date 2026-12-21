@@ -1891,32 +1891,12 @@ std::wstring Game::SetStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cW
  *
  */
 void Game::LoadExpansions() {
-	FileSystem::TraversalDir("./expansions", [](const char* name, bool isdir) {
-		if (isdir)
-			return;
-		char fpath[1024];
-		mysnprintf(fpath, "./expansions/%s", name);
-		if (IsExtension(name, ".cdb")) {
-			if (!dataManager.LoadDB(fpath)) {
-				std::string errmsg = "Warning: Failed to load DB file on disk (";
-				errmsg.append(fpath);
-				errmsg.append(")! ");
-				errmsg.append(dataManager.errmsg);
-				mainGame->ErrorLog(errmsg.c_str());
-			}
-			return;
-		}
-		if (IsExtension(name, ".conf")) {
-			if (std::strstr(name, "lflist") != nullptr) {
-				deckManager.LoadLFListSingle(fpath);
-			} else {
-				dataManager.LoadStrings(fpath);
-			}
-			return;
-		}
-	});
-	// 遍历所有已加载的文件档案（包括 zip 等压缩档案）
-	for(irr::u32 i = 0; i < dataManager.IrrFileSystem->getFileArchiveCount(); ++i) {
+	// 统一优先级（低→高，后加载覆盖同名项）：卡包档案（仅 expansions/ 下 zip/ypk）→
+	// expansions 散 cdb（最高）。与 Java CardManager / libygoengine / WindBot 口径一致，
+	// 根目录旧卡包不再识别（用户扩展/覆盖统一放 expansions/）。
+	// IrrFileSystem 的 FileArchives 按挂载顺序“先挂载者优先”（makeZipList 倒序加入，
+	// 靠后名包先挂载=优先级高），因此按索引倒序遍历，让高优先级包最后加载覆盖。
+	for (irr::u32 i = dataManager.IrrFileSystem->getFileArchiveCount(); i-- > 0; ) {
 		auto archive = dataManager.IrrFileSystem->getFileArchive(i)->getFileList();
 		auto packStart = deckBuilder.expansionPacks.size();
 		for(irr::u32 j = 0; j < archive->getFileCount(); ++j) {
@@ -1935,7 +1915,8 @@ void Game::LoadExpansions() {
 			}
 			if (IsExtension(name, ".conf")) {
 				auto reader = dataManager.IrrFileSystem->createAndOpenFile(name);
-				dataManager.LoadStrings(reader);
+				if (reader != nullptr)
+					dataManager.LoadStrings(reader);
 				continue;
 			}
 			if (!mystrncasecmp(name, "pack/", 5) && IsExtension(name, ".ydk")) {
@@ -1956,6 +1937,44 @@ void Game::LoadExpansions() {
 			}
 		}
 		std::sort(deckBuilder.expansionPacks.begin() + packStart, deckBuilder.expansionPacks.end());
+	}
+	// expansions 散文件最高优先级：按小写文件名字典序升序加载，靠后的文件最后覆盖
+	std::vector<std::string> looseFiles;
+	FileSystem::TraversalDir("./expansions", [&looseFiles](const char* name, bool isdir) {
+		if (!isdir)
+			looseFiles.emplace_back(name);
+	});
+	std::sort(looseFiles.begin(), looseFiles.end(), [](const std::string& a, const std::string& b) {
+		const size_t n = std::min(a.size(), b.size());
+		for (size_t k = 0; k < n; ++k) {
+			const int ca = std::tolower(static_cast<unsigned char>(a[k]));
+			const int cb = std::tolower(static_cast<unsigned char>(b[k]));
+			if (ca != cb)
+				return ca < cb;
+		}
+		return a.size() < b.size();
+	});
+	for (const std::string& name : looseFiles) {
+		char fpath[1024];
+		mysnprintf(fpath, "./expansions/%s", name.c_str());
+		if (IsExtension(name.c_str(), ".cdb")) {
+			if (!dataManager.LoadDB(fpath)) {
+				std::string errmsg = "Warning: Failed to load DB file on disk (";
+				errmsg.append(fpath);
+				errmsg.append(")! ");
+				errmsg.append(dataManager.errmsg);
+				mainGame->ErrorLog(errmsg.c_str());
+			}
+			continue;
+		}
+		if (IsExtension(name.c_str(), ".conf")) {
+			if (std::strstr(name.c_str(), "lflist") != nullptr) {
+				deckManager.LoadLFListSingle(fpath);
+			} else {
+				dataManager.LoadStrings(fpath);
+			}
+			continue;
+		}
 	}
 }
 

@@ -199,44 +199,55 @@ public class CardManager {
             return false;
         }
         Log.i(TAG, "load asset cdb:" + count);
-        if (!TextUtils.isEmpty(exDbPath)) {
-            if (AppsSettings.get().isReadExpansions()) {
-                File dir = new File(exDbPath);
-                if (dir.exists()) {
-                    File[] files = dir.listFiles(new FilenameFilter() {
-                        @Override
-                        public boolean accept(File dir, String name) {
-                            File file = new File(dir, name);
-                            return file.isFile() && ((name.endsWith(".cdb") || (name.endsWith(".zip") || name.endsWith(Constants.YPK_FILE_EX))));
+        if (!TextUtils.isEmpty(exDbPath) && AppsSettings.get().isReadExpansions()) {
+            File dir = new File(exDbPath);
+            if (dir.exists()) {
+                File[] files = dir.listFiles(new FilenameFilter() {
+                    @Override
+                    public boolean accept(File dir, String name) {
+                        File file = new File(dir, name);
+                        String lower = name.toLowerCase(Locale.ROOT);
+                        if (!file.isFile() || lower.startsWith(".")
+                                || lower.equals(Constants.CORE_PICS_ZIP)
+                                || lower.equals(Constants.CORE_SCRIPTS_ZIP)) {
+                            return false;
                         }
-                    });
-                    if (files != null) {
-                        //按文件名升序，与 getExpansionFiles/makeCdbList 同一基准
-                        try {
-                            Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-                        } catch (Exception e) {
-                            //
-                        }
-                        //1.先读卡包压缩包（升序=靠后名包后读覆盖靠前名包）
-                        for (File file : files) {
-                            if (file.getName().endsWith(".zip") || file.getName().endsWith(Constants.YPK_FILE_EX)) {
-                                Log.e("CardManager", "读取压缩包");
-                                try {
-                                    for (File file1 : readZipCdb(file.getAbsolutePath())) {
-                                        count = readAllCards(file1, map);
-                                    }
-                                } catch (IOException e) {
-                                    Log.e("CardManager", "读取压缩包错误" + e);
+                        return lower.endsWith(".cdb") || lower.endsWith(".zip")
+                                || lower.endsWith(Constants.YPK_FILE_EX);
+                    }
+                });
+                if (files != null) {
+                    //按文件名升序，与 getExpansionFiles/makeCdbList/native/WindBot 同一基准
+                    try {
+                        Arrays.sort(files, (a, b) -> a.getName().toLowerCase(Locale.ROOT)
+                                .compareTo(b.getName().toLowerCase(Locale.ROOT)));
+                    } catch (Exception e) {
+                        //
+                    }
+                    //1.先读卡包压缩包（升序=靠后名包后读覆盖靠前名包），读完即删临时 cdb
+                    for (File file : files) {
+                        String lower = file.getName().toLowerCase(Locale.ROOT);
+                        if (lower.endsWith(".zip") || lower.endsWith(Constants.YPK_FILE_EX)) {
+                            Log.i(TAG, "读取压缩包: " + file.getName());
+                            List<File> extracted = null;
+                            try {
+                                extracted = readZipCdb(file.getAbsolutePath());
+                                for (File file1 : extracted) {
+                                    count = readAllCards(file1, map);
                                 }
+                            } catch (Exception e) {
+                                Log.e(TAG, "读取压缩包错误" + e);
+                            } finally {
+                                deleteTempFiles(extracted);
                             }
                             Log.i(TAG, "load " + count + " cdb:" + file);
                         }
-                        //2.最后读 expansions 散 cdb（最高优先级，覆盖全部同名卡）
-                        for (File file : files) {
-                            if (file.getName().endsWith(".cdb")) {
-                                count = readAllCards(file, map);
-                                Log.i(TAG, "load " + count + " cdb:" + file);
-                            }
+                    }
+                    //2.最后读 expansions 散 cdb（最高优先级，覆盖全部同名卡）
+                    for (File file : files) {
+                        if (file.getName().toLowerCase(Locale.ROOT).endsWith(".cdb")) {
+                            count = readAllCards(file, map);
+                            Log.i(TAG, "load " + count + " cdb:" + file);
                         }
                     }
                 }

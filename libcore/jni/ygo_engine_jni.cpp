@@ -5,9 +5,9 @@
  * 不链接 irrlicht / freetype / openal / openssl / libevent 等渲染或网络库。
  * 自带：
  *   - 卡片数据读取（sqlite3 直读，逻辑对齐 data_manager.cpp::ReadDB；装载次序按优先级
- *     从低到高、后加载覆盖：Java 传入的主库等“主资源 cdb” → 卡包 zip/ypk 内 *.cdb
- *    （按包名字典序升序，靠后的包覆盖靠前的包）→ <root>/expansions 散 cdb（最高），
- *     净效果对齐 game.cpp 先 LoadDB(mDbList) 后 LoadExpansions()）
+ *     从低到高、后加载覆盖：Java 传入的主库等“主资源 cdb” → <root>/expansions 卡包
+ *     zip/ypk 内 *.cdb（按包名字典序升序，靠后的包覆盖靠前的包；根目录旧包不再识别）→
+ *     <root>/expansions 散 cdb（最高），净效果对齐 game.cpp 先 LoadDB(mDbList) 后 LoadExpansions()）
  *   - Lua 脚本读取（优先级对齐 data_manager.cpp::ScriptReaderEx 在
  *     prefer_expansion_script=1 时的“expansions 散文件 ＞ 卡包档案 ＞ 主脚本档案 ＞
  *     主散目录”语义）：卡片脚本先查 <root>/expansions/script/（手工调试散文件），再按
@@ -598,8 +598,9 @@ std::string g_scriptsZipPath;
 std::mutex g_scriptMutex;
 
 /**
- * 卡包档案登记表（ygocore 根目录与 expansions/ 下的 zip/ypk，二者都是 ZIP 容器）：
- * 不再解压物化任何 lua/cdb，全部按中央目录索引就地读。列表按包名字典序**升序**保存：
+ * 卡包档案登记表（仅 expansions/ 下的 zip/ypk；根目录旧包不再识别，与 Java/gframe/WindBot
+ * 统一为 expansions/ 单一用户扩展目录）：不再解压物化任何 lua/cdb，全部按中央目录索引就地读。
+ * 列表按包名字典序**升序**保存：
  *  - 脚本查询反向遍历（靠后的包优先，对齐 irrlicht “倒序挂载、先挂载者优先”）；
  *  - cdb 顺序加载（后加载覆盖同名卡，净效果同样是靠后的包优先）。
  */
@@ -642,7 +643,7 @@ void collectPacksIn(const std::string& dir, std::vector<std::string>& out) {
 }
 
 /**
- * 重扫卡包清单。force=false 用于脚本读取路径：只看两个目录的 mtime（一次 stat），
+ * 重扫卡包清单（仅 expansions/）。force=false 用于脚本读取路径：只看目录 mtime（一次 stat），
  * 档案被新增/删除才重扫；单个包被就地覆写则由 ZipArchive::ensureOpen 的 size+mtime
  * 自查兜住。force=true 用于 init/reloadCards：包集与包内容都可能刚变，重建列表。
  */
@@ -653,14 +654,14 @@ void ensurePacksScanned(bool force) {
         g_packsStamp = 0;
         return;
     }
-    const time_t stamp = dirStamp(g_rootPath) + 7 * dirStamp(g_rootPath + "/expansions");
+    const std::string expansionsDir = g_rootPath + "/expansions";
+    const time_t stamp = dirStamp(expansionsDir);
     if (!force && g_packsScanned && stamp == g_packsStamp)
         return;
     g_packsScanned = true;
     g_packsStamp = stamp;
     std::vector<std::string> paths;
-    collectPacksIn(g_rootPath, paths);
-    collectPacksIn(g_rootPath + "/expansions", paths);
+    collectPacksIn(expansionsDir, paths);
     std::sort(paths.begin(), paths.end(), [](const std::string& a, const std::string& b) {
         const std::string na = lowerCopy(a.substr(a.rfind('/') + 1));
         const std::string nb = lowerCopy(b.substr(b.rfind('/') + 1));

@@ -36,8 +36,9 @@ import cn.garymb.ygomobile.utils.CrashHandler;
  * {@code Classes/gframe/data_manager.cpp::ScriptReaderEx}/{@code LoadDB}）：
  * <ul>
  *   <li>libygoengine.so（本类引导）：{@code ygo_engine_jni.cpp} 自己扫
- *       {@code <root>/*.zip|*.ypk} 与 {@code <root>/expansions/*.zip|*.ypk} 的中央目录建索引，
- *       按需 pread+inflate 就地读包内 {@code script/*.lua} 与 {@code *.cdb}；主脚本走
+ *       {@code <root>/expansions/*.zip|*.ypk} 的中央目录建索引（根目录旧包不再识别，与 Java /
+ *       gframe / WindBot 统一为仅 expansions/），按需 pread+inflate 就地读包内
+ *       {@code script/*.lua} 与 {@code *.cdb}；主脚本走
  *       {@code assets/data/scripts.zip}（经 assetManager 直读）同一套机制，不可用时回落
  *       {@code <root>/scripts.zip}；</li>
  *   <li>libYGOMobile.so（gframe）：靠 {@code AppsSettings#makeZipList} 把同一批档案挂进
@@ -288,21 +289,19 @@ public final class NativeScriptBootstrap {
     }
 
     /**
-     * 资源根目录（ygocore/）与 {@code expansions/} 下的全部卡包档案（.zip/.ypk，ypk 只是
-     * 换了扩展名的 zip），按包文件名升序返回；排除主资源档案 pics.zip / scripts.zip 与隐藏
-     * 临时档案，口径与 native 侧 {@code collectPacksIn} 一致。
+     * {@code expansions/} 下的全部卡包档案（.zip/.ypk，ypk 只是换了扩展名的 zip），按包
+     * 文件名升序返回；排除主资源档案 pics.zip / scripts.zip 与隐藏临时档案，口径与 native 侧
+     * {@code collectPacksIn} 一致。用户扩展/覆盖资源统一放 expansions/，根目录旧包不再扫描。
      */
     public static List<File> collectPacks(String resourcePath) {
         List<File> out = new ArrayList<>();
         if (resourcePath == null || resourcePath.isEmpty()) {
             return out;
         }
-        for (File dir : new File[]{new File(resourcePath),
-                new File(resourcePath, Constants.CORE_EXPANSIONS)}) {
-            File[] files = dir.listFiles(f -> f.isFile() && isPackName(f.getName()));
-            if (files != null) {
-                out.addAll(Arrays.asList(files));
-            }
+        File dir = new File(resourcePath, Constants.CORE_EXPANSIONS);
+        File[] files = dir.listFiles(f -> f.isFile() && isPackName(f.getName()));
+        if (files != null) {
+            out.addAll(Arrays.asList(files));
         }
         out.sort((a, b) -> a.getName().toLowerCase(Locale.ROOT)
                 .compareTo(b.getName().toLowerCase(Locale.ROOT)));
