@@ -317,7 +317,7 @@ public class GameUriManager {
                     activity.startActivity(startSetting);//todo ??再次打开MainActivity?
                     YGOUtil.show(activity.getString(R.string.start_game_error), Toast.LENGTH_LONG);
                 } else {
-                    DataManager.get().load(true);
+                    DataManager.get().loadAsync(true);
                     YGOUtil.show(activity.getString(R.string.ypk_installed), Toast.LENGTH_LONG);
                     loadServerInfoFromZipOrYpk(getActivity(), file);
                   //ypk不与excard机制相干涉
@@ -357,7 +357,7 @@ public class GameUriManager {
                     YGOUtil.show(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
                 }
             } else if (isConf) {
-                DataManager.get().load(true);
+                DataManager.get().loadAsync(true);
                 YGOUtil.show(activity.getString(R.string.restart_app), Toast.LENGTH_LONG);
             }
         } else {

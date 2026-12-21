@@ -119,8 +119,11 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
 
     protected void loadData() {
         Thread t = new Thread(() -> {
-            DataManager.get().load(false);
-            Log.i(TAG, "DataManager loaded");
+            if (DataManager.get().load(false)) {
+                Log.i(TAG, "DataManager loaded");
+            } else {
+                Log.e(TAG, "DataManager load failed");
+            }
         }, "DataLoad");
         CrashHandler.getInstance().hookThread(t, "游戏-卡片数据加载");
         t.start();

@@ -120,6 +120,20 @@ public class DataManager {
         }
     }
 
+    /**
+     * 后台线程异步重载卡库（不阻塞 UI 线程）。并发调用由 {@link #loadLock} 串行化，
+     * 已加载且 force=false 时第二个调用会直接返回。
+     */
+    public void loadAsync(final boolean force) {
+        Thread thread = new Thread(() -> {
+            if (!load(force)) {
+                Log.w(TAG, "loadAsync failed (force=" + force + ")");
+            }
+        }, "DataManager-LoadAsync");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
     /** 卡数据是否已完成一次加载（force 重载期间为 false） */
     public boolean isDataLoaded() {
         return mLoaded;
