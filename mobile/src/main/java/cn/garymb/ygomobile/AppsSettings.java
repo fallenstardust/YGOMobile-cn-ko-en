@@ -63,6 +63,7 @@ import cn.garymb.ygomobile.ui.settings.SharedPreferencesPlus;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.PuzzleUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
 
@@ -70,6 +71,9 @@ import cn.garymb.ygomobile.utils.glide.GlideCompat;
  * 静态类
  */
 public class AppsSettings extends AppsSettingsBase {
+
+    /** 旧版落地副本一次性迁移清理完成标记（不随 app 版本号重置，避免每次启动重复删除） */
+    private static final String KEY_LEGACY_LOCAL_CLEANED = "pref_legacy_local_cleaned_v1";
 
     private AppsSettings(Context context) {
         super(context);
@@ -319,5 +323,7 @@ public class AppsSettings extends AppsSettingsBase {
             FileUtils.delFile(pack.getAbsolutePath());
             Log.i(TAG, "回收旧版卡包目录（已改为直读 assets）: " + pack.getAbsolutePath());
         }
+        PuzzleUtil.cleanupLegacyBuiltInCopies(new File(root, Constants.CORE_SINGLE_PATH));
+        mSharedPreferences.putBoolean(KEY_LEGACY_LOCAL_CLEANED, true);
     }
 }
