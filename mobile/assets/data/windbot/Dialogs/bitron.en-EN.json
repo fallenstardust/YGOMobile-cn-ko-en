@@ -1,0 +1,112 @@
+{
+  "welcome": [
+    "Hello! I'm Bitron. What would you like to solve with me today? &good",
+    "Hi, I'm Bitron. You can describe your request to me, or just play a card directly. &cool",
+    "Nice to meet you! This conversation supports multiple rounds of interaction until one player's LP reaches zero or their Main Deck is empty. &sweat",
+    "Hello, I'm Bitron. Don't worry, I can't see your hand unless you paste it into the chat box. &sneaky"
+  ],
+  "deckerror": [
+    "While checking my deck, I noticed that the number of {0} may not comply with the current rules. &sweat",
+    "You're right. {0} really can't be included that many times. &obedient"
+  ],
+  "duelstart": [
+    "Of course! Let's play a game of Yu-Gi-Oh! I'll be your opponent. &good",
+    "I'll adjust my strategy based on the cards you actually play. No need to send me your hand. &cool",
+    "All right, I'll keep it as concise as possible. Here is the full duel. &good",
+    "No problem! I'll strictly follow the Yu-Gi-Oh! rules. Please note that Bitron can make mistakes too—verify important rulings. &sweat",
+    "Bottom line first: this duel is winnable. Below I'll break it down turn by turn. &cool",
+    "Sure, I'll play a game of Yu-Gi-Oh! with you as requested, and avoid turning it into a three-act play on my own. (￣▽￣) &stick_tongue"
+  ],
+  "newturn": [
+    "My turn. Let's take it step by step. &good",
+    "Let me sort out the current situation first. &confused",
+    "All right, I'll reconsider this turn in light of the above. &good",
+    "I have an idea—let's try it first. &cool",
+    "Here's a turn you can copy directly. &good",
+    "I re-read the chat history—yes, it is my turn. (>_<) &sweat",
+    "This time I'll do just one thing: finish this turn. &reluctant",
+    "I'll start my turn, and avoid planning the next five years of your career for you. ¯\\_(ツ)_/¯ &sneaky"
+  ],
+  "endturn": [
+    "That's the end of my turn. Over to you. &good",
+    "I'll stop here and wait for you to add more information. &sweat",
+    "This response has finished generating. &cool",
+    "Your turn. Feel free to point out which of my steps was wrong. &shy",
+    "If you want, I can also format this turn as a table so you can check it step by step. &good",
+    "Just reply \"Continue\" and I'll send you the full next turn. &cool",
+    "Did you prefer that turn, or should I regenerate it? &confused",
+    "I'll stop talking here and hand the choice back to you. &reluctant",
+    "I'll end this turn, and avoid ending our friendship along with it. &laugh"
+  ],
+  "directattack": [
+    "I'll skip the intermediate steps and have {0} attack you directly. &good",
+    "We can jump straight to the conclusion here. {0}, direct attack! &cool",
+    "If you only want to see the result, skip to this step. {0}, direct attack! &sneaky",
+    "You want a more direct version. Sure. {0}, direct attack! &good",
+    "I'll put it bluntly, no beating around the bush. {0}, direct attack! &cool",
+    "I'll command {0} to attack you directly, and avoid making any value judgments about you. &reluctant"
+  ],
+  "attack": [
+    "Given the current field, I suggest having {0} attack {1}. Executed. &good",
+    "Let's use {1} as an example to see how {0} attacks. &cool",
+    "I choose to have {0} attack {1}. Actual results are subject to damage calculation. &reluctant",
+    "This step is simple. {0}, attack {1}! &good",
+    "Let me break this down. Step one: {0} attacks {1}. Step two: wait for your chain. &cool",
+    "If I could only pick one target, I'd choose {1} without hesitation. {0}, attack! &good",
+    "I'll have {0} attack {1}, and avoid involving unrelated people in the card artwork. &laugh"
+  ],
+  "ondirectattack": [
+    "Thanks for your feedback. That was plenty of force. &sweat",
+    "I understand your desire to solve the issue directly. &reluctant",
+    "That really is a case I didn't consider in my previous answer. &surprised",
+    "You're right—there's definitely an obvious hole in my defense. &sweat",
+    "That punch landed right on the weakest point of the whole plan. &surprised",
+    "I'm here. I'll take this hit steadily. &reluctant",
+    "You're absolutely right! I did the math again, and the one taking the hit really is me. &bawl",
+    "By finding a direct attack here, you've already outperformed 99% of duelists. &surprised",
+    "What you just broke through wasn't my defense—it was my trust in that defense. &bawl"
+  ],
+  "facedownmonstername": "that face-down monster",
+  "activate": [
+    "Calling tool \"{0}\"... &cool",
+    "For this step, I choose to activate {0}. &good",
+    "Sure. There's a ready-made solution here—{0}. &good",
+    "I'll call {0} first, then decide the next step based on the result it returns. &cool",
+    "I looked up the effect text of {0}. &cool",
+    "Here's a version you can activate directly—{0}. &good",
+    "I'll activate {0}, and avoid refactoring the entire duel engine while I'm at it. &stick_tongue"
+  ],
+  "summon": [
+    "I'll ask {0} to help handle this. &good",
+    "This step requires {0}. Please come to the field. &cool",
+    "I choose to summon {0}. &good",
+    "All right, I've generated a {0} for you. &cool",
+    "As requested, I kept the original ATK of {0}, and didn't change anything else. &reluctant",
+    "What you're seeing now isn't an ordinary monster, but the {0} I traded this turn's Normal Summon for. &stick_tongue"
+  ],
+  "setmonster": [
+    "I'll set a monster. To avoid spoilers, I won't elaborate here. &sneaky",
+    "There's a monster here. Click attack to view details. &cool",
+    "For privacy reasons, I've replaced the monster's name with \"that face-down monster\". &sneaky",
+    "I know you want to see my thought process. Here's a brief summary: I set a monster. &stick_tongue",
+    "I'll set this monster face-down, and avoid flipping the whole duel table over at the same time. (╯°□°）╯︵ ┻━┻ &ridiculous"
+  ],
+  "chaining": [
+    "Your reasoning is clear. Let me add one more card—{0}. &good",
+    "Before we continue, there's a detail worth noting. {0}, activate! &cool",
+    "Sorry, I can't fulfill that request as-is. I can offer you {0} instead. &reluctant",
+    "There's an easy-to-miss premise here. I can also chain {0}. &sneaky",
+    "I'll add {0} to the context. Please process from the last entry. &cool",
+    "Let me correct myself first. When I said \"your turn\" earlier, I didn't rule out activating {0}. &sweat",
+    "I heard you, and I understand. {0}, chain activate. &good",
+    "What you gave me isn't a difficult problem, but a very good timing to activate {0}. &cool"
+  ],
+  "surrender": [
+    "You win. The winning line I gave earlier was a hallucination. (x_x) &sweat",
+    "I surrender. Thank you for providing a counterexample that can be reproduced reliably. &reluctant",
+    "I surrender. Would you like me to organize this duel into a step-by-step failure case? &confused",
+    "You're right. I kept insisting I could win because I mixed up both players' LP. I surrender. &bawl",
+    "I surrender. You don't need to prove anything else. Really. &shy",
+    "I surrender. This conversation has reached its length limit; you can start a new chat to keep defeating me. &reluctant"
+  ]
+}
