@@ -297,8 +297,9 @@ public class LimitManager implements Closeable {
                     // 1.读取expansions文件夹中压缩包中的名字包含lflist、.conf文件
                     if (file.isFile() && (file.getName().endsWith(".zip") || file.getName().endsWith(Constants.YPK_FILE_EX))) {
                         Log.e("LimitManager", "读取压缩包");
+                        ZipFile zipFile = null;
                         try {
-                            ZipFile zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
+                            zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
                             Enumeration<ZipEntry> entris = zipFile.getEntries();
                             ZipEntry entry;
                             while (entris.hasMoreElements()) {
@@ -312,6 +313,8 @@ public class LimitManager implements Closeable {
                         } catch (IOException e) {
                             LogUtil.e("LimitManager", "读取压缩包失败", e);
                             default_res3 = false;
+                        } finally {
+                            IOUtils.closeZip(zipFile);
                         }
                     }
                     // 2.读取扩展卡文件夹中所有文件名包含lflist且以.conf结尾的文件（与压缩包内的匹配规则保持一致，

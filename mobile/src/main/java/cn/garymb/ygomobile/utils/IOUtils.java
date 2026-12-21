@@ -47,6 +47,16 @@ public class IOUtils {
         }
     }
 
+    /** 关闭 com.file.zip.ZipFile（GBK 文件名支持版；与 java.util.zip.ZipFile 不同类） */
+    public static void closeZip(com.file.zip.ZipFile closeable) {
+        if (closeable == null) return;
+        try {
+            closeable.close();
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
     public static void delete(File file) {
         if (file == null || !file.exists()) return;
         if (file.isFile()) {

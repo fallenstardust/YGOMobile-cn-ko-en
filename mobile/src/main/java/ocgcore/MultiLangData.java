@@ -257,11 +257,12 @@ public class MultiLangData {
      */
     public static int attachLanguageTexts(Context context, int lang, SparseArray<Card> mainCards) {
         if (context == null || mainCards == null || lang < 0 || lang >= LANG_COUNT) return 0;
-        File tmpCdb = new File(context.getCacheDir(), "cards_multilang_" + lang + ".cdb");
+        File tmpCdb = null;
         int filled = 0;
         SQLiteDatabase db = null;
         Cursor cursor = null;
         try {
+            tmpCdb = File.createTempFile("cards_lang_" + lang + "_", ".cdb", context.getCacheDir());
             copyAssetToFile(context, ASSET_PREFIX[lang] + Constants.ASSETS_PATH + Constants.DATABASE_NAME, tmpCdb);
             db = SQLiteDatabase.openDatabase(tmpCdb.getPath(), null,
                     SQLiteDatabase.NO_LOCALIZED_COLLATORS | SQLiteDatabase.OPEN_READONLY);
@@ -299,7 +300,7 @@ public class MultiLangData {
                 } catch (Throwable ignore) {
                 }
             }
-            if (tmpCdb.exists() && !tmpCdb.delete()) {
+            if (tmpCdb != null && tmpCdb.exists() && !tmpCdb.delete()) {
                 Log.w(TAG, "delete tmp cdb failed: " + tmpCdb);
             }
         }

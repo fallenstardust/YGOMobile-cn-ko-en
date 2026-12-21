@@ -11,9 +11,7 @@ import androidx.annotation.WorkerThread;
 import com.file.zip.ZipEntry;
 import com.file.zip.ZipFile;
 
-import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FilenameFilter;
 import java.io.IOException;
@@ -23,7 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.List;
-import java.util.zip.ZipInputStream;
+import java.util.Locale;
 
 import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
@@ -33,7 +31,6 @@ import ocgcore.data.Card;
 
 
 public class CardManager {
-    private static int cdbNum = 0;
     /** 卡表引用：loadCards 重建时整表替换（volatile 发布），并发读者要么看到完整旧表、
      *  要么看到完整新表，不会读到 clear+逐项put 半途的空表/脏表（SparseArray 本身非线程安全） */
     private volatile SparseArray<Card> cardDataHashMap = new SparseArray<>();
@@ -92,38 +89,72 @@ public class CardManager {
         return rs;
     }
 
+    /**
+     * 把 zip/ypk 卡包里的 *.cdb 解到临时文件供 SQLite 读取。
+     * 调用方负责在读取完成后删除返回的临时文件（见 {@link #deleteTempFiles(List)}）。
+     * 使用 {@link File#createTempFile} 避免多线程/多次加载重名，档案与条目流均在 finally/try-with-resources 关闭。
+     */
     public static List<File> readZipCdb(String zipPath) throws IOException {
-        String savePath = App.get().getExternalCacheDir().getAbsolutePath();
+        File saveDir = App.get().getExternalCacheDir();
+        if (saveDir == null) {
+            saveDir = App.get().getCacheDir();
+        }
+        if (saveDir != null && !saveDir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            saveDir.mkdirs();
+        }
         List<File> fileList = new ArrayList<>();
-
-        ZipFile zf = new ZipFile(zipPath, "GBK");
-        InputStream in = new BufferedInputStream(new FileInputStream(zipPath));
-        ZipInputStream zin = new ZipInputStream(in);
-        ZipEntry ze;
-        Enumeration<ZipEntry> entris = zf.getEntries();
-        while (entris.hasMoreElements()) {
-            ze = entris.nextElement();
-            if (ze.isDirectory()) {
-                //Do nothing
-            } else {
-                if (ze.getName().endsWith(".cdb")) {
-                    File file = new File(savePath, "cards" + cdbNum + ".cdb");
-                    InputStream inputStream = zf.getInputStream(ze);
-                    OutputStream os = new FileOutputStream(file);
-                    int bytesRead = 0;
-                    byte[] buffer = new byte[8192];
-                    while ((bytesRead = inputStream.read(buffer, 0, 8192)) != -1) {
-                        os.write(buffer, 0, bytesRead);
+        ZipFile zf = null;
+        boolean success = false;
+        try {
+            zf = new ZipFile(zipPath, "GBK");
+            Enumeration<ZipEntry> entries = zf.getEntries();
+            while (entries.hasMoreElements()) {
+                ZipEntry ze = entries.nextElement();
+                if (ze.isDirectory() || !ze.getName().endsWith(".cdb")) {
+                    continue;
+                }
+                File file = saveDir != null
+                        ? File.createTempFile("cards_", ".cdb", saveDir)
+                        : File.createTempFile("cards_", ".cdb");
+                boolean copied = false;
+                try {
+                    try (InputStream inputStream = zf.getInputStream(ze);
+                         OutputStream os = new FileOutputStream(file)) {
+                        byte[] buffer = new byte[8192];
+                        int bytesRead;
+                        while ((bytesRead = inputStream.read(buffer, 0, buffer.length)) != -1) {
+                            os.write(buffer, 0, bytesRead);
+                        }
                     }
-                    os.close();
-                    inputStream.close();
+                    copied = true;
                     fileList.add(file);
-                    cdbNum++;
+                } finally {
+                    if (!copied && file.exists() && !file.delete()) {
+                        Log.w(TAG, "delete incomplete tmp cdb failed: " + file);
+                    }
                 }
             }
+            success = true;
+            return fileList;
+        } finally {
+            IOUtils.closeZip(zf);
+            if (!success) {
+                deleteTempFiles(fileList);
+            }
         }
-        zin.closeEntry();
-        return fileList;
+    }
+
+    /** 删除 readZipCdb 产生的临时 cdb，失败时记录日志 */
+    public static void deleteTempFiles(List<File> files) {
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file != null && file.exists() && !file.delete()) {
+                Log.w(TAG, "delete tmp cdb failed: " + file);
+            }
+        }
     }
 
     public synchronized Card getCard(int code) {
@@ -287,15 +318,16 @@ public class CardManager {
         }
         String assetPath = MultiLangData.assetPrefixForMain()
                 + Constants.ASSETS_PATH + Constants.DATABASE_NAME;
-        File tmp = new File(app.getCacheDir(), "cards_main_asset.cdb");
+        File tmp = null;
         try {
+            tmp = File.createTempFile("cards_main_", ".cdb", app.getCacheDir());
             MultiLangData.copyAssetToFile(app, assetPath, tmp);
             return readAllCards(tmp, map);
         } catch (Throwable e) {
             Log.e(TAG, "read asset cdb failed:" + assetPath, e);
             return 0;
         } finally {
-            if (tmp.exists() && !tmp.delete()) {
+            if (tmp != null && tmp.exists() && !tmp.delete()) {
                 Log.w(TAG, "delete tmp asset cdb failed:" + tmp);
             }
         }

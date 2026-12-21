@@ -79,8 +79,9 @@ public class StringManager implements Closeable {
                 for (File file : files) {
                     if (file.isFile() && (file.getName().endsWith(".zip") || file.getName().endsWith(Constants.YPK_FILE_EX))) {
                         Log.e("StringManager", "读取压缩包");
+                        ZipFile zipFile = null;
                         try {
-                            ZipFile zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
+                            zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
                             Enumeration<ZipEntry> entris = zipFile.getEntries();
                             ZipEntry entry;
                             while (entris.hasMoreElements()) {
@@ -94,6 +95,8 @@ public class StringManager implements Closeable {
                         } catch (IOException e) {
                             e.printStackTrace();
                             res3 = false;
+                        } finally {
+                            IOUtils.closeZip(zipFile);
                         }
                     }
                 }
