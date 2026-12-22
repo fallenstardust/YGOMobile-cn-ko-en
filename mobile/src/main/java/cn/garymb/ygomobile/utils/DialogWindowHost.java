@@ -29,8 +29,11 @@ import cn.garymb.ygomobile.lite.R;
  * 内容层（OnKeyListener / 重写 dispatchKeyEvent）一律拦不到，含输入框的弹窗因此会随
  * 物理返回键与手势返回关闭。这里改用 Dialog 作窗口宿主：窗口保持可获焦，EditText 输入
  * 法照常可用；同时在 {@code dispatchKeyEvent} 里直接吞掉 BACK/ESCAPE，物理返回键与
- * 手势返回（targetSdk 低于 33 时按旧管线以返回键下发）都不会关闭弹窗——关闭只走界面上
- * 的退出键。
+ * 手势返回都不会关闭弹窗——关闭只走界面上的退出键。
+ * <p>
+ * 返回依旧以按键形式下发，靠的是清单里<b>没有</b>声明 {@code enableOnBackInvokedCallback}
+ * （该开关才是预测性返回的入口，与 targetSdk 数值无关）；下方的 {@code onBackPressed}
+ * 空实现则覆盖不走按键管线的个别 ROM/路径。
  * <p>
  * 内容仍套 {@link DraggablePopupHelper#createFullWindowWrapper} 的全窗口包装层：内容
  * 居中、按方向解算尺寸、内容区之外的触摸继续转发给 Activity，与 PopupWindow 版本行为

@@ -19,6 +19,7 @@
     <string name="coping_pendulum_image">Copiar imagen digital de pêndulo</string>
     <string name="dialog_select_file">Escolher arquivo</string>
     <string name="dialog_select_image">Escolher imagem</string>
+    <string name="image_pick_failed">Não foi possível abrir o seletor de imagens nem processar a imagem escolhida.</string>
     <string name="dialog_select_database">Escolher arquivo de banco de dados</string>
     <string name="copy_databse">Copiar o banco de dados</string>
     <string name="card_cover">Capa de Carta</string>
@@ -386,6 +387,7 @@
     <string name="deck_back_up">Backup</string>
     <string name="deck_restore">Restaurar</string>
     <string name="deck_backup_n_restore">Backup/Restaurar</string>
+    <string name="deck_restore_no_backup">Nenhum backup de decks foi encontrado. Faça o backup primeiro.</string>
     <string name="deck_explain">Backup: fazer uma cópia de segurança de todos os decks em Sdcard/ygocore.
         \nRestaurar: restaurar os decks salvos</string>
     <string name="restore_deck">Decks salvos foram encontrados em seu dispositivo. Você deseja restaurá-los?</string>

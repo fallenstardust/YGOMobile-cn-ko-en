@@ -715,14 +715,22 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
     }
 
     public void setRandomCardDetail() {
-        //加载数据库中所有卡片卡片
-        mCardManager.loadCards();
-        //mCardManager = DataManager.get().getCardManager();
-        SparseArray<Card> cards = mCardManager.getAllCards();
-        int y = (int) (Math.random() * cards.size());
-        Card cardInfo = cards.valueAt(y);
-        if (cardInfo == null)
+        // 直接复用已初始化的卡表，不再在主线程全量重载六语言卡库；
+        // 卡表尚未加载/为空时跳过随机卡详，不影响进入游戏。
+        SparseArray<Card> cards = mCardManager != null ? mCardManager.getAllCards() : null;
+        if (cards == null || cards.size() == 0) {
+            mCardDetailRandom = null;
             return;
+        }
+        int y = (int) (Math.random() * cards.size());
+        if (y >= cards.size()) {
+            y = cards.size() - 1;
+        }
+        Card cardInfo = cards.valueAt(y);
+        if (cardInfo == null) {
+            mCardDetailRandom = null;
+            return;
+        }
         mCardDetailRandom = CardDetailRandom.genRandomCardDetail(getContext(), activity.getImageLoader(), cardInfo);
     }
 

@@ -1,9 +1,13 @@
 package cn.garymb.ygomobile.ui.home;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.os.Build;
+import android.os.SystemClock;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.DuelPresence;
@@ -17,13 +21,17 @@ import cn.garymb.ygomobile.utils.YGOUtil;
  * <ul>
  *     <li>需要用户确认：首页在前台、不在对局中时打开系统给的确认界面（未允许"安装未知应用"时，系统会在这一步
  *     引导去设置）；否则不弹，放弃这次会话，改发"已下载完成，点此安装"通知；应用内更新已被关掉就只放弃；</li>
- *     <li>成功：进程随即被系统结束，下次启动时由 {@link AppSelfUpdate#cleanUpInstalled} 删掉缓存的安装包；</li>
+ *     <li>成功：进程随即被系统结束。本类先给自己安排一个延迟的首页 PendingIntent（{@link #scheduleRelaunch}），
+ *     到点由系统代发重开首页，用户不用手动点图标。缓存的安装包由启动时的
+ *     {@link AppSelfUpdate#cleanUpInstalled} 删掉；</li>
  *     <li>失败或用户取消：提示一句；安装包留在缓存里，再点"应用内更新"直接安装，也可以改用官网下载。</li>
  * </ul>
  * 装的是哪个版本由提交时放进回调的 {@link AppSelfUpdate#EXTRA_VERSION} 给出：提交后进程被结束过也知道。
  */
 public class AppSelfUpdateReceiver extends BroadcastReceiver {
     private static final String TAG = AppSelfUpdate.TAG;
+    /** 安装完成后重开首页的延迟：给系统留出结束旧进程、安装收尾的时间，又不让用户对黑屏等太久 */
+    private static final long RELAUNCH_DELAY_MS = 2000L;
     /** 本应用自己放弃的安装会话：系统随后报"已中止"，那不是用户取消，不提示 */
     private static int abandonedSession = -1;
 
@@ -33,7 +41,10 @@ public class AppSelfUpdateReceiver extends BroadcastReceiver {
         String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
         switch (status) {
             case PackageInstaller.STATUS_PENDING_USER_ACTION: {
-                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                // 不带 Class 参数的 getParcelableExtra 在 Android 13 上已进废弃/移除时间表：33+ 走带类型的重载
+                Intent confirm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ? intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class)
+                        : intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm == null) {
                     LogUtil.e(TAG, "安装需要确认，但系统没给确认界面");
                     YGOUtil.show(R.string.self_update_install_failed);
@@ -67,7 +78,8 @@ public class AppSelfUpdateReceiver extends BroadcastReceiver {
                 break;
             }
             case PackageInstaller.STATUS_SUCCESS:
-                LogUtil.i(TAG, "安装成功");
+                LogUtil.i(TAG, "安装成功，稍后自动重开首页");
+                scheduleRelaunch(context);
                 break;
             case PackageInstaller.STATUS_FAILURE_ABORTED:
                 if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) == abandonedSession) {
@@ -96,5 +108,39 @@ public class AppSelfUpdateReceiver extends BroadcastReceiver {
         } catch (Exception e) {
             LogUtil.w(TAG, "放弃安装会话失败：" + e);
         }
+    }
+
+    /**
+     * 安排自动重开首页。安装收尾会结束本进程，主线程 postDelayed 与内存里的定时器都活不过那一下，
+     * 所以交给 {@link AlarmManager}：闹钟归应用 UID，进程没了照旧会响。
+     *
+     * <p>用 Activity 型 PendingIntent 而不是"收到广播再 startActivity"：这个 PendingIntent 是在本应用
+     * 处于前台时（用户刚点了"安装"）创建的，由系统代发，不受后台启动 Activity 的限制，也不用先拉一个
+     * 后台进程起来。首页 {@code MainActivity} 是 singleTop，系统已自行重启过应用时这一条只会把现有
+     * 首页带到前台，不会多开一份。{@code setAndAllowWhileIdle} 不要求精确闹钟权限，待机下也不会被无限往后拖。
+     */
+    private static void scheduleRelaunch(Context context) {
+        try {
+            AlarmManager alarm = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (alarm == null) {
+                return;
+            }
+            //与更新通知的点击同一个入口（不走 Logo 启动页），但不带"显示更新对话框"的标记
+            Intent open = new Intent(context, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pending = PendingIntent.getActivity(context, 0, open,
+                    PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_UPDATE_CURRENT | immutable());
+            alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + RELAUNCH_DELAY_MS, pending);
+            LogUtil.i(TAG, "已安排 " + RELAUNCH_DELAY_MS + "ms 后重开首页");
+        } catch (Exception e) {
+            //重开安排失败不影响更新本身：新版已装好，用户自己打开就行
+            LogUtil.e(TAG, "安排自动重开首页失败", e);
+        }
+    }
+
+    private static int immutable() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0;
     }
 }

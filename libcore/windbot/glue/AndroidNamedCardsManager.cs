@@ -10,6 +10,9 @@
 //   4. 使用索引器赋值 _cards[id] = card 代替 Dictionary.Add，
 //      允许多库顺序覆盖而不抛"重复键"异常。
 //   5. 单个扩展库加载失败只跳过该库并输出日志，不阻断其余来源初始化。
+//   6. 主键列名回退：极旧 schema 的扩展库用 datas._id 而非 datas.id（与 Java 侧
+//      CardManager.readAllCards 同一回退口径），首选 id 报错时改读 _id，
+//      避免整包被静默跳过导致该包卡片在 Deck.Load 里丢卡。
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -73,37 +76,76 @@ namespace YGOSharp.OCGWrapper
 
         /// <summary>
         /// 打开单个 cdb，用 LEFT JOIN + COALESCE 读取全部卡片并覆盖写入 _cards 字典。
+        /// 主键列名在 cdb 之间不统一（新库 datas.id，更旧的扩展库 datas._id），
+        /// 按 id 读取抛异常且尚未读到任何行时改用 _id 重试。
         /// </summary>
         private static void LoadFromDatabase(string databaseFullPath)
         {
             using (SqliteConnection connection = CardsManager.CreateConnection(databaseFullPath))
             {
                 connection.Open();
-                using (IDbCommand command = new SqliteCommand(
-                    "SELECT COALESCE(datas.id, 0),"
-                    + " COALESCE(datas.ot, 0),"
-                    + " COALESCE(datas.alias, 0),"
-                    + " COALESCE(datas.setcode, 0),"
-                    + " COALESCE(datas.type, 0),"
-                    + " COALESCE(datas.level, 0),"
-                    + " COALESCE(datas.race, 0),"
-                    + " COALESCE(datas.attribute, 0),"
-                    + " COALESCE(datas.atk, 0),"
-                    + " COALESCE(datas.def, 0),"
-                    + " COALESCE(texts.name, ''),"
-                    + " COALESCE(texts.\"desc\", '')"
-                    + " FROM datas"
-                    + " LEFT JOIN texts ON datas.id = texts.id"
-                    + " WHERE datas.id IS NOT NULL",
-                    connection))
+                int rows = 0;
+                int loaded;
+                try
                 {
-                    using (IDataReader reader = command.ExecuteReader())
+                    loaded = ReadAll(connection, "id", ref rows);
+                }
+                catch (Exception ex)
+                {
+                    // 已在飞行中读过行就不重试，交给上层按"坏库跳过"处理，避免双读
+                    if (rows > 0)
+                        throw;
+                    WindBot.Logger.WriteLine("NamedCardsManager: '" + Path.GetFileName(databaseFullPath)
+                        + "' 无 datas.id，按 _id 重试：" + ex.Message);
+                    loaded = ReadAll(connection, "_id", ref rows);
+                }
+                // 用 WriteLine 而非 DebugWriteLine：后者整体 #if DEBUG，Release 的 AOT 包里是空方法，
+                // 而每库入库条数正是定位“扩展卡缺失”到底断在哪个库的关键线索
+                WindBot.Logger.WriteLine("NamedCardsManager: '" + Path.GetFileName(databaseFullPath)
+                    + "' 入库 " + loaded + " 张，累计 " + _cards.Count + " 张");
+            }
+        }
+
+        /// <summary>按给定主键列名读完整张 datas 并写入字典；rows 同步跟踪已入库行数，
+        /// 供调用方区分"列不存在"与"读到一半失败"。</summary>
+        private static int ReadAll(SqliteConnection connection, string idColumn, ref int rows)
+        {
+            rows = 0;
+            using (IDbCommand command = new SqliteCommand(BuildSelect(idColumn), connection))
+            {
+                using (IDataReader reader = command.ExecuteReader())
+                {
+                    while (reader.Read())
                     {
-                        while (reader.Read())
-                            LoadCard(reader);
+                        LoadCard(reader);
+                        rows++;
                     }
                 }
             }
+            return rows;
+        }
+
+        /// <summary>
+        /// 拼查询：12 列顺序与上游 NamedCard(IDataRecord) 的取值一致，只把主键列名换成
+        /// id 或 _id；texts 表与 datas 表同主键列名（与 CardManager.readAllCards 的 _id 分支一致）。
+        /// </summary>
+        private static string BuildSelect(string idColumn)
+        {
+            return "SELECT COALESCE(datas." + idColumn + ", 0),"
+                + " COALESCE(datas.ot, 0),"
+                + " COALESCE(datas.alias, 0),"
+                + " COALESCE(datas.setcode, 0),"
+                + " COALESCE(datas.type, 0),"
+                + " COALESCE(datas.level, 0),"
+                + " COALESCE(datas.race, 0),"
+                + " COALESCE(datas.attribute, 0),"
+                + " COALESCE(datas.atk, 0),"
+                + " COALESCE(datas.def, 0),"
+                + " COALESCE(texts.name, ''),"
+                + " COALESCE(texts.\"desc\", '')"
+                + " FROM datas"
+                + " LEFT JOIN texts ON datas." + idColumn + " = texts." + idColumn
+                + " WHERE datas." + idColumn + " IS NOT NULL";
         }
 
         /// <summary>

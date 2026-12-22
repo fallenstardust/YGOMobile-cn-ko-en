@@ -17,8 +17,11 @@
         tools:replace="android:allowBackup,android:supportsRtl"
         tools:targetApi="m">
 
+        <!-- exported 必须显式声明：targetSdk 31+ 带 intent-filter 的组件不写会直接报构建错。
+             这里写 true 是保持旧默认（有 intent-filter 即导出），提 targetSdk 不顺带改变可被外部拉起的行为 -->
         <activity
             android:name="cn.garymb.ygomobile.ui.activities.LogoActivity"
+            android:exported="true"
             android:excludeFromRecents="false"
             android:theme="@style/TranslucentTheme">
 
@@ -163,6 +166,7 @@
         </activity>
         <activity
             android:name="cn.garymb.ygomobile.ui.activities.ShareFileActivity"
+            android:exported="true"
             android:configChanges="orientation|keyboardHidden|navigation|screenSize"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
@@ -198,6 +202,11 @@
             android:theme="@style/AppTheme.Mycard"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
         <activity android:name="cn.garymb.ygomobile.ui.activities.FileLogActivity" />
+        <!-- 图片裁剪页（系统选择器取图后接裁剪），只由本应用内部拉起 -->
+        <activity
+            android:name="cn.garymb.ygomobile.ui.activities.ImageCropActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
         <activity
             android:name="cn.garymb.ygomobile.ui.activities.PermissionsActivity"
             android:theme="@style/TranslucentTheme" />
@@ -275,10 +284,46 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" /><!--导入文件必需权限-->
-    <!-- 应用内更新：只用来安装本应用的新版本（会话限定了包名），系统每次都会让用户确认 -->
+    <!-- 应用内更新：只用来安装本应用的新版本（会话限定了包名） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 应用内更新：配合会话里的 USER_ACTION_NOT_REQUIRED，条件满足时免掉系统确认界面；
+         不满足（高版本系统对被装包 targetSdk 的要求在涨）时照常让用户确认，不会安装失败 -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- 应用内更新的下载服务（只在用户点"应用内更新"后运行） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- targetSdk 33 起通知改为运行时权限：不声明也申请不了，更新进度/结果通知会一律不显示。
+         申请时机收在用户打开“应用内更新”时（AppSelfUpdateService.ensureChannel），被拒不拦下载，
+         只降级成首页提示 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 从公共目录外部打开 ydk/yrp/ypk 失败时的兼容通道（GameUriManager 只在读不到时
+         把用户引到系统“所有文件访问”页）：不声明这项，那个设置页里根本不会出现开关。
+         不默认获取，仅作为老玩家沿用 /sdcard/ygocore 布局时的可选授权 -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
+    <!-- targetSdk 30+ 的包可见性：不声明则 queryIntentActivities / resolveActivity 只会返回系统应用。
+         现在受影响的三处：首页 banner 与新闻列表的外链判定（HomeFragment#onItemClick、
+         McNewsAdapter）用 resolveActivity，ShareUtil 按包名定向分享用 queryIntentActivities。
+         只声明确实用到的三类意图，不上 QUERY_ALL_PACKAGES；startActivity / createChooser 本身不受限。
+         日后发现某个非 http(s) 外链被误判“无应用可打开”，按那条 scheme 再补一条 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
+        </intent>
+    </queries>
 
     <uses-sdk tools:overrideLibrary="com.toptoche.searchablespinnerlibrary" />
 </manifest>

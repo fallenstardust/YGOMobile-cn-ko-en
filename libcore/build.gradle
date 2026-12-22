@@ -6,7 +6,7 @@ android {
     defaultConfig {
         minSdkVersion 21
         //noinspection ExpiredTargetSdkVersion
-        targetSdkVersion 29
+        targetSdkVersion rootProject.ext.targetSdkVersion
         flavorDimensions "versionCode"
         ndkVersion "29.0.14206865"
        /* ndk {

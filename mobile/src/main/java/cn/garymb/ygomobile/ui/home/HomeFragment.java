@@ -184,7 +184,11 @@ public class HomeFragment extends HomeFragmentBase {
         if (saveBundle == null) {
             findMcNews();
         } else {
-            mcNewsList = (ArrayList<McNews>) saveBundle.getSerializable(ARG_MC_NEWS_LIST);
+            // 不带 Class 参数的 getSerializable 在 Android 13 上已进废弃/移除时间表：33+ 走带类型的重载
+            Object savedNews = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? saveBundle.getSerializable(ARG_MC_NEWS_LIST, ArrayList.class)
+                    : saveBundle.getSerializable(ARG_MC_NEWS_LIST);
+            mcNewsList = (ArrayList<McNews>) savedNews;
             if (mcNewsList != null)
                 handler.sendEmptyMessage(TYPE_BANNER_QUERY_OK);
             else

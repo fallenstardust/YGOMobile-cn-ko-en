@@ -15,6 +15,10 @@ import cn.garymb.ygomobile.utils.FullScreenUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 
 public class LogoActivity extends Activity {
+    // Android 12 起系统会先自己画一帧启动画面（窗口背景 + 应用图标），再进入本页：
+    // 于是看起来“闪两次”。本页的 1s 交棒延时不删——它是 toast 展示与沉浸式交接的一部分，
+    // 归零会把启动说明文字闪掉；要彻底消除双闪需接 androidx.core:core-splashscreen，把本页
+    // 的 logo 交给系统 splash（带 targetSdk 31+ 的 SplashScreen API），属独立一次带验证的改动。
     Handler handler;
     Runnable runnable;
 

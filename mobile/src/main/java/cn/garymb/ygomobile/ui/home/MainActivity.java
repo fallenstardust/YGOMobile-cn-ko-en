@@ -5,7 +5,6 @@ import static cn.garymb.ygomobile.Constants.NETWORK_IMAGE;
 import static cn.garymb.ygomobile.Constants.officialExCardPackageName;
 import static cn.garymb.ygomobile.ui.home.ResCheckTask.ResCheckListener;
 
-import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.graphics.Color;
@@ -41,14 +40,14 @@ import cn.garymb.ygomobile.ui.settings.SettingFragment;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.NetUtils;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
+import cn.garymb.ygomobile.utils.SharedStoragePaths;
 import cn.garymb.ygomobile.utils.YGOUtil;
 
 public class MainActivity extends HomeActivity implements BottomNavigationBar.OnTabSelectedListener {
-    private final String[] PERMISSIONS = {
-            Manifest.permission.SYSTEM_ALERT_WINDOW,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE,
-            Manifest.permission.READ_EXTERNAL_STORAGE,
-    };
+    // 权限表统一走基类的版本分流（BaseActivity#getPermissions/mediaPermissions）：
+    // 这里曾经挂着一份带 SYSTEM_ALERT_WINDOW 的本地数组，但 getPermissions() 没被覆写，
+    // 它只被下面注释掉的 requestPermissions 引用过（死字段）——悬浮窗不属运行时权限，
+    // 走的是 Settings.ACTION_MANAGE_OVERLAY_PERMISSION（见 ServerListAdapter）
     ResCheckTask mResCheckTask;
     private GameUriManager mGameUriManager;
     private ImageUpdater mImageUpdater;
@@ -63,8 +62,6 @@ public class MainActivity extends HomeActivity implements BottomNavigationBar.On
         super.onCreate(savedInstanceState);
         YGOStarter.onCreated(this);
         mImageUpdater = new ImageUpdater(this);
-        //动态权限
-//        ActivityCompat.requestPermissions(this, PERMISSIONS, 0);
         //资源复制
         checkRes();
     }
@@ -177,7 +174,10 @@ public class MainActivity extends HomeActivity implements BottomNavigationBar.On
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == Constants.REQUEST_SETTINGS_CODE) {
-            //TODO
+            // 从系统“所有文件访问”页回来：公共目录的可访问性可能变了，作废进程内的探针缓存；
+            // 不自动重发上次的外部 uri（会重复导入卡组/重复起播录像），让玩家再点一次
+            SharedStoragePaths.clearCache();
+            Log.i(Constants.TAG, "all-files access settings returned, storage probe reset");
         } else {
             super.onActivityResult(requestCode, resultCode, data);
         }

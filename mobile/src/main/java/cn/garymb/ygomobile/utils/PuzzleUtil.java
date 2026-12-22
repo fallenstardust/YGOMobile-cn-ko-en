@@ -5,13 +5,18 @@ import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.zip.CRC32;
 
 import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.Constants;
@@ -121,6 +126,85 @@ public class PuzzleUtil {
         Collections.sort(puzzleList, (a, b) -> a.fileName.compareToIgnoreCase(b.fileName));
         Log.i(TAG, "Loaded " + puzzleList.size() + " asset puzzle files from " + assetDir);
         return puzzleList;
+    }
+
+    /**
+     * 清理旧版自动复制到本地 single/ 的内置残局副本：旧版会把当前语言内置残局拷到本地，
+     * 升级后切换资料语言时旧语言副本会被误当作玩家自建残局混入列表。这里只删除与 APK
+     * 内置中/英残局文件内容完全一致的本地文件，用户修改过或自行放入的 lua 保留。
+     */
+    public static void cleanupLegacyBuiltInCopies(File singleDir) {
+        if (singleDir == null || !singleDir.isDirectory()) return;
+        File[] locals = singleDir.listFiles((dir, name) ->
+                name.toLowerCase(java.util.Locale.US).endsWith(LUA_EXT));
+        if (locals == null || locals.length == 0) return;
+        App app = App.get();
+        if (app == null) return;
+        AssetManager am = app.getAssets();
+        Set<String> builtInSignatures = new HashSet<>();
+        String[] assetDirs = {
+                Constants.ASSETS_PATH + Constants.CORE_SINGLE_PATH,
+                Constants.ASSETS_EN + Constants.ASSETS_PATH + Constants.CORE_SINGLE_PATH
+        };
+        for (String dir : assetDirs) {
+            String[] names;
+            try {
+                names = am.list(dir);
+            } catch (IOException e) {
+                Log.w(TAG, "list legacy built-in single failed: " + dir, e);
+                continue;
+            }
+            if (names == null) continue;
+            String base = dir.endsWith("/") ? dir : dir + "/";
+            for (String name : names) {
+                if (name == null || !name.toLowerCase(java.util.Locale.US).endsWith(LUA_EXT)) continue;
+                String sig = assetSignature(am, base + name);
+                if (sig != null) builtInSignatures.add(sig);
+            }
+        }
+        if (builtInSignatures.isEmpty()) return;
+        int removed = 0;
+        for (File local : locals) {
+            String sig = fileSignature(local);
+            if (sig != null && builtInSignatures.contains(sig)) {
+                if (local.delete()) {
+                    removed++;
+                    Log.i(TAG, "回收旧版内置残局副本: " + local.getAbsolutePath());
+                }
+            }
+        }
+        if (removed > 0) {
+            Log.i(TAG, "清理旧版内置残局副本 " + removed + " 个");
+        }
+    }
+
+    private static String assetSignature(AssetManager am, String assetPath) {
+        try (InputStream in = am.open(assetPath)) {
+            return streamSignature(in);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String fileSignature(File file) {
+        if (file == null || !file.isFile()) return null;
+        try (InputStream in = new FileInputStream(file)) {
+            return streamSignature(in);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static String streamSignature(InputStream in) throws IOException {
+        CRC32 crc = new CRC32();
+        byte[] buf = new byte[8192];
+        long len = 0;
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            crc.update(buf, 0, n);
+            len += n;
+        }
+        return len + ":" + Long.toHexString(crc.getValue());
     }
 
     /**

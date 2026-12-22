@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 裁剪框描边：中央选区只用白边框标识，内部完全透明（遮罩由四个半透明 View 围出来，
+     比自绘 Canvas 少一层测量代码） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <stroke
+        android:width="2dp"
+        android:color="#ccffffff" />
+    <solid android:color="@android:color/transparent" />
+</shape>

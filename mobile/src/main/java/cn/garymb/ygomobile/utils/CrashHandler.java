@@ -1,6 +1,5 @@
 package cn.garymb.ygomobile.utils;
 
-import android.Manifest;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -8,8 +7,6 @@ import android.os.Build;
 import android.os.Looper;
 import android.util.Log;
 import android.widget.Toast;
-
-import androidx.core.content.ContextCompat;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -48,7 +45,8 @@ import cn.garymb.ygomobile.lite.R;
  * <p>日志目录由 {@link #ensureLogDir()} / {@link #logDirCandidates()} 逐级兼容（外部根目录
  * {@code /sdcard/ygocore/log} → 资源目录 → 应用外部分区 → 缓存目录），写入时逐个候选重试，
  * 修复旧实现因 {@code ygocore/log} 目录不存在、{@code FileOutputStream} 静默失败而丢日志的问题。
- * 已授予外部存储读取权限时优先落公开的外部根目录，错误退出后直接用文件管理器就能取到日志。
+ * 外部根目录是否可用由 {@link SharedStoragePaths} 实测判定（能建能写才排首位），
+ * 可写时错误退出后直接用文件管理器就能取到日志；分区存储生效后退到应用私有目录，日志不再丢。
  */
 public class CrashHandler implements Thread.UncaughtExceptionHandler {
     public static final String TAG = "YGOMobile-Exception";
@@ -308,28 +306,12 @@ public class CrashHandler implements Thread.UncaughtExceptionHandler {
     }
 
     /**
-     * 外部根目录的 ygocore/log：没拿到外部存储读取权限时该路径读写不了，返回 null 交给后续候选。
-     * 目标 SDK 为 29 且清单里 {@code requestLegacyExternalStorage} 已开，授权后可直接写。
+     * 外部存储根目录下的 {@code ygocore/log}：按实测结果给出——可写才排首位（玩家用文件管理器
+     * 直接能看到），不可写返回 null 交给后续候选。判据不取存储权限：targetSdk 提到 30+ 后
+     * Android 13 上 {@code READ_EXTERNAL_STORAGE} 恒为未授权，拿它判定会把仍能写的老设备误判成不可写。
      */
     private String externalLogPath() {
-        return hasExternalStorageAccess() ? Constants.ORI_LOG : null;
-    }
-
-    /** 是否已允许读取外部存储（Android M 以下安装即授予，无需检查） */
-    private boolean hasExternalStorageAccess() {
-        if (context == null) {
-            return false;
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            return true;
-        }
-        try {
-            return ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE)
-                    == PackageManager.PERMISSION_GRANTED;
-        } catch (Throwable t) {
-            Log.w(TAG, "check storage permission failed", t);
-            return false;
-        }
+        return SharedStoragePaths.legacyLogDir();
     }
 
     /**

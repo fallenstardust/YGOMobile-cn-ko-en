@@ -21,6 +21,7 @@ buildscript {
 
 ext {
     compileSdkVersion = 35
+    targetSdkVersion = 33
     //buildToolsVersion = compileSdkVersion+".0.0"
     supportVersion = "30.0.0"
 }

@@ -22,8 +22,10 @@ import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.app.ActivityCompat;
 
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.utils.SharedStoragePaths;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.data.Card;
 
@@ -63,13 +65,6 @@ public class BaseActivity extends AppCompatActivity {
             R.id.iv_2,
             R.id.iv_1
     };
-    protected final String[] PERMISSIONS = {
-//            Manifest.permission.RECORD_AUDIO,
-            //Manifest.permission.READ_PHONE_STATE,
-//            Manifest.permission.SYSTEM_ALERT_WINDOW,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE,
-            Manifest.permission.READ_EXTERNAL_STORAGE,
-    };
     private boolean mExitAnim = true;
     private boolean mEnterAnim = true;
     private Toast mToast;
@@ -89,8 +84,23 @@ public class BaseActivity extends AppCompatActivity {
         }
     }
 
-    protected String[] getPermissions() {
-        return PERMISSIONS;
+    /**
+     * 读写公共目录（{@code /storage/emulated/0/} 下非应用私有的位置）需要的运行时权限。
+     *
+     * <p>直接用实测结果判定：公共根目录此刻可写（legacy 存储设备）才值得申请存储权限；
+     * 写不了的话申请也换不来访问（分区存储下只有系统设置里的“所有文件访问”可以），
+     * 此时返回空数组让动作直接执行——{@code SharedStoragePaths} 会把落点自动降到应用私有目录，
+     * 而不是把用户锁在“缺少权限”提示上。
+     *
+     * <p>选相册图片不在本表范围内：那条链路已改走系统图片选择器（见
+     * {@code SettingFragmentBase#pickSystemImage}），不需要任何存储/媒体权限。
+     */
+    public static String[] sharedStoragePermissions(Context context) {
+        if (!SharedStoragePaths.publicRootWritable()) {
+            return new String[0];
+        }
+        return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE};
     }
 
     @Override
@@ -230,37 +240,55 @@ public class BaseActivity extends AppCompatActivity {
         setActionBarTitle(getString(rid));
     }
 
-    /**
-     * 权限申请
-     *
-     * @return 是否满足权限申请条件
-     */
-    public boolean startPermissionsActivity() {
-        return startPermissionsActivity(getPermissions());
-    }
-
     /** 授权后待执行的动作（权限申请是独立 Activity，结果经 onActivityResult → onPermission 回来） */
     private Runnable pendingPermissionAction;
 
     /**
-     * 按需申请权限并在授权后执行动作：只在真正需要访问本地外部文件/图片时调用
-     *（如备份/还原卡组、选择头像/卡背/背景、选择字体文件）。
-     * 权限已满足则立即执行；缺失则先跳权限申请页，授权通过后由 {@link #onPermission(boolean)}
-     * 补执行，不再在页面初始化阶段提前申请。
+     * 按需申请权限并在授权后执行动作：只在真正需要读写公共外部目录时调用（如备份/还原卡组、
+     * 选文件/选目录）。权限已满足或无需申请则立即执行；缺失则先跳权限申请页，授权通过后由
+     * {@link #onPermission(boolean)} 补执行，不再在页面初始化阶段提前申请。
+     *
+     * <p>权限表由调用方传：{@link #sharedStoragePermissions(android.content.Context)}；
+     * 传空数组表示“这个动作不需要运行时权限”（不弹权限页、直接执行）。相册选图已改走系统
+     * 选择器，不在本机制里。
      *
      * @return 是否已受理（已执行或已挂起等待授权）
      */
-    public boolean runWithPermissions(Runnable action) {
+    public boolean runWithPermissions(Runnable action, String[] permissions) {
         if (action == null) {
             return false;
         }
-        if (!startPermissionsActivity()) {
-            // 权限已满足（或系统低于 M 无需申请）：直接执行
+        if (!startPermissionsActivity(permissions)) {
+            // 权限已满足（或系统低于 M、本版本无需申请）：直接执行
             action.run();
             return true;
         }
         pendingPermissionAction = action;
         return true;
+    }
+
+    /**
+     * 只弹一次系统授权框、不拦后续动作：适用于“缺了也能继续、只是体验降级”的权限（目前只有通知）。
+     *
+     * <p>不走 {@link PermissionsActivity}：那条链路自带“缺权限 → 去设置/退出”的重流程与
+     * {@link #onPermission(boolean)} 回调，用在通知这种可选权限上会把可选变成必选。
+     * 非 Activity 上下文（服务、application）弹不了权限框，直接返回；调用方自己保证别反复调。
+     */
+    public static void requestPermissionsOnly(Context context, String[] permissions) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return;
+        }
+        if (!(context instanceof Activity) || permissions == null || permissions.length == 0) {
+            return;
+        }
+        Activity activity = (Activity) context;
+        if (activity.isFinishing()) {
+            return;
+        }
+        if (!PermissionsChecker.getPermissionsChecker(context).lacksPermissions(permissions)) {
+            return;
+        }
+        ActivityCompat.requestPermissions(activity, permissions, REQUEST_PERMISSIONS);
     }
 
     /**
@@ -289,7 +317,7 @@ public class BaseActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        // 拒绝时, 关闭页面, 缺少主要权限, 无法运行
+        // 被拒与授权都只回调 onPermission：按需申请不再关页面、不退出应用（见该方法）
         if (requestCode == REQUEST_PERMISSIONS) {
             switch (resultCode) {
                 case PermissionsActivity.PERMISSIONS_DENIED:
@@ -311,13 +339,13 @@ public class BaseActivity extends AppCompatActivity {
         Runnable pending = pendingPermissionAction;
         pendingPermissionAction = null;
         if (isOk) {
-            // 按需申请成功：补执行发起申请时挂起的动作（备份/还原、选头像/卡背/背景等）
+            // 按需申请成功：补执行发起申请时挂起的动作（卡组备份/还原、选文件/选目录）
             if (pending != null) {
                 pending.run();
             }
         } else {
-            // 按需申请被拒：只放弃本次动作，不关闭当前页面（用户可稍后在系统设置里授权）
-            YGOUtil.show("喵不给我权限让我怎么运行？！");
+            // 按需申请被拒：只放弃本次动作，不关闭当前页面、不退出应用（用户稍后可在系统设置里补授权）
+            YGOUtil.show(R.string.string_help_text);
         }
     }
 }

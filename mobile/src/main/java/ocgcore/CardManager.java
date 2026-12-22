@@ -11,9 +11,7 @@ import androidx.annotation.WorkerThread;
 import com.file.zip.ZipEntry;
 import com.file.zip.ZipFile;
 
-import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FilenameFilter;
 import java.io.IOException;
@@ -23,7 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.List;
-import java.util.zip.ZipInputStream;
+import java.util.Locale;
 
 import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
@@ -33,7 +31,6 @@ import ocgcore.data.Card;
 
 
 public class CardManager {
-    private static int cdbNum = 0;
     /** 卡表引用：loadCards 重建时整表替换（volatile 发布），并发读者要么看到完整旧表、
      *  要么看到完整新表，不会读到 clear+逐项put 半途的空表/脏表（SparseArray 本身非线程安全） */
     private volatile SparseArray<Card> cardDataHashMap = new SparseArray<>();
@@ -92,38 +89,72 @@ public class CardManager {
         return rs;
     }
 
+    /**
+     * 把 zip/ypk 卡包里的 *.cdb 解到临时文件供 SQLite 读取。
+     * 调用方负责在读取完成后删除返回的临时文件（见 {@link #deleteTempFiles(List)}）。
+     * 使用 {@link File#createTempFile} 避免多线程/多次加载重名，档案与条目流均在 finally/try-with-resources 关闭。
+     */
     public static List<File> readZipCdb(String zipPath) throws IOException {
-        String savePath = App.get().getExternalCacheDir().getAbsolutePath();
+        File saveDir = App.get().getExternalCacheDir();
+        if (saveDir == null) {
+            saveDir = App.get().getCacheDir();
+        }
+        if (saveDir != null && !saveDir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            saveDir.mkdirs();
+        }
         List<File> fileList = new ArrayList<>();
-
-        ZipFile zf = new ZipFile(zipPath, "GBK");
-        InputStream in = new BufferedInputStream(new FileInputStream(zipPath));
-        ZipInputStream zin = new ZipInputStream(in);
-        ZipEntry ze;
-        Enumeration<ZipEntry> entris = zf.getEntries();
-        while (entris.hasMoreElements()) {
-            ze = entris.nextElement();
-            if (ze.isDirectory()) {
-                //Do nothing
-            } else {
-                if (ze.getName().endsWith(".cdb")) {
-                    File file = new File(savePath, "cards" + cdbNum + ".cdb");
-                    InputStream inputStream = zf.getInputStream(ze);
-                    OutputStream os = new FileOutputStream(file);
-                    int bytesRead = 0;
-                    byte[] buffer = new byte[8192];
-                    while ((bytesRead = inputStream.read(buffer, 0, 8192)) != -1) {
-                        os.write(buffer, 0, bytesRead);
+        ZipFile zf = null;
+        boolean success = false;
+        try {
+            zf = new ZipFile(zipPath, "GBK");
+            Enumeration<ZipEntry> entries = zf.getEntries();
+            while (entries.hasMoreElements()) {
+                ZipEntry ze = entries.nextElement();
+                if (ze.isDirectory() || !ze.getName().endsWith(".cdb")) {
+                    continue;
+                }
+                File file = saveDir != null
+                        ? File.createTempFile("cards_", ".cdb", saveDir)
+                        : File.createTempFile("cards_", ".cdb");
+                boolean copied = false;
+                try {
+                    try (InputStream inputStream = zf.getInputStream(ze);
+                         OutputStream os = new FileOutputStream(file)) {
+                        byte[] buffer = new byte[8192];
+                        int bytesRead;
+                        while ((bytesRead = inputStream.read(buffer, 0, buffer.length)) != -1) {
+                            os.write(buffer, 0, bytesRead);
+                        }
                     }
-                    os.close();
-                    inputStream.close();
+                    copied = true;
                     fileList.add(file);
-                    cdbNum++;
+                } finally {
+                    if (!copied && file.exists() && !file.delete()) {
+                        Log.w(TAG, "delete incomplete tmp cdb failed: " + file);
+                    }
                 }
             }
+            success = true;
+            return fileList;
+        } finally {
+            IOUtils.closeZip(zf);
+            if (!success) {
+                deleteTempFiles(fileList);
+            }
         }
-        zin.closeEntry();
-        return fileList;
+    }
+
+    /** 删除 readZipCdb 产生的临时 cdb，失败时记录日志 */
+    public static void deleteTempFiles(List<File> files) {
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            if (file != null && file.exists() && !file.delete()) {
+                Log.w(TAG, "delete tmp cdb failed: " + file);
+            }
+        }
     }
 
     public synchronized Card getCard(int code) {
@@ -147,71 +178,76 @@ public class CardManager {
     }
 
     /**
-     * 清空cardDataHashMap，之后从cdb文件读取卡牌，到cardDataHashMap
-     * 如果开启了先行卡，
+     * 重建 cardDataHashMap。
      *
      * <p>主库优先级（低→高，后读取覆盖同名卡）与 {@link cn.garymb.ygomobile.AppsSettings#makeCdbList}
-     * 对齐：默认从 APK assets 直读当前资料语言的 cards.cdb（临时物化到 cacheDir，读完即删），
-     * 仅当高级用户在 {@code files/ygocore/cards.cdb} 手动放置了本地主库时才作为覆盖项先读；
-     * 然后读卡包 zip/ypk（文件名升序，靠后名包覆盖靠前），最后 expansions 散 cdb（最高）。
-     * 卡包物化目录 {@code expansions/cdb/} 已废除：包内 cdb 现由两套 C++ 直接从档案里读，
-     * 再读一份落地副本只会让旧副本盖住新包内容。
+     * 及两套 C++ / WindBot 统一：内置 assets 主库（当前资料语言 cards.cdb，临时物化到
+     * cacheDir，读完即删）→ expansions 卡包 zip/ypk（文件名升序，靠后名包覆盖靠前）→
+     * expansions 散 cdb（最高）。用户扩展/覆盖统一放 expansions/，根目录旧版副本由资源检查回收。
+     *
+     * <p>主库（assets cards.cdb）读取失败或为空时不发布新表、保留原卡表并返回 false，
+     * 由 {@link DataManager#load(boolean)} 向资源检查层传递失败；扩展库失败只降级跳过。
      */
     @WorkerThread
-    public void loadCards() {
+    public boolean loadCards() {
         //先在全新表上完整构建，最后一次性发布：消除外部线程读到空表/半表的窗口
         SparseArray<Card> map = new SparseArray<>();
-        // 默认从 APK assets 直读主 cards.cdb（与 native gframe / ygo_engine 同口径）
+        // 主库从 APK assets 直读当前资料语言 cards.cdb（与 native gframe / ygo_engine 同口径）
         int count = readCardsFromAssets(map);
-        Log.i(TAG, "load asset cdb:" + count);
-        // 高级用户本地覆盖：仅当 files/ygocore/cards.cdb 存在时才作为二次主库，
-        // 后读会覆盖 asset 主库同名卡（与“本地 ＞ asset”旧行为一致）
-        File localMain = AppsSettings.get().getDatabaseFile();
-        if (localMain.isFile()) {
-            int local = readAllCards(localMain, map);
-            if (local > 0) {
-                Log.i(TAG, "load local override cdb:" + local);
-                count = local;
-            }
+        if (count <= 0) {
+            Log.e(TAG, "main asset cdb load failed or empty, keep previous card table");
+            return false;
         }
-        if (!TextUtils.isEmpty(exDbPath)) {
-            if (AppsSettings.get().isReadExpansions()) {
-                File dir = new File(exDbPath);
-                if (dir.exists()) {
-                    File[] files = dir.listFiles(new FilenameFilter() {
-                        @Override
-                        public boolean accept(File dir, String name) {
-                            File file = new File(dir, name);
-                            return file.isFile() && ((name.endsWith(".cdb") || (name.endsWith(".zip") || name.endsWith(Constants.YPK_FILE_EX))));
+        Log.i(TAG, "load asset cdb:" + count);
+        if (!TextUtils.isEmpty(exDbPath) && AppsSettings.get().isReadExpansions()) {
+            File dir = new File(exDbPath);
+            if (dir.exists()) {
+                File[] files = dir.listFiles(new FilenameFilter() {
+                    @Override
+                    public boolean accept(File dir, String name) {
+                        File file = new File(dir, name);
+                        String lower = name.toLowerCase(Locale.ROOT);
+                        if (!file.isFile() || lower.startsWith(".")
+                                || lower.equals(Constants.CORE_PICS_ZIP)
+                                || lower.equals(Constants.CORE_SCRIPTS_ZIP)) {
+                            return false;
                         }
-                    });
-                    if (files != null) {
-                        //按文件名升序，与 getExpansionFiles/makeCdbList 同一基准
-                        try {
-                            Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-                        } catch (Exception e) {
-                            //
-                        }
-                        //1.先读卡包压缩包（升序=靠后名包后读覆盖靠前名包）
-                        for (File file : files) {
-                            if (file.getName().endsWith(".zip") || file.getName().endsWith(Constants.YPK_FILE_EX)) {
-                                Log.e("CardManager", "读取压缩包");
-                                try {
-                                    for (File file1 : readZipCdb(file.getAbsolutePath())) {
-                                        count = readAllCards(file1, map);
-                                    }
-                                } catch (IOException e) {
-                                    Log.e("CardManager", "读取压缩包错误" + e);
+                        return lower.endsWith(".cdb") || lower.endsWith(".zip")
+                                || lower.endsWith(Constants.YPK_FILE_EX);
+                    }
+                });
+                if (files != null) {
+                    //按文件名升序，与 getExpansionFiles/makeCdbList/native/WindBot 同一基准
+                    try {
+                        Arrays.sort(files, (a, b) -> a.getName().toLowerCase(Locale.ROOT)
+                                .compareTo(b.getName().toLowerCase(Locale.ROOT)));
+                    } catch (Exception e) {
+                        //
+                    }
+                    //1.先读卡包压缩包（升序=靠后名包后读覆盖靠前名包），读完即删临时 cdb
+                    for (File file : files) {
+                        String lower = file.getName().toLowerCase(Locale.ROOT);
+                        if (lower.endsWith(".zip") || lower.endsWith(Constants.YPK_FILE_EX)) {
+                            Log.i(TAG, "读取压缩包: " + file.getName());
+                            List<File> extracted = null;
+                            try {
+                                extracted = readZipCdb(file.getAbsolutePath());
+                                for (File file1 : extracted) {
+                                    count = readAllCards(file1, map);
                                 }
+                            } catch (Exception e) {
+                                Log.e(TAG, "读取压缩包错误" + e);
+                            } finally {
+                                deleteTempFiles(extracted);
                             }
                             Log.i(TAG, "load " + count + " cdb:" + file);
                         }
-                        //2.最后读 expansions 散 cdb（最高优先级，覆盖全部同名卡）
-                        for (File file : files) {
-                            if (file.getName().endsWith(".cdb")) {
-                                count = readAllCards(file, map);
-                                Log.i(TAG, "load " + count + " cdb:" + file);
-                            }
+                    }
+                    //2.最后读 expansions 散 cdb（最高优先级，覆盖全部同名卡）
+                    for (File file : files) {
+                        if (file.getName().toLowerCase(Locale.ROOT).endsWith(".cdb")) {
+                            count = readAllCards(file, map);
+                            Log.i(TAG, "load " + count + " cdb:" + file);
                         }
                     }
                 }
@@ -224,6 +260,7 @@ public class CardManager {
             cardDataHashMap = map;   // volatile 整表发布（与 getCard 同一把锁，发布后别名计算期间无并发写）
             buildAliasCards();
         }
+        return true;
     }
 
     /**
@@ -287,15 +324,16 @@ public class CardManager {
         }
         String assetPath = MultiLangData.assetPrefixForMain()
                 + Constants.ASSETS_PATH + Constants.DATABASE_NAME;
-        File tmp = new File(app.getCacheDir(), "cards_main_asset.cdb");
+        File tmp = null;
         try {
+            tmp = File.createTempFile("cards_main_", ".cdb", app.getCacheDir());
             MultiLangData.copyAssetToFile(app, assetPath, tmp);
             return readAllCards(tmp, map);
         } catch (Throwable e) {
             Log.e(TAG, "read asset cdb failed:" + assetPath, e);
             return 0;
         } finally {
-            if (tmp.exists() && !tmp.delete()) {
+            if (tmp != null && tmp.exists() && !tmp.delete()) {
                 Log.w(TAG, "delete tmp asset cdb failed:" + tmp);
             }
         }

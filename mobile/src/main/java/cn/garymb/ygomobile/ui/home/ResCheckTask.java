@@ -54,7 +54,6 @@ import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.SystemUtils;
 import cn.garymb.ygomobile.utils.SafeToast;
-import ocgcore.CardManager;
 import ocgcore.DataManager;
 import ocgcore.MultiLangData;
 
@@ -560,12 +559,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             IOUtils.createNoMedia(resPath);
             //检查文件夹
             checkDirs();
-            if (mSettings.isUseExtraCards()) {
-                //自定义数据库无效，则用默认的
-                if (!CardManager.checkDataBase(mSettings.getDatabaseFile())) {
-                    mSettings.setUseExtraCards(false);
-                }
-            }
             settle(W_PREPARE);
             // ---- 并行：各单元写各自的目录/档案，互不交叉；标签改由“谁最拖腿”决定 ----
             setLabel(null);
@@ -684,7 +677,11 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
      * 进度全归到 {@code unit} 名下（旧副本回收 0–0.7、system.conf 0.7–1.0）
      */
     private void prepareCoreData(int unit) throws IOException {
-        cleanupLegacyLocalResources();
+        // 旧版落地副本（含旧语言内置残局副本）做一次性迁移清理；用户扩展/覆盖统一由 expansions/ 承担，
+        // 完成后记标记，后续检查与切语言不再重复删除根目录文件。
+        if (!mSettings.isLegacyLocalResourcesCleaned()) {
+            cleanupLegacyLocalResources();
+        }
         advanceUnit(unit, 0.7);
         copyStaticCoreConf(mSettings.getResourcePath(), unit);
         // 首次运行（资料语言还是 -1）按系统语言写一次，口径与 MultiLangData 直读时的推断一致
@@ -777,9 +774,13 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         mSettings.cleanupLegacyLocalResources();
     }
 
-    private void loadData() {
+    private void loadData() throws IOException {
         setLabel(mContext.getString(R.string.loading));
-        DataManager.get().load(true);
+        if (!DataManager.get().load(true)) {
+            // 主 cards.cdb 加载失败不再吞掉：向上抛出交给 doInBackground 记 ERROR_COPY，
+            // 不提交 appVersion、不把资源检查当作成功，下次启动继续重试。
+            throw new IOException("卡片数据库加载失败（主 cards.cdb 读取失败或为空）");
+        }
     }
 
     private void checkDirs() {

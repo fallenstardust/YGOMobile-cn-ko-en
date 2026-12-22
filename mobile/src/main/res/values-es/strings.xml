@@ -19,6 +19,7 @@
     <string name="coping_pendulum_image">Copiando imágenes de escala de péndulo</string>
     <string name="dialog_select_file">Elige un archivo</string>
     <string name="dialog_select_image">Elige una imagen</string>
+    <string name="image_pick_failed">No se pudo abrir el selector de imágenes ni procesar la imagen seleccionada.</string>
     <string name="dialog_select_database">Elige un archivo de base de datos</string>
     <string name="copy_databse">Copiando base de datos</string>
     <string name="card_cover">Cubierta de la carta</string>
@@ -393,6 +394,7 @@
     <string name="deck_back_up">Respaldar</string>
     <string name="deck_restore">Restaurar</string>
     <string name="deck_backup_n_restore">Respaldar/Restaurar</string>
+    <string name="deck_restore_no_backup">No se encontró ninguna copia de mazos. Haz primero la copia.</string>
     <string name="deck_explain">Respaldar: Guarda todos los decks en la carpeta ygocore\nRestaurar: Recupera los decks respaldados anteriormente</string>
     <string name="restore_deck">Se encontró un respaldo, ¿Quieres restaurar?</string>
     <string name="explain_permission">

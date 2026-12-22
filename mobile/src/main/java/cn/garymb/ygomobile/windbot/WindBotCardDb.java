@@ -21,12 +21,12 @@ import ocgcore.MultiLangData;
  * 交给 libwindbot.so 的 {@code NamedCardsManager.Init(string[])} 按顺序加载，
  * 后入库同 ID 卡片自动覆盖先入库，无需在 Java 层预先合并成单一文件。
  *
- * <p>路径顺序（与 {@code ocgcore.CardManager.loadCards} 优先级口径一致）：
+ * <p>路径顺序（与 {@code ocgcore.CardManager.loadCards} 及两套 C++ 优先级口径一致）：
  * <ol>
  *   <li>assets 语言主库（物化到 cacheDir 临时文件，最低优先级基座）；</li>
- *   <li>{@code files/ygocore/cards.cdb}（本地主库，用户手动覆盖）；</li>
- *   <li>根目录与 {@code expansions/} 下 zip/ypk 档案内 cdb（按包名升序，靠后名包覆盖靠前）；</li>
- *   <li>{@code expansions/*.cdb} 散库（最高优先级；根目录散 cdb 不扫，避免覆盖卡包）。</li>
+ *   <li>{@code expansions/} 下 zip/ypk 档案内 cdb（按包名升序，靠后名包覆盖靠前；根目录旧包不再识别）；</li>
+ *   <li>{@code expansions/*.cdb} 散库（最高优先级；用户扩展/覆盖统一放 expansions/，
+ *       根目录旧版 cards.cdb 由资源检查作为遗留副本回收）。</li>
  * </ol>
  *
  * <p>调用方须在 {@code WindBotNative.initAndroid} 返回后删除 {@code outTempFiles} 里
@@ -66,45 +66,31 @@ public final class WindBotCardDb {
             Log.w(TAG, "materialize asset cdb failed", t);
         }
 
-        // 2. 本地主库（files/ygocore/cards.cdb），覆盖 assets 同 ID 卡片
-        File localDb = settings.getDatabaseFile();
-        if (localDb != null && localDb.isFile()) {
-            paths.add(localDb.getAbsolutePath());
-            Log.i(TAG, "local main cdb: " + localDb);
-        }
-
         if (settings.isReadExpansions()) {
-            File root = new File(settings.getResourcePath());
-            File expansions = new File(root, Constants.CORE_EXPANSIONS);
+            File expansions = settings.getExpansionsPath();
 
-            // 3. 卡包档案（根目录与 expansions 的 zip/ypk）：按包名升序统一处理，
-            //    包内 cdb 物化到 externalCacheDir，加入 outTempFiles 供 initAndroid 返回后删除
+            // 2. 卡包档案（仅 expansions/ 的 zip/ypk，按包名升序）：包内 cdb 物化到 cache，
+            //    加入 outTempFiles 供 initAndroid 返回后删除
             List<File> archives = new ArrayList<>();
-            addPackArchives(root, archives);
             addPackArchives(expansions, archives);
             sortByNameAsc(archives);
             Log.i(TAG, "pack archives found: " + archives.size());
             for (File archive : archives) {
                 try {
                     List<File> extracted = CardManager.readZipCdb(archive.getAbsolutePath());
-                    for (File cdb : extracted) {
-                        paths.add(cdb.getAbsolutePath());
-                        outTempFiles.add(cdb);
-                    }
+                    paths.addAll(toPathList(extracted));
+                    outTempFiles.addAll(extracted);
                 } catch (Throwable t) {
                     Log.w(TAG, "extract cdb from pack failed: " + archive, t);
                 }
             }
 
-            // 4. expansions/ 下散 cdb（最高优先级）；根目录散 cdb 有意不扫，
-            //    避免本地主库（已在步骤 2 并入）反过来覆盖卡包同 ID 卡片
+            // 3. expansions/ 下散 cdb（最高优先级）
             List<File> looseCdbs = new ArrayList<>();
             addLooseCdbs(expansions, looseCdbs);
             sortByNameAsc(looseCdbs);
             Log.i(TAG, "loose cdbs found: " + looseCdbs.size());
-            for (File cdb : looseCdbs) {
-                paths.add(cdb.getAbsolutePath());
-            }
+            paths.addAll(toPathList(looseCdbs));
         }
 
         if (paths.isEmpty()) return null;
@@ -151,8 +137,17 @@ public final class WindBotCardDb {
 
     private static void sortByNameAsc(List<File> files) {
         try {
-            files.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            files.sort((a, b) -> a.getName().toLowerCase(Locale.ROOT)
+                    .compareTo(b.getName().toLowerCase(Locale.ROOT)));
         } catch (Exception ignored) {
         }
+    }
+
+    private static List<String> toPathList(List<File> files) {
+        List<String> paths = new ArrayList<>(files.size());
+        for (File file : files) {
+            paths.add(file.getAbsolutePath());
+        }
+        return paths;
     }
 }

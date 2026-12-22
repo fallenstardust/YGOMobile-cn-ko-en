@@ -208,19 +208,14 @@ public class GameUriManager {
         File remoteFile = null;
         if ("file".equals(uri.getScheme())) {
             remoteFile = new File(uri.getPath());
-            if (getActivity().getApplicationInfo().targetSdkVersion > 28) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    if (Environment.isExternalStorageManager()) {
-                        Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                        intent.setData(Uri.parse("package:$packageName"));
-                        getActivity().startActivityForResult(intent, REQUEST_SETTINGS_CODE);
-                        return null;
-                    }
-                }
-            }
             try {
                 if (!remoteFile.canRead()) {
                     Log.w(Constants.TAG, "don't read file " + remoteFile.getAbsolutePath());
+                    // 读不到且分区存储对本包生效：此时没有任何运行时权限能换来公共目录访问，
+                    // 只能靠系统设置里的“所有文件访问”，未授予时把用户引导过去
+                    if (canAskAllFilesAccess()) {
+                        openAllFilesAccessSettings();
+                    }
                     return null;
                 }
             } catch (Throwable e) {
@@ -289,6 +284,39 @@ public class GameUriManager {
         return local;
     }
 
+    /**
+     * 是否该把用户引去“所有文件访问”：设备与包 targetSdk 都到 30（分区存储真生效）且尚未授予。
+     * 旧写法把条件判反了（已授予才跳设置页），判据还写成 {@code > 28}，在本包早就是 29 的情况下
+     * 就已成立，导致已授权的反而被赶去设置页、未授权的静默读失败。
+     */
+    private boolean canAskAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return false;
+        }
+        if (getActivity().getApplicationInfo().targetSdkVersion < Build.VERSION_CODES.R) {
+            return false;
+        }
+        try {
+            return !Environment.isExternalStorageManager();
+        } catch (Throwable t) {
+            Log.w(Constants.TAG, "query all-files access failed", t);
+            return false;
+        }
+    }
+
+    /** 跳系统“所有文件访问”设置页；部分 ROM 没有这一页，打不开就当普通读失败处理 */
+    private void openAllFilesAccessSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+            // 旧写法直写了 "package:$packageName"（脚本里的变量写法，Java 不会展开），系统拿不到包名
+            intent.setData(Uri.parse("package:" + getActivity().getPackageName()));
+            getActivity().startActivityForResult(intent, REQUEST_SETTINGS_CODE);
+            Log.i(Constants.TAG, "外部文件读不到，已引导去开启所有文件访问");
+        } catch (Exception e) {
+            Log.w(Constants.TAG, "打不开所有文件访问设置", e);
+        }
+    }
+
     private void doUri(Uri uri) {
         Intent startSetting = new Intent(activity, MainActivity.class);
         if ("file".equals(uri.getScheme()) || "content".equals(uri.getScheme())) {
@@ -317,7 +345,7 @@ public class GameUriManager {
                     activity.startActivity(startSetting);//todo ??再次打开MainActivity?
                     YGOUtil.show(activity.getString(R.string.start_game_error), Toast.LENGTH_LONG);
                 } else {
-                    DataManager.get().load(true);
+                    DataManager.get().loadAsync(true);
                     YGOUtil.show(activity.getString(R.string.ypk_installed), Toast.LENGTH_LONG);
                     loadServerInfoFromZipOrYpk(getActivity(), file);
                   //ypk不与excard机制相干涉
@@ -357,7 +385,7 @@ public class GameUriManager {
                     YGOUtil.show(activity.getString(R.string.single_blocked_in_duel), Toast.LENGTH_LONG);
                 }
             } else if (isConf) {
-                DataManager.get().load(true);
+                DataManager.get().loadAsync(true);
                 YGOUtil.show(activity.getString(R.string.restart_app), Toast.LENGTH_LONG);
             }
         } else {

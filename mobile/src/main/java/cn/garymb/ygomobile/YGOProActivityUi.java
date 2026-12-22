@@ -26,6 +26,7 @@ import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -123,7 +124,9 @@ abstract class YGOProActivityUi extends YGOProActivityBase {
         IntentFilter screenFilter = new IntentFilter();
         screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
         screenFilter.addAction(Intent.ACTION_SCREEN_ON);
-        registerReceiver(screenStateReceiver, screenFilter);
+        // Android 14 起运行时注册的接收器必须显式声明导出性：只听系统广播，按 NOT_EXPORTED 注册
+        ContextCompat.registerReceiver(this, screenStateReceiver, screenFilter,
+                ContextCompat.RECEIVER_NOT_EXPORTED);
         // 崩溃诊断场景锚点：未捕获异常经全局 CrashHandler 落盘到 ygocore/log
         CrashHandler.getInstance().setScene("游戏-启动初始化");
         setupFullScreen();

@@ -13,14 +13,11 @@ import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
 import com.bumptech.glide.request.RequestOptions;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.ArrayList;
 
-import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.bean.ImageItem;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
-import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 
 public class DialogImageAdapter extends BaseAdapter {
@@ -31,7 +28,6 @@ public class DialogImageAdapter extends BaseAdapter {
     private int itemWidth;
     private int itemHeight;
     private String mFilename;
-    private AppsSettings mSettings;
 
     // 缩略图降采样后的解码目标尺寸(px)，在构造时按 item 显示大小计算一次并复用
     private final int thumbWidth;
@@ -45,7 +41,6 @@ public class DialogImageAdapter extends BaseAdapter {
         this.itemWidth = itemWidth_itemHeight[0];
         this.itemHeight = itemWidth_itemHeight[1];
         this.mFilename = outFile;
-        this.mSettings = AppsSettings.get();  // 获取全局的AppsSettings实例
         // 与 getView 中 ImageView 的 LayoutParams 保持一致的显示尺寸，用于 Glide 降采样解码
         int tw = itemWidth;
         int th = itemHeight;
@@ -57,9 +52,16 @@ public class DialogImageAdapter extends BaseAdapter {
     }
 
 
-    // 定义回调接口
+    /**
+     * 选择结果回调：无论选的是相册里的图还是本目录已有的图，都由调用方拉进同一个裁剪页，
+     * 本页不再自己复制或裁剪图片（两条入口的尺寸与观感因此保持一致）。
+     */
     public interface OnImageSelectedListener {
-        void onImageSelected(String outFilePath, String title, int width, int height);
+        /**
+         * @param srcPath     已在本机的源图路径；为 {@code null} 表示要从系统相册选图
+         * @param outFilePath 裁剪后要写入的目标路径
+         */
+        void onImageSelected(String srcPath, String outFilePath, int width, int height);
     }
 
     private OnImageSelectedListener mListener;
@@ -118,14 +120,11 @@ public class DialogImageAdapter extends BaseAdapter {
             // 设置特别的item的图标或文本
             iv.setImageResource(R.drawable.ic_copy);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    String outFilePath = new File(mFilename).getAbsolutePath();
-                    mDialogPlus.dismiss();
-                    //打开系统文件相册
-                    showImageCropChooser(outFilePath, context.getString(R.string.dialog_select_image), itemWidth, itemHeight);
-                }
+            iv.setOnClickListener(v -> {
+                String outFilePath = new File(mFilename).getAbsolutePath();
+                mDialogPlus.dismiss();
+                // srcPath 传 null：打开系统相册选图
+                notifySelected(null, outFilePath);
             });
         } else {
             // 加载普通图片：交给 Glide 在后台线程异步解码，并按缩略图尺寸降采样，避免 UI 线程同步解码原图导致的卡顿
@@ -139,30 +138,22 @@ public class DialogImageAdapter extends BaseAdapter {
                             .centerInside()
                             .placeholder(R.drawable.ic_copy))
                     .into(iv);
-            iv.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    try {
-                        FileUtils.copyFile(imgFile.getPath(), mFilename);
-                    } catch (IOException e) {
-                        YGOUtil.show(e + "");
-                    }
-                    mDialogPlus.dismiss();
-                    mSettings.setImage(mFilename, itemWidth, itemHeight, mImageView);
-
-                }
+            iv.setOnClickListener(v -> {
+                mDialogPlus.dismiss();
+                // 本目录已有的图同样交给裁剪页，不再直接复制：两条入口的尺寸与观感保持一致
+                notifySelected(imgFile.getPath(), mFilename);
             });
         }
 
         return iv;
     }
 
-    protected void showImageCropChooser(String outFilePath, String title, int width, int height) {
+    /** 把选择结果交给调用方（裁剪与落盘都在那边做） */
+    private void notifySelected(String srcPath, String outFilePath) {
         if (mListener != null) {
-            mListener.onImageSelected(outFilePath, title, width, height);
+            mListener.onImageSelected(srcPath, outFilePath, itemWidth, itemHeight);
         } else {
             YGOUtil.show("no such listener");
         }
     }
-
 }

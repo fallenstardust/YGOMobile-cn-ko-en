@@ -7,7 +7,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
-import android.os.Environment;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.util.Log;
@@ -701,11 +700,6 @@ public class MyCard {
 
     public static String getMycardPostUrl(String id) {
         return MYCARD_POST_URL + id;
-    }
-
-    public static String getImagePath(Context context) {
-//        return context.getExternalFilesDir("image").getAbsolutePath();
-        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).getAbsolutePath(), "YGOMobile").getAbsolutePath();
     }
 
     public static String getImageCachePath() {

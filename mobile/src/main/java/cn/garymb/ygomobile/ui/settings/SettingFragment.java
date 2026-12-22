@@ -58,9 +58,6 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
 import com.ourygo.lib.duelassistant.service.DuelAssistantService;
-import com.yuyh.library.imgsel.ISNav;
-import com.yuyh.library.imgsel.config.ISListConfig;
-import com.yuyh.library.imgsel.ui.ISListActivity;
 
 import org.greenrobot.eventbus.EventBus;
 import org.greenrobot.eventbus.Subscribe;
@@ -94,12 +91,12 @@ import cn.garymb.ygomobile.ui.home.AppSelfUpdateService;
 import cn.garymb.ygomobile.ui.home.HomeActivity;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
-import cn.garymb.ygomobile.utils.CurImageInfo;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
+import cn.garymb.ygomobile.utils.SharedStoragePaths;
 import cn.garymb.ygomobile.utils.SystemUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.hutool.core.util.StrUtil;
@@ -291,8 +288,8 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         int id = button.getId();
         if (id == R.id.switch_read_ex) {
             putPrefBool(PREF_READ_EX, checked);
-            //设置使用额外卡库后重新加载卡片数据
-            DataManager.get().load(true);
+            //设置使用额外卡库后后台重新加载卡片数据，避免在主线程全量重载六语言卡库
+            DataManager.get().loadAsync(true);
             EventBus.getDefault().postSticky(new ExCardEvent(ExCardEvent.EventType.exCardPrefChange));
         } else if (id == R.id.switch_duel_assistant) {
             //开关决斗助手
@@ -404,7 +401,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 simpleListAdapter.remove(pos);
                 simpleListAdapter.notifyDataSetChanged();
                 FileUtils.delFile(mSettings.getExpansionsPath().getAbsolutePath() + "/" + name);
-                DataManager.get().load(true);
+                DataManager.get().loadAsync(true);
                 YGOUtil.show(getString(R.string.done), Toast.LENGTH_LONG);
                 if (name.contains(Constants.officialExCardPackageName)) {//如果删除的是官方先行卡ypk，则更新其相关UI状态
                     SharedPreferenceUtil.setExpansionDataVer(null);//删除先行卡后，更新版本状态
@@ -571,6 +568,18 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         }
     }
 
+    /**
+     * 只有公共老目录里确实有东西才搬运；读不到只记日志不报错——分区存储生效、或玩家从来
+     * 没把数据放在那里，都是正常情况（目标目录就是当前资源目录，不能因此把它清掉）。
+     */
+    private void copyLegacyIfReadable(String from, String to) throws IOException {
+        if (!SharedStoragePaths.legacyDirReadable(from)) {
+            Log.i("SettingFragment", "跳过外部目录拾回（无内容或不可读）：" + from);
+            return;
+        }
+        FileUtils.copyDir(from, to, false);
+    }
+
     public void updateImages() {
         // 与初始化 app 时的资源检查（ResCheckTask）同款顶部进度条浮窗：
         // 非模态，重置期间仍可操作其他界面；挂载不上时退回原模态对话框
@@ -604,15 +613,12 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 // 语言分派已不再拷贝，交给 changeDataLanguage 写 PREF_DATA_LANGUAGE；重置时不再
                 // 自动改写用户当前语言设定，仅回收旧版落地
                 updateResProgress(getString(R.string.check_res), 95);
-                /*复制原目录文件
-                if (new File(ORI_DECK).list() != null)
-                    FileUtils.copyDir(ORI_DECK, mSettings.getDeckDir(), false);*/
-                if (new File(ORI_REPLAY).list() != null)
-                    FileUtils.copyDir(ORI_REPLAY, mSettings.getResourcePath() + "/" + Constants.CORE_REPLAY_PATH, false);
-                if (new File(ORI_PICS).list() != null)
-                    FileUtils.copyDir(ORI_PICS, mSettings.getCardImagePath(), false);
-                if (new File(ORI_EXPANSIONS).list() != null)
-                    FileUtils.copyDir(ORI_EXPANSIONS, mSettings.getExpansionsPath().getAbsolutePath(), false);
+                // 从外部存储根的老位置拾回历史数据（旧版本把录像/卡图/卡包落在 /sdcard/ygocore 下）：
+                // 分区存储生效或那里本来就没东西时 list() 为 null，跳过即可——目标位置就是下面的
+                // 资源目录本身，读不到绝不能当成“没有数据”去清空它
+                copyLegacyIfReadable(ORI_REPLAY, mSettings.getResourcePath() + "/" + Constants.CORE_REPLAY_PATH);
+                copyLegacyIfReadable(ORI_PICS, mSettings.getCardImagePath());
+                copyLegacyIfReadable(ORI_EXPANSIONS, mSettings.getExpansionsPath().getAbsolutePath());
                 updateResProgress(getString(R.string.check_res), 100);
             } catch (IOException e) {
                 e.printStackTrace();
