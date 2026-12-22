@@ -84,8 +84,8 @@ final class P2pJoinDialog {
 		}
 		connecting = true;
 		input.setEnabled(false);
-		dialog.bind(R.id.button_ok).setEnabled(false);
-		dialog.bind(R.id.button_cancel).setEnabled(false);
+		dialog.findViewById(R.id.button_ok).setEnabled(false);
+		dialog.findViewById(R.id.button_cancel).setEnabled(false);
 		dialog.showProgressBar();
 		P2pBridge.join(code, (address, error) -> {
 			connecting = false;
@@ -94,8 +94,8 @@ final class P2pJoinDialog {
 				return;
 			}
 			input.setEnabled(true);
-			dialog.bind(R.id.button_ok).setEnabled(true);
-			dialog.bind(R.id.button_cancel).setEnabled(true);
+			dialog.findViewById(R.id.button_ok).setEnabled(true);
+			dialog.findViewById(R.id.button_cancel).setEnabled(true);
 			dialog.hideProgressBar();
 			if (error != null) {
 				input.setError(error);
