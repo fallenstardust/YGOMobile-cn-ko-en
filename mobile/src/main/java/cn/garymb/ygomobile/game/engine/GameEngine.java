@@ -218,6 +218,7 @@ public class GameEngine {
     int currentMatch = 0;
     public int maxMatch = 1;
     public boolean isHost = false;
+	public boolean p2pHostingEnabled = false;
     public boolean isBotMode = false;
     /** 服务端支持 CTOS_UNDO（YGOProtocol.HOST_CAP_UNDO） */
     public boolean serverCapsUndo = false;

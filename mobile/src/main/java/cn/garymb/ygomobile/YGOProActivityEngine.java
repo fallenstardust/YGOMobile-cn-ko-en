@@ -283,7 +283,7 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
 				if ("-p2p-host".equals(arg)) {
 					dialogContainer.post(() -> {
 						getMainMenuDialog().hideMainMenu();
-						menuNav.onP2pCreateHostRequested(cn.garymb.ygomobile.network.P2pSettings.nickname());
+						menuNav.onCreateHostRequested(cn.garymb.ygomobile.network.P2pSettings.nickname(), true);
 					});
 				} else {
 					dialogContainer.post(() -> LanModeDialog.showP2pModeDialog((YGOProActivity) YGOProActivityEngine.this));

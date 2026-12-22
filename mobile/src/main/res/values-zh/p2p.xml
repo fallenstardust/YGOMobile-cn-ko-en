@@ -4,5 +4,9 @@
 	<string name="p2p_invalid_code">请输入完整的 p2p:// 房间码</string>
 	<string name="p2p_server">P2P 服务器</string>
 	<string name="p2p_create_host">创建主机</string>
+	<string name="p2p_enable">启用 P2P</string>
+	<string name="p2p_code_copied">P2P 房间码已复制</string>
+	<string name="p2p_enable_failed">P2P 启用失败，请点击 P2P 按钮重试。</string>
+	<string name="p2p_copy_failed">房间码复制失败，请点击 P2P 按钮重试。</string>
 	<string name="p2p_invalid_server">请输入有效的 http:// 或 https:// 服务器地址</string>
 </resources>

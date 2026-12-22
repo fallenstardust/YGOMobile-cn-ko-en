@@ -62,11 +62,24 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
 	private Button p2pShareButton;
 
 	public void shareP2pRoom() {
+		openP2pRoom(true);
+	}
+
+	public void enableP2pRoom() {
+		openP2pRoom(false);
+	}
+
+	private void openP2pRoom(boolean showDialog) {
 		if (p2pShareButton == null || !p2pShareButton.isEnabled()) return;
 		if (context instanceof YGOProActivity
 				&& ((YGOProActivity) context).getEngine() != null
+				&& ((YGOProActivity) context).getEngine().p2pHostingEnabled
 				&& ((YGOProActivity) context).getEngine().isLocalHostedRoom()) {
-			cn.garymb.ygomobile.network.P2pShare.show(context, p2pShareButton);
+			if (showDialog) {
+				cn.garymb.ygomobile.network.P2pShare.show(context, p2pShareButton);
+			} else {
+				cn.garymb.ygomobile.network.P2pShare.enable(context, p2pShareButton);
+			}
 		}
 	}
 
@@ -449,7 +462,9 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         this.isHost = isHost;
 		if (btnPwExitWaiting != null) {
 			View share = ((View) btnPwExitWaiting.getParent()).findViewById(R.id.btn_p2p_share);
-			if (share != null) share.setVisibility(isHost ? View.VISIBLE : View.GONE);
+			GameEngine engine = context instanceof YGOProActivity ? ((YGOProActivity) context).getEngine() : null;
+			if (share != null) share.setVisibility(isHost && engine != null
+					&& engine.isLocalHostedRoom() && engine.p2pHostingEnabled ? View.VISIBLE : View.GONE);
 		}
         this.isTagMode = isTag;
         updateSelfCheckboxInteractivity();
