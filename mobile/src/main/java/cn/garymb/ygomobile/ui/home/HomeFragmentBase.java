@@ -150,6 +150,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
     protected List<Integer> pendingExList;
     protected List<Integer> pendingSideList;
     protected boolean pendingIsCompleteDeck;
+	private View p2pCard;
     protected void initView(View view) {
         //服务器列表
         mServerList = view.findViewById(R.id.list_server);
@@ -157,6 +158,8 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
         LayoutInflater infla = LayoutInflater.from(getContext());
         //添加服务器
         View footView = infla.inflate(R.layout.item_home_ic_add, null);
+		p2pCard = footView.findViewById(R.id.p2p_card);
+		updateP2pCardVisibility();
         TextView add_server = footView.findViewById(R.id.add_server);
         add_server.setOnClickListener(this);
 		footView.findViewById(R.id.action_p2p).setOnClickListener(this);
@@ -263,6 +266,21 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 //        }
     }
 	private P2pJoinDialog p2pJoinDialog;
+
+	private void updateP2pCardVisibility() {
+		updateP2pCardVisibility(AppsSettings.get().isNativeGameMode());
+	}
+
+	private void updateP2pCardVisibility(boolean enabled) {
+		if (p2pCard != null) {
+			p2pCard.setVisibility(enabled ? View.VISIBLE : View.GONE);
+		}
+	}
+
+	@Subscribe(threadMode = ThreadMode.MAIN)
+	public void onNativeGameModeChanged(cn.garymb.ygomobile.bean.events.NativeGameModeChangedEvent event) {
+		updateP2pCardVisibility(event.enabled);
+	}
 	private DialogPlus p2pEditDialog;
 
 	private void updateP2pCard(View card) {
@@ -761,6 +779,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
     @Override
     public void onResume() {
         super.onResume();
+		updateP2pCardVisibility();
         duelAssistantCheck();
         BacktoDuel();
         //server list
@@ -782,6 +801,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 
     @Override
     public void onDestroyView() {
+		p2pCard = null;
 		if (p2pEditDialog != null) {
 			p2pEditDialog.dismiss();
 			p2pEditDialog = null;
@@ -803,12 +823,12 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 
     @Override
     public void onFirstUserVisible() {
-
+		updateP2pCardVisibility();
     }
 
     @Override
     public void onUserVisible() {
-
+		updateP2pCardVisibility();
     }
 
     @Override
