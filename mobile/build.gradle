@@ -179,3 +179,5 @@ dependencies {
     // zstd decompression for incremental pre-release card package updates
     implementation 'com.github.luben:zstd-jni:1.5.7-12@aar'
 }
+
+apply from: rootProject.file('gradle/p2p.gradle')

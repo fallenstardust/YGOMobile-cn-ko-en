@@ -1,0 +1,13 @@
+use std::time::Duration;
+use bincode::config::{standard, Configuration};
+pub static CONFIG: Configuration = standard();
+pub const P2P_ALPN: &[u8] = b"ygopro3/p2p";
+pub const P2P_PREFIX: &str = "p2p://";
+pub const P2P_MAX_CODE_LENGTH: usize = 8192;
+pub const P2P_MAX_CONNECTIONS: usize = 32;
+pub const P2P_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const P2P_RELAY_TIMEOUT: Duration = Duration::from_secs(5);
+pub const P2P_JOIN_TIMEOUT: Duration = Duration::from_secs(8);
+pub const P2P_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const P2P_LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
+pub const P2P_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);

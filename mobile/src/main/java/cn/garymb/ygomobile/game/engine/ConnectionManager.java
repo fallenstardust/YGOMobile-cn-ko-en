@@ -94,6 +94,8 @@ public class ConnectionManager {
      * →关掉可能已建立的半截连接→置 DISCONNECTED（驱动界面停在局域网/建主窗口）。
      */
     private void teardownConnectAttempt() {
+		cn.garymb.ygomobile.network.P2pBridge.stop();
+		engine.p2pHostingEnabled = false;
         notifyJoinAck();
         if (engine.isHost) {
             stopLocalServerQuietly();
@@ -947,6 +949,8 @@ public class ConnectionManager {
     }
 
     public void disconnect() {
+		engine.p2pHostingEnabled = false;
+		cn.garymb.ygomobile.network.P2pBridge.stop();
         engine.singleRunner.stop();
         // 用户主动断开同样作废尚未到期的回执看门狗，不再误报“无法连接到主机。”
         notifyJoinAck();

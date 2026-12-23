@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	android:id="@+id/p2p_card"
+	android:layout_width="match_parent"
+	android:layout_height="wrap_content"
+	android:visibility="gone"
+	android:paddingLeft="@dimen/padding"
+	android:paddingTop="@dimen/padding"
+	android:paddingRight="@dimen/padding">
+
+	<FrameLayout
+		android:id="@+id/action_p2p"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:foreground="?android:attr/selectableItemBackground">
+
+		<LinearLayout
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:background="@drawable/list_item_bg"
+			android:orientation="vertical"
+			android:padding="@dimen/padding2">
+
+			<TextView
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:layout_weight="1"
+				android:singleLine="true"
+				android:text="@string/p2p_entry"
+				android:textAppearance="@style/TextAppearance.AppCompat.Title"
+				android:textColor="@color/brightgreen"
+				android:textSize="15sp" />
+
+			<!-- Reserve the same description line as a regular server card. -->
+			<TextView
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:layout_weight="1"
+				android:singleLine="true"
+				android:textAppearance="@style/TextAppearance.AppCompat.Title"
+				android:textColor="@color/holo_green_bright"
+				android:textSize="8sp"
+				android:visibility="invisible" />
+
+			<FrameLayout
+				android:layout_width="match_parent"
+				android:layout_height="wrap_content"
+				android:paddingTop="@dimen/dp_10"
+				android:paddingBottom="@dimen/dp_4">
+
+				<LinearLayout
+					android:layout_width="wrap_content"
+					android:layout_height="wrap_content"
+					android:layout_margin="4dp"
+					android:orientation="vertical">
+
+					<TextView
+						android:id="@+id/p2p_server_address"
+						android:layout_width="wrap_content"
+						android:layout_height="wrap_content"
+						android:gravity="center_vertical"
+						android:singleLine="true"
+						android:ellipsize="end"
+						android:textColor="@color/gray"
+						android:textSize="10sp" />
+
+					<TextView
+						android:id="@+id/p2p_player_name"
+						android:layout_width="match_parent"
+						android:layout_height="wrap_content"
+						android:layout_weight="1"
+						android:gravity="center_vertical"
+						android:singleLine="true"
+						android:textAppearance="@style/TextAppearance.AppCompat.Body1"
+						android:textColor="@color/holo_blue_bright"
+						android:textSize="10sp" />
+				</LinearLayout>
+
+				<ImageView
+					android:id="@+id/p2p_edit"
+					android:layout_width="20dp"
+					android:layout_height="20dp"
+					android:layout_gravity="right|bottom"
+					android:layout_marginRight="0dp"
+					android:background="@drawable/rename"
+					android:gravity="right"
+					android:contentDescription="@string/server_info_edit" />
+			</FrameLayout>
+		</LinearLayout>
+	</FrameLayout>
+</FrameLayout>

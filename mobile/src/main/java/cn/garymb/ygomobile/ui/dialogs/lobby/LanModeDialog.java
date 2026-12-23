@@ -61,6 +61,7 @@ public class LanModeDialog {
 
     // 需随「连接中」状态锁定/解锁的入口按钮（对齐 gframe wLanWindow 的 btnJoinHost/btnCreateHost/
     // btnJoinCancel 三键）：弹窗实例会被 reshow 复用，故从 show() 局部变量提升为字段
+    private boolean p2pJoining;
     private Button btnCreateHost;
     private Button btnJoinGame;
     private Button btnExitLan;
@@ -102,6 +103,7 @@ public class LanModeDialog {
 
         etNickname = customView.findViewById(R.id.et_nickname);
         etHostIp = customView.findViewById(R.id.et_host_ip);
+		etHostIp.setSingleLine(true);
         etHostPort = customView.findViewById(R.id.et_host_port);
         etRoomPassword = customView.findViewById(R.id.et_room_password);
         btnCreateHost = customView.findViewById(R.id.btn_create_host);
@@ -231,13 +233,30 @@ public class LanModeDialog {
                 SafeToast.show(context, mStringManager.getSystemString(1705, "请输入主机IP"), Toast.LENGTH_SHORT);
                 return;
             }
-            if (port.isEmpty()) {
+            if (port.isEmpty() && !ip.startsWith("p2p://")) {
                 SafeToast.show(context, mStringManager.getSystemString(1706, "请输入端口"), Toast.LENGTH_SHORT);
                 return;
             }
 
             if (listener != null) {
-                listener.onJoinGameRequested(ip, port, password, nickname);
+                if (ip.startsWith("p2p://")) {
+					p2pJoining = true;
+				setConnecting(true);
+					cn.garymb.ygomobile.network.P2pBridge.join(ip, (address, error) -> {
+						p2pJoining = false;
+						setConnecting(false);
+						if (error != null) {
+							SafeToast.show(context, error, Toast.LENGTH_LONG);
+							return;
+						}
+						int separator = address.lastIndexOf(':');
+						listener.onJoinGameRequested(address.substring(0, separator),
+							address.substring(separator + 1), password, nickname);
+					});
+				} else {
+					cn.garymb.ygomobile.network.P2pBridge.stop();
+					listener.onJoinGameRequested(ip, port, password, nickname);
+				}
             }
         });
 
@@ -322,6 +341,10 @@ public class LanModeDialog {
 
     /** 彻底销毁：停止搜索并关闭弹窗（触发外部 dismiss 回调，除非已置空） */
     public void dismiss() {
+		if (p2pJoining) {
+			cn.garymb.ygomobile.network.P2pBridge.stop();
+			p2pJoining = false;
+		}
         hiddenForReuse = false;
         if (discoveryManager != null) {
             discoveryManager.stopDiscovery();
@@ -332,6 +355,16 @@ public class LanModeDialog {
     }
 
     // === 静态入口：由 MainMenuDialog / YGOProActivity 调用 ===
+
+	public static void showP2pModeDialog(YGOProActivity activity) {
+		showLanModeDialog(activity);
+		LanModeDialog dialog = activity.getLanModeDialog();
+		if (dialog == null || dialog.layerView == null) return;
+		android.widget.TextView label = dialog.layerView.findViewById(R.id.tv_lan_host_info_label);
+		if (label != null) label.setText(R.string.p2p_room_code);
+		dialog.etHostIp.setHint("p2p://...");
+		dialog.etHostIp.requestFocus();
+	}
 
     public static void showLanModeDialog(YGOProActivity activity) {
         LanModeDialog existing = activity.getLanModeDialog();

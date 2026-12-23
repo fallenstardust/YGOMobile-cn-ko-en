@@ -277,7 +277,8 @@ public class YGOStarter {
             Log.e(TAG, "设置背景后" + System.currentTimeMillis());
         }
         Class<?> targetActivity;
-        if (AppsSettings.get().isNativeGameMode()) {
+        if (AppsSettings.get().isNativeGameMode() || java.util.Arrays.asList(args).contains("-p2p")
+				|| java.util.Arrays.asList(args).contains("-p2p-host")) {
             targetActivity = YGOProActivity.class;
         } else {
             targetActivity = YGOMobileActivity.class;

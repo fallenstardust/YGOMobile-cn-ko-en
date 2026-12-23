@@ -1,0 +1,19 @@
+[package]
+name = "ygomobile-p2p"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "ygop2p"
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "1.0.100"
+base64 = "0.22.1"
+bincode = { version = "2.0.1", features = ["serde"] }
+iroh = { version = "=1.4.1", default-features = false, features = ["tls-ring", "portmapper"] }
+serde = { version = "1.0.228", features = ["derive"] }
+tokio = { version = "1.49.0", features = ["full"] }
+uuid = { version = "1.21.0", features = ["v4"] }
+jni = "0.21.1"
+iroh-relay = { version = "=1.4.1", default-features = false, features = ["tls-ring"] }

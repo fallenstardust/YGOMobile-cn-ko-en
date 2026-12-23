@@ -15,7 +15,6 @@ import static cn.garymb.ygomobile.Constants.PREF_IMMERSIVE_MODE;
 import static cn.garymb.ygomobile.Constants.PREF_KEEP_SCALE;
 import static cn.garymb.ygomobile.Constants.PREF_LOCK_PORTRAIT;
 import static cn.garymb.ygomobile.Constants.PREF_LOCK_SCREEN;
-import static cn.garymb.ygomobile.Constants.PREF_NATIVE_GAME_MODE;
 import static cn.garymb.ygomobile.Constants.PREF_OPENGL_VERSION;
 import static cn.garymb.ygomobile.Constants.PREF_PENDULUM_SCALE;
 import static cn.garymb.ygomobile.Constants.PREF_READ_EX;
@@ -76,6 +75,7 @@ import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.bean.events.NativeGameModeChangedEvent;
 import cn.garymb.ygomobile.adapter.DialogImageAdapter;
 import cn.garymb.ygomobile.base.BaseFragemnt;
 import cn.garymb.ygomobile.bean.ImageItem;
@@ -338,8 +338,9 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
             putPrefBool(PREF_PENDULUM_SCALE, checked);
             setPendlumScale(checked);
         } else if (id == R.id.switch_native_game) {
-            putPrefBool(PREF_NATIVE_GAME_MODE, checked);
+			mSettings.setNativeGameMode(checked);
             updateJniSettingsVisibility();
+			EventBus.getDefault().post(new NativeGameModeChangedEvent(checked));
         } else if (id == R.id.switch_self_update) {
             onSelfUpdateSwitched(checked);
         }

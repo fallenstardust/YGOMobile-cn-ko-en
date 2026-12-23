@@ -438,6 +438,16 @@
                         android:textColor="@color/white"
                         android:textSize="10sp" />
 
+					<Button
+						android:id="@+id/btn_p2p_share"
+						android:layout_width="0dp"
+						android:layout_height="wrap_content"
+						android:layout_weight="1"
+						android:visibility="gone"
+						android:background="@drawable/button3_bg"
+						android:textColor="@color/white"
+						android:text="@string/p2p_share"
+						android:textSize="10sp" />
                     <Button
                         android:id="@+id/btn_exit_waiting"
                         android:layout_width="0dp"

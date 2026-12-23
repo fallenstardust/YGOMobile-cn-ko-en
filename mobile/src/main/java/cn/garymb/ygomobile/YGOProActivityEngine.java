@@ -276,6 +276,19 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
             if ("-k".equals(arg)) {
                 keepOnReturn = true;
                 exitOnReturn = false;
+			} else if ("-p2p".equals(arg) || "-p2p-host".equals(arg)) {
+				if (isDuelSessionBusy() || isReplaySessionActive()) {
+					return true;
+				}
+				if ("-p2p-host".equals(arg)) {
+					dialogContainer.post(() -> {
+						getMainMenuDialog().hideMainMenu();
+						menuNav.onCreateHostRequested(cn.garymb.ygomobile.network.P2pSettings.nickname(), true);
+					});
+				} else {
+					dialogContainer.post(() -> LanModeDialog.showP2pModeDialog((YGOProActivity) YGOProActivityEngine.this));
+				}
+				return true;
             } else if ("-r".equals(arg)) {
                 // 正在游戏（局域网对战/人机/残局/观战，含房间等待与结算收尾）时不得从外部强行切去
                 // 播录像：startReplayPlayback 会 hideMainMenu + hideLanDialogsForDuel + enterReplayUI

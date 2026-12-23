@@ -61,6 +61,8 @@ public class CreateHostDialog {
     private CheckBox chkNoCheckDeck;
     private CheckBox chkNoShuffleDeck;
     private CheckBox chkSoloMode;
+	private CheckBox chkEnableP2p;
+	private boolean p2pEnabled;
     private EditText etHostName;
     private EditText etHostPassword;
 
@@ -77,7 +79,7 @@ public class CreateHostDialog {
         void onCreateHostConfirmed(int lflist, int cardAllowed, int modeIdx, int duelRule,
                                    int startLP, int startHand, int drawCount, int timeLimit,
                                    boolean noCheckDeck, boolean noShuffleDeck,
-                                   boolean soloMode,
+                                   boolean soloMode, boolean enableP2p,
                                    String hostName, String password, String nickname);
 
         /** 点击“取消”：交由外部返回局域网主界面 */
@@ -103,6 +105,11 @@ public class CreateHostDialog {
         this.nickname = nickname != null ? nickname : "";
     }
 
+	public void setP2pEnabled(boolean enabled) {
+		p2pEnabled = enabled;
+		if (chkEnableP2p != null) chkEnableP2p.setChecked(enabled);
+	}
+
     public void setOnDismissListener(PopupWindow.OnDismissListener listener) {
         this.externalDismissListener = listener;
         if (popupWindow != null) {
@@ -124,6 +131,9 @@ public class CreateHostDialog {
         chkNoCheckDeck = customView.findViewById(R.id.chk_no_check_deck);
         chkNoShuffleDeck = customView.findViewById(R.id.chk_no_shuffle_deck);
         chkSoloMode = customView.findViewById(R.id.chk_solo_mode);
+		chkEnableP2p = customView.findViewById(R.id.chk_enable_p2p);
+		chkEnableP2p.setChecked(p2pEnabled);
+		chkEnableP2p.setOnCheckedChangeListener((button, checked) -> p2pEnabled = checked);
         etHostName = customView.findViewById(R.id.et_host_name);
         etHostPassword = customView.findViewById(R.id.et_host_password);
         btnConfirmCreate = customView.findViewById(R.id.btn_confirm_create);
@@ -209,7 +219,7 @@ public class CreateHostDialog {
             if (listener != null) {
                 listener.onCreateHostConfirmed(lflist, cardAllowed, modeIdx, duelRule,
                         lp, hand, draw, time,
-                        noCheckDeck, noShuffleDeck, soloMode, hostName, password, nick);
+                        noCheckDeck, noShuffleDeck, soloMode, chkEnableP2p.isChecked(), hostName, password, nick);
             }
             // 不再在此弹“房间已创建”成功提示：本机建主与环回入房在后台线程进行，
             // 真正确认入房成功的是 STOC_JOIN_GAME 回执（对齐 gframe：只有 wHostPrepare 出现才代表已成房）；
@@ -233,6 +243,7 @@ public class CreateHostDialog {
      * 失败分支重新启用并把窗口留在 wCreateHost）。
      */
     public void setConnecting(boolean connecting) {
+		if (chkEnableP2p != null) chkEnableP2p.setEnabled(!connecting);
         if (btnConfirmCreate != null) btnConfirmCreate.setEnabled(!connecting);
         if (btnCancelCreate != null) btnCancelCreate.setEnabled(!connecting);
         if (popupWindow != null) {

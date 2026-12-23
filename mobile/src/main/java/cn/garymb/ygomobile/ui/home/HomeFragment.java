@@ -224,6 +224,9 @@ public class HomeFragment extends HomeFragmentBase {
     @Override
     public void onClick(View v) {
         switch (v.getId()) {
+			case R.id.action_p2p:
+				showP2pJoinDialog();
+				break;
             case R.id.action_game:
                 setRandomCardDetail();
                 if (mCardDetailRandom != null) {
