@@ -476,6 +476,7 @@ class FieldSelectManager extends FieldSelectManagerBase {
         cardSelectClickOrder.clear();
         isSumSelecting = false;
         isUnselectSelecting = false;
+        isTributeSelecting = false;
         cardSelectMin = min;
         cardSelectMax = max;
         cardSelectCancelable = cancelable;
@@ -513,6 +514,7 @@ class FieldSelectManager extends FieldSelectManagerBase {
         field.selectsumCards.clear();
         cardSelectClickOrder.clear();
         isSumSelecting = false;
+        isTributeSelecting = false;
         isUnselectSelecting = true;
         isCardSelecting = true;
         isCounterSelecting = false;
@@ -617,6 +619,11 @@ class FieldSelectManager extends FieldSelectManagerBase {
             handleSumSelectionClick(card);
             return;
         }
+        // 解放选择（MSG_SELECT_TRIBUTE，event_handler.cpp L1493-1518）：按解放合计值判定就绪
+        if (isTributeSelecting) {
+            handleTributeSelectionClick(card);
+            return;
+        }
         // UNSELECT 场上模式（连接手续逐步选素材，event_handler.cpp L1520-1535）：
         // 点击任意 is_selectable 卡 → 立即应答 [1, select_seq]，无效点击静默忽略（同 C++ break）
         if (isUnselectSelecting) {
@@ -664,6 +671,34 @@ class FieldSelectManager extends FieldSelectManagerBase {
         }
     }
 
+    /**
+     * 解放选择场上点击（对齐 event_handler.cpp L1493-1518）：切换选中后跑 CheckSelectTribute，
+     * 就绪且已无其它可加入候选（selectsumCards 空）→ 立即应答；就绪但仍有可加入候选 →
+     * 显示「完成选择」等待确认；未就绪则按是否可取消且未选切换取消/隐藏
+     */
+    protected void handleTributeSelectionClick(ClientCard card) {
+        GameField field = ctl.engine.getField();
+        if (card == null || !card.is_selectable) return;
+        if (card.is_selected) {
+            field.selectedCards.remove(card);
+            cardSelectClickOrder.remove(Integer.valueOf(card.select_seq));
+        } else {
+            field.selectedCards.add(card);
+            cardSelectClickOrder.add(card.select_seq);
+        }
+        boolean ready = checkSelectTribute();
+        field.selectReady = ready;
+        if (ready && field.selectsumCards.isEmpty()) {
+            confirmCardSelect();
+            return;
+        }
+        CardDetailPanel panel = ctl.activity.getCardDetailPanel();
+        if (panel != null) {
+            panel.updateCancelOrFinishButton(ready, cardSelectCancelable, !cardSelectClickOrder.isEmpty());
+        }
+        if (ctl.viewController != null) ctl.viewController.invalidate();
+    }
+
     /** 「完成选择」按钮：达到 min 即应答，否则可取消时应答 -1 */
     boolean finishCardSelect() {
         if (!isCardSelecting) return false;
@@ -680,6 +715,11 @@ class FieldSelectManager extends FieldSelectManagerBase {
             }
             return false;
         }
+        // 解放选择：select_ready 时提交已选（event_handler.cpp L3148-3152），否则仅可取消且未选时发 -1
+        if (isTributeSelecting) {
+            if (ctl.engine.getField().selectReady) return confirmCardSelect();
+            return cancelCardSelect();
+        }
         if (cardSelectClickOrder.size() >= cardSelectMin) {
             return confirmCardSelect();
         }
@@ -688,7 +728,10 @@ class FieldSelectManager extends FieldSelectManagerBase {
 
     protected boolean confirmCardSelect() {
         if (!isCardSelecting || ctl.engine == null) return false;
-        if (cardSelectClickOrder.size() < cardSelectMin) {
+        if (isTributeSelecting) {
+            // 解放选择就绪已含 t 点解放合计（checkSelectTribute），不得再按卡片张数卡 min
+            if (!ctl.engine.getField().selectReady) return false;
+        } else if (cardSelectClickOrder.size() < cardSelectMin) {
             return false;
         }
         // C++ SetResponseSelectedCards：respbuf[0]=len，其后按点击顺序填 select_seq

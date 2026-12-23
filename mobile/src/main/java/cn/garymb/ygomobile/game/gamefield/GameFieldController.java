@@ -382,6 +382,10 @@ public class GameFieldController extends GameFieldControllerBase {
         select.beginCardSelect(items, min, max, cancelable);
     }
 
+    public void beginTributeSelect(List<CardSelectDialog.CardItem> items, int min, int max, boolean cancelable) {
+        select.beginTributeSelect(items, min, max, cancelable);
+    }
+
     public void beginUnselectCardSelect(List<CardSelectDialog.CardItem> items, int selectableCount,
                                         int min, int max, boolean finishable, boolean cancelable) {
         select.beginUnselectCardSelect(items, selectableCount, min, max, finishable, cancelable);

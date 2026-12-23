@@ -265,7 +265,7 @@ abstract class CardDetailPanelMid extends CardDetailPanelBase {
             case 15:
             case 20: {
                 if (cardSelectDialog != null) {
-                    if (cardSelectDialog.getSelectedCount() >= cardSelectDialog.getMinSelect()) {
+                    if (cardSelectDialog.isReady()) {
                         cardSelectDialog.confirm();
                     } else if (cardSelectDialog.isCancelable() && cardSelectDialog.getSelectedCount() == 0) {
                         activity.sendResponseInt(-1);

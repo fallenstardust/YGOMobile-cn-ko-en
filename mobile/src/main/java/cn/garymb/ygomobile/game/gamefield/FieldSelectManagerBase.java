@@ -44,6 +44,9 @@ abstract class FieldSelectManagerBase {
     // === MSG_SELECT_UNSELECT_CARD 场上会话（连接召唤手续逐步选素材：点卡即单卡提交，
     //  count2 已确认素材画实线框；gframe duelclient.cpp L1985-2079）===
     boolean isUnselectSelecting = false;
+    // === MSG_SELECT_TRIBUTE 解放选择场上会话（每卡 opParam = t<<16|1，可贡献 1 或 t 点解放；
+    //  就绪与可行候选按 client_field.cpp CheckSelectTribute 判定，gframe event_handler.cpp L1493-1518）===
+    boolean isTributeSelecting = false;
     // === 场上指示物取除会话（MSG_SELECT_COUNTER，gframe duelclient.cpp L2345-2371 登记候选 +
     //  event_handler.cpp L1536-1556 点卡逐个取除；桌面版同样不弹窗，只在场上直接点卡）===
     boolean isCounterSelecting = false;
@@ -66,6 +69,7 @@ abstract class FieldSelectManagerBase {
         isCardSelecting = false;
         isSumSelecting = false;
         isUnselectSelecting = false;
+        isTributeSelecting = false;
         cardSelectClickOrder.clear();
         if (ctl.engine != null) {
             GameField field = ctl.engine.getField();
@@ -74,6 +78,7 @@ abstract class FieldSelectManagerBase {
             field.selectedCards.clear();
             field.selectsumAll.clear();
             field.selectsumCards.clear();
+            field.selectReady = false;
         }
         if (ctl.viewController != null) ctl.viewController.invalidate();
         CardDetailPanel panel = ctl.activity.getCardDetailPanel();
@@ -99,6 +104,7 @@ abstract class FieldSelectManagerBase {
         cardSelectClickOrder.clear();
         isSumSelecting = true;
         isUnselectSelecting = false;
+        isTributeSelecting = false;
         isCardSelecting = true;
         // 合计选择会话取代可能仍在生效的指示物取除会话（上方 clearSelect 已清候选标记）
         isCounterSelecting = false;
@@ -347,5 +353,122 @@ abstract class FieldSelectManagerBase {
         index++;
         return (min > m && checkMin(left, index, min - m, max - m))
                 || checkMin(left, index, min, max);
+    }
+
+    // === 解放选择（MSG_SELECT_TRIBUTE）：每卡可贡献 1 或 t 点解放 ===
+
+    /**
+     * 进入解放选择场上会话（对齐 duelclient.cpp MSG_SELECT_TRIBUTE L2302-2343）：
+     * 候选仅 push 不 sort 保协议序，每卡 opParam = t<<16|1（t 来自消息，CardItem.opParam 存 t），
+     * 解析时即跑一次 checkSelectTribute 标出可行候选（对齐 L2332）
+     */
+    void beginTributeSelect(List<CardSelectDialog.CardItem> items, int min, int max, boolean cancelable) {
+        if (ctl.engine == null || items == null) return;
+        GameField field = ctl.engine.getField();
+        field.clearSelect();
+        field.selectableCards.clear();
+        field.selectedCards.clear();
+        field.selectsumAll.clear();
+        field.selectsumCards.clear();
+        cardSelectClickOrder.clear();
+        isSumSelecting = false;
+        isUnselectSelecting = false;
+        isTributeSelecting = true;
+        isCardSelecting = true;
+        isCounterSelecting = false;
+        cardSelectMin = min;
+        cardSelectMax = max;
+        cardSelectCancelable = cancelable;
+        field.selectMin = min;
+        field.selectMax = max;
+        field.selectCancelable = cancelable;
+        field.selectReady = false;
+        for (CardSelectDialog.CardItem it : items) {
+            ClientCard card = field.getCard(ctl.engine.localPlayer(it.controler),
+                    it.location & 0x7f, it.sequence);
+            if (card == null) continue;
+            card.opParam = (it.opParam << 16) | 1;
+            card.select_seq = it.selectSeq;
+            field.selectsumAll.add(card);
+        }
+        checkSelectTribute();
+        if (ctl.viewController != null) ctl.viewController.invalidate();
+    }
+
+    /**
+     * ClientField::CheckSelectTribute 忠实移植（client_field.cpp L1227-1247）：
+     * 重置候选标记并重算已选卡的解放合计是否满足 [selectMin, selectMax]，同时把
+     * 「未选但加入后仍存在合法解」的候选筛入 selectsumCards（C++ selectsum_cards）。
+     * Java 渲染层从 selectableCards 读轮廓（C++ 逐卡读 is_selectable），故已选卡也补进该列表
+     */
+    protected boolean checkSelectTribute() {
+        GameField f = ctl.engine.getField();
+        for (ClientCard sc : f.selectsumAll) {
+            sc.is_selectable = false;
+            sc.is_selected = false;
+        }
+        List<ClientCard> selable = new ArrayList<>(f.selectsumAll);
+        for (ClientCard sc : f.selectedCards) {
+            sc.is_selectable = true;
+            sc.is_selected = true;
+            selable.remove(sc);
+        }
+        f.selectsumCards.clear();
+        boolean ret = checkSelSumTribS(selable, 0, 0);
+        f.selectableCards.clear();
+        for (ClientCard sc : f.selectsumCards) {
+            sc.is_selectable = true;
+            f.selectableCards.add(sc);
+        }
+        for (ClientCard sc : f.selectedCards) {
+            f.selectableCards.add(sc);
+        }
+        return ret;
+    }
+
+    /** check_sel_sum_trib_s（L1316-1330）：枚举已选卡各自取 1 或 t 的合计，判断能否落入 [min,max]；
+     *  叶节点调用 checkSelSumTribT 收集可补足候选 */
+    protected boolean checkSelSumTribS(List<ClientCard> left, int index, int acc) {
+        GameField f = ctl.engine.getField();
+        if (acc > f.selectMax) return false;
+        if (index == f.selectedCards.size()) {
+            checkSelSumTribT(left, acc);
+            return acc >= f.selectMin && acc <= f.selectMax;
+        }
+        int[] p = sumParams(f.selectedCards.get(index).opParam);
+        boolean res1 = checkSelSumTribS(left, index + 1, acc + p[0]);
+        boolean res2 = p[1] > 0 && checkSelSumTribS(left, index + 1, acc + p[1]);
+        return res1 || res2;
+    }
+
+    /** check_sel_sum_trib_t（L1331-1344）：未选候选中筛出加入后存在合法解的卡 */
+    protected void checkSelSumTribT(List<ClientCard> left, int acc) {
+        GameField f = ctl.engine.getField();
+        for (ClientCard sit : left) {
+            if (f.selectsumCards.contains(sit)) continue;
+            List<ClientCard> testlist = new ArrayList<>(left);
+            testlist.remove(sit);
+            int[] p = sumParams(sit.opParam);
+            if (checkSumTrib(testlist, 0, acc + p[0])
+                    || (p[1] > 0 && checkSumTrib(testlist, 0, acc + p[1]))) {
+                f.selectsumCards.add(sit);
+            }
+        }
+    }
+
+    /** check_sum_trib（L1345-1358）：left 中是否存在子集使合计落入 [min,max] */
+    protected boolean checkSumTrib(List<ClientCard> list, int index, int acc) {
+        GameField f = ctl.engine.getField();
+        if (acc >= f.selectMin && acc <= f.selectMax) return true;
+        if (acc > f.selectMax || index == list.size()) return false;
+        int[] p = sumParams(list.get(index).opParam);
+        if ((acc + p[0] >= f.selectMin && acc + p[0] <= f.selectMax)
+                || (p[1] > 0 && acc + p[1] >= f.selectMin && acc + p[1] <= f.selectMax)) {
+            return true;
+        }
+        index++;
+        return checkSumTrib(list, index, acc + p[0])
+                || (p[1] > 0 && checkSumTrib(list, index, acc + p[1]))
+                || checkSumTrib(list, index, acc);
     }
 }

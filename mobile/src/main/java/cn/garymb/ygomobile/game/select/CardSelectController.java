@@ -112,6 +112,29 @@ class CardSelectController {
     }
 
     /**
+     * MSG_SELECT_TRIBUTE 场上分流：候选全在场/手时直接点卡选解放（对齐 duelclient.cpp
+     * L2302-2343 不弹窗），候选带 t 点解放值交由 FieldSelectManager 按 C++ CheckSelectTribute
+     * 判定就绪与可行候选
+     */
+    private boolean tryFieldTributeSelect(List<CardSelectDialog.CardItem> items,
+                                          int min, int max, boolean cancelable) {
+        GameFieldController ctl = util.fieldCtl();
+        GameEngine eng = util.engine();
+        GameField f = (eng != null) ? eng.getField() : null;
+        if (ctl == null || eng == null || f == null || items == null || items.isEmpty()) {
+            fsLog("tryFieldTributeSelect SKIP: ctl=" + ctl + " eng=" + eng + " f=" + f
+                    + " items=" + (items == null ? "null" : items.size()));
+            return false;
+        }
+        if (!fieldCandidatesSelectable("tryFieldTributeSelect", eng, f, items, false)) return false;
+        fsLog("tryFieldTributeSelect FIELD MODE: count=" + items.size() + " min=" + min + " max=" + max);
+        ctl.beginTributeSelect(items, min, max, cancelable);
+        // 对齐 duelclient.cpp L2339-2341：初始仅 select_cancelable 时显示「取消」，完成按钮由判定就绪后出现
+        util.panel().updateCancelOrFinishButton(false, cancelable, false);
+        return true;
+    }
+
+    /**
      * 场上/手牌直接选择候选合法性检查（MSG_SELECT_CARD 与 MSG_SELECT_UNSELECT_CARD 共用，
      * 对齐 duelclient.cpp L1945-1961 / L2009-2051 的 panelmode 判定）：任一候选为超量素材、
      * 场地外（卡组/墓地/除外/额外，即 (loc&0xf1)!=0 等价判定 loc&0xe==0）、场上解析不到，
@@ -377,13 +400,14 @@ class CardSelectController {
             int seq = data.get() & 0xFF;
             int tributeValue = data.get() & 0xFF;
             int code = resolveCardCode(rawCode, ctrl, loc, seq, 0);
+            // CardItem.opParam 存当解放数 t（解放选择判定按每卡贡献 1 或 t，见 FieldSelectManagerBase.beginTributeSelect）
             items.add(new CardSelectDialog.CardItem(code, ctrl, loc, seq, 0, i, tributeValue));
         }
         if (items.isEmpty()) {
             util.sendResponseInt(0);
             return;
         }
-        if (tryFieldCardSelect(items, min, max, cancelable != 0)) return;
+        if (tryFieldTributeSelect(items, min, max, cancelable != 0)) return;
         markFieldCardsForDialog(items);
         final List<CardSelectDialog.CardItem> cardInfos = items;
         CardSelectDialog dialog = new CardSelectDialog(util.activity, util.imageLoader);
@@ -391,6 +415,7 @@ class CardSelectController {
         dialog.setMode(CardSelectDialog.MODE_SELECT)
                 // 对齐 duelclient.cpp MSG_SELECT_TRIBUTE L2302-2343：该消息只 push 不 sort，保持协议序
                 .setUseClientCardSort(false)
+                .setTributeMode(true)
                 .setTitle(util.selectTitleText(531, "解放选择"))
                 .setCards(items)
                 .setSelectRange(min, max)
@@ -420,7 +445,7 @@ class CardSelectController {
                     util.panel().setCardSelectDialog(null);
                 })
                 .show();
-        util.panel().updateCancelOrFinishButton(min == 0, cancelable != 0, false);
+        util.panel().updateCancelOrFinishButton(false, cancelable != 0, false);
     }
 
     public void showSumSelectDialog(ByteBuffer data) {

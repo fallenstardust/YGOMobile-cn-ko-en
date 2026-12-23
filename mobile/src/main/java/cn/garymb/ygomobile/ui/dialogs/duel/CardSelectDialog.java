@@ -59,6 +59,12 @@ public class CardSelectDialog extends CardSelectDialogMid {
         return this;
     }
 
+    /** 标记为 MSG_SELECT_TRIBUTE 解放选择（需在 show 前调用）：就绪按 C++ CheckSelectTribute 判定 */
+    public CardSelectDialog setTributeMode(boolean tributeMode) {
+        this.tributeMode = tributeMode;
+        return this;
+    }
+
     public CardSelectDialog setTitle(String title) {
         this.title = title;
         return this;
@@ -172,9 +178,13 @@ public class CardSelectDialog extends CardSelectDialogMid {
                     updateSumState();
                     break;
                 default:
-                    int sel = getSelectedCount();
                     refreshTitle();
-                    btnOk.setVisibility(sel >= minSelect ? View.VISIBLE : View.INVISIBLE);
+                    if (tributeMode) {
+                        btnOk.setVisibility(checkTributeState(null) ? View.VISIBLE : View.INVISIBLE);
+                    } else {
+                        int sel = getSelectedCount();
+                        btnOk.setVisibility(sel >= minSelect ? View.VISIBLE : View.INVISIBLE);
+                    }
                     break;
             }
             try {

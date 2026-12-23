@@ -174,6 +174,11 @@ abstract class CardSelectDialogBase {
     protected int maxSelect = 1;
     protected boolean cancelable = false;
     protected boolean finishable = false;
+    /**
+     * 解放选择（MSG_SELECT_TRIBUTE）标记：CardItem.opParam 存当解放数 t（可贡献 1 或 t 点解放），
+     * 就绪判定按 C++ CheckSelectTribute 枚举合计，不再按选中卡张数
+     */
+    protected boolean tributeMode = false;
     protected int sumValue = 0;
     protected int sumMode = 0;
     protected int localPlayer = -1;
@@ -269,6 +274,7 @@ abstract class CardSelectDialogBase {
             int optCount = getSelectedCount() - mustCards.size();
             return optCount >= minSelect && optCount <= maxSelect && checkSumValue();
         }
+        if (tributeMode) return checkTributeState(null);
         return getSelectedCount() >= minSelect;
     }
 
@@ -569,6 +575,66 @@ abstract class CardSelectDialogBase {
         if (subsetSum(values, index + 1, target - v[0])) return true;
         if (v[1] > 0 && subsetSum(values, index + 1, target - v[1])) return true;
         return false;
+    }
+
+    // === 解放选择判定（MSG_SELECT_TRIBUTE）：对齐 client_field.cpp CheckSelectTribute L1227-1358 ===
+
+    /**
+     * 每张解放候选 opParam 存当解放数 t，贡献取 1 或 t；返回已选卡合计能否落入
+     * [minSelect, maxSelect]，extrasOut 非空时按到达顺序收集「未选但加入后仍存在合法解」
+     * 的候选项（对应 C++ selectsum_cards）
+     */
+    protected boolean checkTributeState(List<Integer> extrasOut) {
+        List<Integer> sel = new ArrayList<>();
+        List<Integer> left = new ArrayList<>();
+        for (int i = 0; i < cards.size(); i++) {
+            if (i < selected.length && selected[i]) sel.add(i);
+            else left.add(i);
+        }
+        if (extrasOut != null) extrasOut.clear();
+        return checkSelSumTribS(sel, left, extrasOut, 0, 0);
+    }
+
+    /** check_sel_sum_trib_s（L1316-1330）：枚举已选卡各自取 1 或 t 的合计 */
+    protected boolean checkSelSumTribS(List<Integer> sel, List<Integer> left,
+                                       List<Integer> extrasOut, int index, int acc) {
+        if (acc > maxSelect) return false;
+        if (index == sel.size()) {
+            if (extrasOut != null) checkSelSumTribT(left, extrasOut, acc);
+            return acc >= minSelect && acc <= maxSelect;
+        }
+        int t = cards.get(sel.get(index)).opParam;
+        boolean res1 = checkSelSumTribS(sel, left, extrasOut, index + 1, acc + 1);
+        boolean res2 = t > 0 && checkSelSumTribS(sel, left, extrasOut, index + 1, acc + t);
+        return res1 || res2;
+    }
+
+    /** check_sel_sum_trib_t（L1331-1344）：未选候选中筛出加入后存在合法解的项 */
+    protected void checkSelSumTribT(List<Integer> left, List<Integer> extrasOut, int acc) {
+        for (int idx : left) {
+            if (extrasOut.contains(idx)) continue;
+            List<Integer> test = new ArrayList<>(left);
+            test.remove((Integer) idx);
+            int t = cards.get(idx).opParam;
+            if (checkSumTrib(test, 0, acc + 1) || (t > 0 && checkSumTrib(test, 0, acc + t))) {
+                extrasOut.add(idx);
+            }
+        }
+    }
+
+    /** check_sum_trib（L1345-1358）：候选中是否存在子集使合计落入 [min,max] */
+    protected boolean checkSumTrib(List<Integer> list, int index, int acc) {
+        if (acc >= minSelect && acc <= maxSelect) return true;
+        if (acc > maxSelect || index == list.size()) return false;
+        int t = cards.get(list.get(index)).opParam;
+        if ((acc + 1 >= minSelect && acc + 1 <= maxSelect)
+                || (t > 0 && acc + t >= minSelect && acc + t <= maxSelect)) {
+            return true;
+        }
+        index++;
+        return checkSumTrib(list, index, acc + 1)
+                || (t > 0 && checkSumTrib(list, index, acc + t))
+                || checkSumTrib(list, index, acc);
     }
 
     /** 合计模式括号内进度：当前值区间/目标值（对齐 client_field.cpp L1109 hint(cur/target)） */

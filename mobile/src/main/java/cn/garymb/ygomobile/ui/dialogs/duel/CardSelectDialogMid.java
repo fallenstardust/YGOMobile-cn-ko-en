@@ -487,12 +487,24 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
                 }
                 updateSlotView(slot, displayIdx);
                 if (listener != null) listener.onCardClicked(index);
-                int sel = getSelectedCount();
-                refreshTitle();
-                if (sel >= maxSelect) {
-                    confirm();
+                if (tributeMode) {
+                    // 解放选择（对齐 event_handler.cpp L1493-1517）：按解放合计判定就绪，
+                    // 就绪且已无其它可加入候选（selectsum_cards 空）时立即应答，否则由完成选择按钮提交
+                    List<Integer> extras = new ArrayList<>();
+                    boolean ready = checkTributeState(extras);
+                    refreshTitle();
+                    btnOk.setVisibility(ready ? View.VISIBLE : View.INVISIBLE);
+                    if (ready && extras.isEmpty()) {
+                        confirm();
+                    }
                 } else {
-                    btnOk.setVisibility(sel >= minSelect ? View.VISIBLE : View.INVISIBLE);
+                    int sel = getSelectedCount();
+                    refreshTitle();
+                    if (sel >= maxSelect) {
+                        confirm();
+                    } else {
+                        btnOk.setVisibility(sel >= minSelect ? View.VISIBLE : View.INVISIBLE);
+                    }
                 }
                 break;
             }
