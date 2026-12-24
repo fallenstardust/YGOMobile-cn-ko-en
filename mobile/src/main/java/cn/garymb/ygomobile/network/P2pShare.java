@@ -1,32 +1,22 @@
 package cn.garymb.ygomobile.network;
 
-import android.app.AlertDialog;
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.widget.Button;
 
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.YGOUtil;
 
+/** P2P 监听房间开启与房间码自动复制（建主勾选“启用 P2P”的房间入房后自动调用）。 */
 public final class P2pShare {
 	private static String lastAutoCopiedCode;
 	private P2pShare() {}
 
-	public static void show(Context context, Button button) {
-		start(context, button, true);
-	}
-
-	public static void enable(Context context, Button button) {
-		start(context, button, false);
-	}
-
-	private static void start(Context context, Button button, boolean showDialog) {
-		button.setEnabled(false);
+	public static void enable(Context context) {
 		P2pBridge.host((code, error) -> {
-			button.setEnabled(true);
-			if (context instanceof android.app.Activity) {
-				android.app.Activity activity = (android.app.Activity) context;
+			if (context instanceof Activity) {
+				Activity activity = (Activity) context;
 				if (activity.isFinishing() || activity.isDestroyed()) return;
 			}
 			if (error != null || code == null || code.isEmpty()) {
@@ -36,12 +26,6 @@ public final class P2pShare {
 			if (!code.equals(lastAutoCopiedCode) && copyRoomCode(context, code)) {
 				lastAutoCopiedCode = code;
 			}
-			if (!showDialog) return;
-			new AlertDialog.Builder(context).setTitle("P2P")
-				.setMessage(code)
-				.setPositiveButton(android.R.string.copy, (dialog, which) -> {
-					copyRoomCode(context, code);
-				}).setNegativeButton(android.R.string.cancel, null).show();
 		});
 	}
 

@@ -7,21 +7,6 @@
 	<TextView
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
-		android:text="@string/p2p_server"
-		android:textColor="@color/gold"
-		android:textAppearance="@style/TextAppearance.AppCompat.Body1" />
-
-	<EditText
-		android:id="@+id/p2p_relay_input"
-		android:layout_width="match_parent"
-		android:layout_height="wrap_content"
-		android:inputType="textUri"
-		android:singleLine="true"
-		android:textColor="@color/holo_blue_bright" />
-
-	<TextView
-		android:layout_width="match_parent"
-		android:layout_height="wrap_content"
 		android:text="@string/server_user"
 		android:textColor="@color/gold"
 		android:textAppearance="@style/TextAppearance.AppCompat.Body1" />

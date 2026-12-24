@@ -285,9 +285,7 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 
 	private void updateP2pCard(View card) {
 		TextView player = card.findViewById(R.id.p2p_player_name);
-		TextView relay = card.findViewById(R.id.p2p_server_address);
 		player.setText(cn.garymb.ygomobile.network.P2pSettings.nickname());
-		relay.setText(cn.garymb.ygomobile.network.P2pSettings.relayUrl());
 	}
 
 	private void showP2pSettings(View card) {
@@ -295,27 +293,17 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 		if (p2pEditDialog != null) p2pEditDialog.dismiss();
 		DialogPlus dialog = new DialogPlus(getContext());
 		p2pEditDialog = dialog;
-		dialog.setTitle(R.string.server_info_edit);
+		dialog.setTitle(R.string.p2p_entry);
 		dialog.setContentView(R.layout.dialog_p2p_edit);
-		EditText relayInput = dialog.bind(R.id.p2p_relay_input);
 		EditText nicknameInput = dialog.bind(R.id.p2p_nickname_input);
-		relayInput.setText(cn.garymb.ygomobile.network.P2pSettings.relayUrl());
 		nicknameInput.setText(cn.garymb.ygomobile.network.P2pSettings.nickname());
 		dialog.setLeftButtonListener((dlg, which) -> {
-			String relay = relayInput.getText().toString().trim();
 			String nickname = nicknameInput.getText().toString().trim();
-			Uri uri = Uri.parse(relay);
-			if ((!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme()))
-					|| TextUtils.isEmpty(uri.getHost()) || !TextUtils.isEmpty(uri.getUserInfo())
-					|| uri.getFragment() != null) {
-				relayInput.setError(getString(R.string.p2p_invalid_server));
-				return;
-			}
 			if (nickname.isEmpty()) {
 				nicknameInput.setError(getString(R.string.must_info));
 				return;
 			}
-			cn.garymb.ygomobile.network.P2pSettings.save(relay, nickname);
+			cn.garymb.ygomobile.network.P2pSettings.saveNickname(nickname);
 			updateP2pCard(card);
 			dialog.dismiss();
 		});

@@ -168,9 +168,9 @@ class MainMenuNavigator implements
         // 外部直连无源弹窗可隐，但需先收起决斗 UI（与原 showPlayerWaitingForDirectJoin 同口径）
         if (directJoin) activity.hideGameUI();
         showPlayerWaiting(nickname, tagMode);
-		if (fromCreateHost && activity.engine != null && activity.engine.p2pHostingEnabled
-				&& activity.playerWaitingDialog != null) {
-			activity.playerWaitingDialog.enableP2pRoom();
+		// 建主时勾选了启用 P2P：该房间即 P2P 监听房间，入房后自动开启 P2P 隧道并复制房间码
+		if (fromCreateHost && activity.engine != null && activity.engine.p2pHostingEnabled) {
+			cn.garymb.ygomobile.network.P2pShare.enable(activity);
 		}
     }
 

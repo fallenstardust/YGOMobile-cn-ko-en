@@ -1,13 +1,10 @@
 <resources>
-	<string name="p2p_share">P2P</string>
 	<string name="p2p_entry">P2P Duel</string>
 	<string name="p2p_room_code">Room code</string>
 	<string name="p2p_invalid_code">Enter a complete p2p:// room code</string>
-	<string name="p2p_server">P2P server</string>
 	<string name="p2p_create_host">Create host</string>
 	<string name="p2p_enable">Enable P2P</string>
 	<string name="p2p_code_copied">P2P room code copied</string>
-	<string name="p2p_enable_failed">Could not enable P2P. Tap P2P to try again.</string>
-	<string name="p2p_copy_failed">Could not copy the room code. Tap P2P to try again.</string>
-	<string name="p2p_invalid_server">Enter a valid http:// or https:// server address</string>
+	<string name="p2p_enable_failed">Could not enable P2P.</string>
+	<string name="p2p_copy_failed">Could not copy the room code.</string>
 </resources>

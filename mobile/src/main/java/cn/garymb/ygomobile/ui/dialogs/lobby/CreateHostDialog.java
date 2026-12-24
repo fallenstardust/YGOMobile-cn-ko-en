@@ -108,6 +108,7 @@ public class CreateHostDialog {
 	public void setP2pEnabled(boolean enabled) {
 		p2pEnabled = enabled;
 		if (chkEnableP2p != null) chkEnableP2p.setChecked(enabled);
+		if (enabled && chkSoloMode != null && chkSoloMode.isChecked()) chkSoloMode.setChecked(false);
 	}
 
     public void setOnDismissListener(PopupWindow.OnDismissListener listener) {
@@ -132,8 +133,20 @@ public class CreateHostDialog {
         chkNoShuffleDeck = customView.findViewById(R.id.chk_no_shuffle_deck);
         chkSoloMode = customView.findViewById(R.id.chk_solo_mode);
 		chkEnableP2p = customView.findViewById(R.id.chk_enable_p2p);
+		// 纯单人模式与启用 P2P 互斥：勾选其中一项自动取消另一项
+		chkSoloMode.setOnCheckedChangeListener((button, checked) -> {
+			if (checked && chkEnableP2p != null && chkEnableP2p.isChecked()) {
+				chkEnableP2p.setChecked(false);
+			}
+		});
 		chkEnableP2p.setChecked(p2pEnabled);
-		chkEnableP2p.setOnCheckedChangeListener((button, checked) -> p2pEnabled = checked);
+		if (p2pEnabled && chkSoloMode.isChecked()) chkSoloMode.setChecked(false);
+		chkEnableP2p.setOnCheckedChangeListener((button, checked) -> {
+			p2pEnabled = checked;
+			if (checked && chkSoloMode != null && chkSoloMode.isChecked()) {
+				chkSoloMode.setChecked(false);
+			}
+		});
         etHostName = customView.findViewById(R.id.et_host_name);
         etHostPassword = customView.findViewById(R.id.et_host_password);
         btnConfirmCreate = customView.findViewById(R.id.btn_confirm_create);
