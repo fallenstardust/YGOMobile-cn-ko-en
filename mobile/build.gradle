@@ -82,15 +82,13 @@ android {
     packagingOptions {
         jniLibs {
             useLegacyPackaging true
-            // 纯 Java P2P 版本不打包 iroh 原生库（避免 APK 体积增加）
-            excludes += ['lib/arm64-v8a/libygop2p.so', 'lib/armeabi-v7a/libygop2p.so', 'lib/x86/libygop2p.so', 'lib/x86_64/libygop2p.so']
         }
         resources {
             excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE', 'META-INF/LICENSE.md', 'META-INF/LICENSE-notice.md', 'META-INF/rxjava.properties']
         }
     }
     androidResources {
-        noCompress 'dll', 'config', 'zip'
+        noCompress 'dll', 'config'
     }
     namespace 'cn.garymb.ygomobile.lite'
     buildFeatures {
