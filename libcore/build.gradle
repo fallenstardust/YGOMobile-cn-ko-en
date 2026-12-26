@@ -68,6 +68,8 @@ if (windbotLocalPropsFile.exists()) {
 }
 def windbotDirRaw = (project.findProperty('windbot.dir') ?: windbotLocalProps.getProperty('windbot.dir', '')).toString().trim()
 def windbotDir = windbotDirRaw ? rootProject.file(windbotDirRaw) : null
+// 在配置阶段取好默认目录提示：doFirst 里不能再引用 rootProject（配置缓存不允许）
+def windbotDefaultDirHint = "${rootProject.rootDir.parentFile}/windbot"
 
 tasks.register('buildWindbotNative', Exec) {
     group = 'ygo'
@@ -82,7 +84,7 @@ tasks.register('buildWindbotNative', Exec) {
 
     doFirst {
         if (windbotDir == null) {
-            println "未配置 windbot.dir，WINDBOT_DIR 交给 Makefile 决定（默认：${rootProject.rootDir.parentFile}/windbot）"
+            println "未配置 windbot.dir，WINDBOT_DIR 交给 Makefile 决定（默认：${windbotDefaultDirHint}）"
             return
         }
         // local.properties 里写单个反斜杠会被 Properties 当转义符吞掉（D:\windbot 读出来是 D:windbot）
@@ -98,5 +100,5 @@ tasks.register('buildWindbotNative', Exec) {
 
 // 一键：编译 windbot 原生库后再跑 ndk-build
 tasks.named('buildYgoCore').configure {
-    dependsOn 'buildWindbotNative'
+//    dependsOn 'buildWindbotNative'
 }

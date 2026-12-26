@@ -192,6 +192,17 @@ public class IOUtils {
         return true;
     }
 
+    /** 将 assets 内单个文件复制到指定文件；失败抛异常供调用方决定回退 */
+    public static void copyAssetToFile(Context context, String assetPath, File out) throws IOException {
+        InputStream in = null;
+        try {
+            in = context.getAssets().open(assetPath);
+            FileUtils.copyFile(in, out);
+        } finally {
+            close(in);
+        }
+    }
+
     public static void copyToFile(InputStream in, String file) {
         FileOutputStream outputStream = null;
         try {

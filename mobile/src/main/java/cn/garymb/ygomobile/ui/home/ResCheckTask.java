@@ -8,17 +8,12 @@ import static cn.garymb.ygomobile.Constants.CORE_STRING_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_SYSTEM_PATH;
 import static cn.garymb.ygomobile.Constants.DATABASE_NAME;
 
-import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.os.AsyncTask;
 import android.os.Handler;
-import android.os.Looper;
-import android.os.Message;
 import android.text.TextUtils;
 import android.util.Log;
 
@@ -33,12 +28,12 @@ import java.util.List;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.WindBotService;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.SystemUtils;
-import libwindbot.windbot.WindBot;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
 
@@ -49,21 +44,8 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     public static final int ERROR_CORE_CONFIG_LOST = -3;
     private static final String TAG = "ResCheckTask";
     protected int mError = ERROR_NONE;
-    MessageReceiver mReceiver = new MessageReceiver();
     private AppsSettings mSettings;
     private Context mContext;
-    Handler han = new Handler(Looper.getMainLooper()) {
-
-        @Override
-        public void handleMessage(Message msg) {
-            super.handleMessage(msg);
-            switch (msg.what) {
-                case 0:
-                    checkWindbot();
-                    break;
-            }
-        }
-    };
     private ResCheckListener mListener;
     private DialogUtils dialog = null;
     private Handler handler;
@@ -150,10 +132,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         if (db != null) {
             db.close();
         }
-    }
-
-    public void unregisterMReceiver() {
-        mContext.unregisterReceiver(mReceiver);
     }
 
     @Override
@@ -287,11 +265,15 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_PICS_ZIP),
                         resPath, needsUpdate);
             }
-            //复制人机资源
-            IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.WINDBOT_PATH),
-                    resPath, needsUpdate);
-//            LogUtil.time(TAG, "2");
-            han.sendEmptyMessage(0);
+            // 人机资源（Decks/Dialogs）由 libwindbot.so 与内核直读 APK assets（data/windbot），
+            // 不再复制到 files/ygocore/windbot；回收旧版本地副本
+            File legacyWindbotDir = new File(resPath, Constants.WINDBOT_PATH);
+            if (legacyWindbotDir.isDirectory()) {
+                Log.i(TAG, "回收旧版人机资源目录（已改为直读 assets）: " + legacyWindbotDir.getAbsolutePath());
+                FileUtils.deleteDir(legacyWindbotDir);
+            }
+            // 人机重初始化依赖 bot.conf 与 cards.cdb 已就绪，直接在后台线程执行
+            checkWindbot(true);
 //            loadData();
         } catch (
                 Exception e) {
@@ -345,9 +327,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 //卡组分享截图文件夹
                 Constants.MOBILE_DECK_SHARE,
                 //额外卡库文件夹
-                Constants.CORE_EXPANSIONS,
-                //人机资源文件夹
-                Constants.WINDBOT_PATH
+                Constants.CORE_EXPANSIONS
         };
         File dirFile = null;
         for (String dir : dirs) {
@@ -414,35 +394,17 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     }
 
     public void checkWindbot() {
-        Log.i("路径", mContext.getFilesDir().getPath());
-        Log.i("路径2", mSettings.getDataBasePath() + "/" + DATABASE_NAME);
-        try {
-            WindBot.initAndroid(mSettings.getResourcePath(),
-                    mSettings.getDataBasePath() + "/" + DATABASE_NAME,
-                    mSettings.getResourcePath() + "/" + CORE_BOT_CONF_PATH);
-        } catch (Throwable e) {
-            e.printStackTrace();
-        }
-        LogUtil.time(TAG, "2.9.1");
-        IntentFilter filter = new IntentFilter();
-        filter.addAction("RUN_WINDBOT");
-        mContext.registerReceiver(mReceiver, filter);
-        LogUtil.time(TAG, "2.9.2");
+        checkWindbot(false);
+    }
+
+    public void checkWindbot(boolean forceReinit) {
+        // windbot 初始化与 RUN_WINDBOT 监听已抽取到 WindBotService：
+        // 接收器进程级只注册一次；initAndroid 进程内仅成功执行一次，
+        // 资源更新后以 forceReinit=true 强制重初始化
+        WindBotService.startListening(mContext, forceReinit);
     }
 
     public interface ResCheckListener {
         void onResCheckFinished(int result, boolean isNewVersion);
-    }
-
-    public class MessageReceiver extends BroadcastReceiver {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            String action = intent.getAction();
-            if (action.equals("RUN_WINDBOT")) {
-                String args = intent.getStringExtra("args");
-                WindBot.runAndroid(args);
-                LogUtil.d(TAG, "winbot广播: " + args);
-            }
-        }
     }
 }

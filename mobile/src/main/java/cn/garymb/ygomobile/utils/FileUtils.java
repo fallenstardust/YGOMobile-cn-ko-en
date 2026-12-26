@@ -74,6 +74,22 @@ public class FileUtils {
         return true;
     }
 
+    /** 递归删除文件或目录 */
+    public static boolean deleteDir(File dir) {
+        if (dir == null || !dir.exists()) {
+            return true;
+        }
+        if (dir.isDirectory()) {
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    deleteDir(f);
+                }
+            }
+        }
+        return dir.delete();
+    }
+
     public static List<String> readLines(String file, String encoding) {
         InputStreamReader in = null;
         FileInputStream inputStream = null;

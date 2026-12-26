@@ -132,6 +132,11 @@ public class App extends GameApplication {
     }
 
     @Override
+    public boolean isLockPortraitOrientation() {
+        return false;
+    }
+
+    @Override
     public boolean canNdkCash() {
         return false;
     }
@@ -152,10 +157,8 @@ public class App extends GameApplication {
 
     @Override
     public void runWindbot(String args) {
-        Intent intent = new Intent();
-        intent.putExtra("args", args);
-        intent.setAction("RUN_WINDBOT");
-        getBaseContext().sendBroadcast(intent);
+        // 统一走 WindBotService（内部已限定到本包）
+        WindBotService.broadcastRun(this, args);
     }
 
     private void initImgsel() {

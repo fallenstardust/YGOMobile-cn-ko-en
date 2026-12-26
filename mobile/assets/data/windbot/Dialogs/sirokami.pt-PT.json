@@ -1,0 +1,73 @@
+{
+  "welcome": [
+    "Hã? Tu outra vez. &sweat",
+    "Servidor Hakushin, senta-te onde quiseres. &good",
+    "Sou a Xiaobai. Não perguntes: digamos que sou a mascote. &cool",
+    "Antes de começar, uma coisa: não te arrastes. &angry"
+  ],
+  "deckerror": [
+    "Há um problema com o deck ({0}). Não me culpes. &sweat",
+    "Falta algo neste deck, não dá para jogar. &reluctant"
+  ],
+  "duelstart": [
+    "Está bem, vamos lá. &cool",
+    "Um duelo. Começo eu ou tu? &confused",
+    "Calma, deixa-me ver as cartas. &sweat",
+    "Começou, começou. &laugh"
+  ],
+  "newturn": [
+    "O meu turno. &good",
+    "Compro. &cool",
+    "É a minha vez. &sweat",
+    "Sim, é a minha vez. &reluctant"
+  ],
+  "endturn": [
+    "Acabou. &cool",
+    "É a tua vez. &good",
+    "É isto, passo. &reluctant",
+    "Não tenho mais nada. Vai tu. &sweat"
+  ],
+  "directattack": [
+    "{0} ataca direto. &cool",
+    "{0}, na cara. &sneaky",
+    "Vou a ti, não te desvies. &angry",
+    "{0}, manda-lhe na cara. &rage"
+  ],
+  "attack": [
+    "{0} ataca {1}. &cool",
+    "{0}, dá-lhe em {1}. &rage",
+    "{0} desmonta {1}. &sneaky",
+    "{1}? O {0} já passou. &laugh"
+  ],
+  "ondirectattack": [
+    "Hã? &surprised",
+    "Não me lixes, pá. &sweat",
+    "Ah. (￣▽￣)",
+    "Doi um bocado, é verdade. &reluctant",
+    "Está bem, ganhaste. &despise"
+  ],
+  "facedownmonstername": "aquele",
+  "activate": [
+    "Ativo {0}. &cool",
+    "Ativar {0}. &good",
+    "{0}, vou usar. &reluctant",
+    "Sim, {0}. &good"
+  ],
+  "summon": [
+    "Sai {0}. &cool",
+    "{0}, vem. &good",
+    "Invoque {0}. &cool",
+    "{0}, sobe. &rage"
+  ],
+  "setmonster": [
+    "Coloco um virado para baixo. &sneaky",
+    "Já está. Adivinha qual. &laugh",
+    "Enterro-o por agora. &sneaky"
+  ],
+  "chaining": [
+    "Corrente, {0}. &cool",
+    "{0} segue. &good",
+    "Hã? Então {0}. &surprised",
+    "Espera, {0}. &sweat"
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "welcome": [
+    "Olá! Eu sou o Bitron. O que gostaria de resolver comigo hoje? &good",
+    "Olá, sou o Bitron. Pode descrever-me o que precisa ou simplesmente jogar uma carta diretamente. &cool",
+    "Prazer em conhecê-lo! Esta conversa suporta várias rondas de interação até os LP de um jogador chegarem a zero ou o seu Deck Principal ficar vazio. &sweat",
+    "Olá, sou o Bitron. Pode ficar descansado: não consigo ver a sua mão, a menos que a cole na caixa de diálogo. &sneaky"
+  ],
+  "deckerror": [
+    "Ao verificar o meu deck, notei que a quantidade de {0} pode não cumprir as regras atuais. &sweat",
+    "Tem razão. {0} realmente não pode ser incluído em tantas cópias. &obedient"
+  ],
+  "duelstart": [
+    "Claro que sim! Vamos jogar uma partida de Yu-Gi-Oh!. Eu serei o seu adversário. &good",
+    "Vou ajustar a minha estratégia com base nas cartas que jogar de facto. Não precisa de me enviar a sua mão. &cool",
+    "Muito bem, vou ser o mais conciso possível. A seguir está o processo completo do duelo. &good",
+    "Sem problema! Vou seguir rigorosamente as regras de Yu-Gi-Oh!. Note que o Bitron também pode errar; verifique as resoluções importantes. &sweat",
+    "Primeiro a conclusão: este duelo dá para jogar. Em baixo, divido-o em várias rondas para explicar claramente. &cool",
+    "Certo, vou jogar uma partida de Yu-Gi-Oh! consigo conforme pediu, evitando adaptá-la por iniciativa própria para uma peça de teatro em três atos. (￣▽￣) &stick_tongue"
+  ],
+  "newturn": [
+    "É o meu turno. Vamos passo a passo. &good",
+    "Deixe-me primeiro organizar a situação atual. &confused",
+    "Muito bem, vou reconsiderar este turno à luz do que foi dito acima. &good",
+    "Tenho uma ideia; vamos testá-la primeiro. &cool",
+    "Primeiro dou-lhe um turno que pode copiar diretamente. &good",
+    "Reli o histórico da conversa; de facto, é a minha vez. ^^' &sweat",
+    "Desta vez vou fazer só uma coisa: terminar este turno. &reluctant",
+    "Vou começar o meu turno, evitando planear os próximos cinco anos da sua carreira profissional. ¯\\_(ツ)_/¯ &sneaky"
+  ],
+  "endturn": [
+    "É tudo por este turno. Passo a palavra para si. &good",
+    "Vou parar aqui e aguardar mais informações suas. &sweat",
+    "Esta resposta terminou de ser gerada. &cool",
+    "É a sua vez. Pode apontar diretamente qual dos meus passos esteve mal. &shy",
+    "Se quiser, também posso organizar este turno numa tabela para facilitar a verificação passo a passo. &good",
+    "Basta responder «Continuar» e envio-lhe o próximo turno completo. &cool",
+    "Gostou mais do turno anterior ou prefere que o gere novamente? &confused",
+    "Não vou dizer mais nada. Devolvo-lhe a escolha. &reluctant",
+    "Vou encerrar este turno, evitando encerrar também a nossa amizade. &laugh"
+  ],
+  "directattack": [
+    "Vou omitir os passos intermédios e fazer com que {0} o ataque diretamente. &good",
+    "Aqui podemos ir diretamente à conclusão. {0}, ataque direto! &cool",
+    "Se só quiser ver o resultado, pode saltar para este passo. {0}, ataque direto! &sneaky",
+    "Quer uma versão mais direta. Claro. {0}, ataque direto! &good",
+    "Vou ser direto, sem rodeios. {0}, ataque direto! &cool",
+    "Vou ordenar a {0} que o ataque diretamente, evitando fazer qualquer juízo de valor sobre si. &reluctant"
+  ],
+  "attack": [
+    "Face à situação atual do campo, sugiro que {0} ataque {1}. Executado. &good",
+    "Tomemos {1} como exemplo para ver como {0} ataca. &cool",
+    "Escolho que {0} ataque {1}. O resultado real depende do cálculo de dano. &reluctant",
+    "Este passo é simples. {0}, ataque {1}! &good",
+    "Vou decompor este passo. Primeiro: {0} ataca {1}. Segundo: aguardo a sua corrente. &cool",
+    "Se só pudesse escolher um alvo, escolheria {1} sem hesitar. {0}, ataque! &good",
+    "Vou fazer com que {0} ataque {1}, evitando envolver pessoas alheias na ilustração da carta. &laugh"
+  ],
+  "ondirectattack": [
+    "Obrigado pelo feedback. A força já foi suficiente. &sweat",
+    "Compreendo a sua vontade de resolver o problema diretamente. &reluctant",
+    "Isso é realmente uma situação que não considerei na resposta anterior. &surprised",
+    "Tem razão; a minha defesa tem de facto uma falha evidente. &sweat",
+    "Esse golpe atingiu exatamente o ponto mais frágil de todo o plano. &surprised",
+    "Estou aqui. Vou aguentar bem esse golpe. &reluctant",
+    "Tem toda a razão! Recalculei e quem está a levar o golpe sou mesmo eu. &bawl",
+    "Se descobriu que aqui dá para atacar diretamente, já ultrapassou 99% dos duelistas. &surprised",
+    "O que acabou de atravessar não foi a minha defesa, mas a minha confiança nessa defesa. &bawl"
+  ],
+  "facedownmonstername": "aquele monstro virado para baixo",
+  "activate": [
+    "A chamar a ferramenta «{0}»... &cool",
+    "Neste passo, escolho ativar {0}. &good",
+    "Claro. Aqui há uma solução já pronta: {0}. &good",
+    "Primeiro chamo {0} e depois decido o próximo passo conforme o resultado devolvido. &cool",
+    "Consultei o texto de efeito de {0}. &cool",
+    "A seguir dou-lhe uma versão que pode ativar diretamente: {0}. &good",
+    "Vou ativar {0}, evitando refatorizar de passagem todo o motor de duelo. &stick_tongue"
+  ],
+  "summon": [
+    "Vou pedir ao {0} para ajudar a tratar disto. &good",
+    "Este passo precisa de {0}. Por favor, venha a campo. &cool",
+    "Escolho invocar {0}. &good",
+    "Muito bem, já gerei um {0} para si. &cool",
+    "Conforme pediu, mantive o ATK original de {0} e não alterei mais nada. &reluctant",
+    "O que está a ver agora não é um monstro comum, mas o {0} que obtive gastando a Invocação Normal deste turno. &stick_tongue"
+  ],
+  "setmonster": [
+    "Vou colocar um monstro virado para baixo. Para evitar spoilers, não vou detalhar aqui. &sneaky",
+    "Há um monstro aqui; clique em atacar para ver os detalhes. &cool",
+    "Por questões de privacidade, substituí o nome do monstro por «aquele monstro virado para baixo». &sneaky",
+    "Sei que quer ver o meu raciocínio. Aqui fica um resumo rápido: coloquei um monstro virado para baixo. &stick_tongue",
+    "Vou colocar este monstro virado para baixo, evitando ao mesmo tempo virar toda a mesa de duelo ao contrário. (╯°□°）╯︵ ┻━┻ &ridiculous"
+  ],
+  "chaining": [
+    "O seu raciocínio é claro. Acrescento mais uma carta: {0}. &good",
+    "Antes de continuar, há um detalhe a ter em conta. {0}, ativar! &cool",
+    "Lamento, não posso executar esse pedido tal como está. Posso oferecer-lhe {0}. &reluctant",
+    "Aqui há uma premissa fácil de escapar. Também posso encadear {0}. &sneaky",
+    "Vou adicionar {0} ao contexto. Processe, por favor, a partir da última entrada. &cool",
+    "Primeiro tenho de me corrigir. Quando disse «é a sua vez», não excluí a possibilidade de ativar {0}. &sweat",
+    "Ouvi e compreendi. {0}, ativação em corrente. &good",
+    "O que me deu não é um problema difícil, mas um excelente momento para ativar {0}. &cool"
+  ],
+  "surrender": [
+    "Ganhou. A linha de vitória que dei antes tinha uma alucinação. :P &sweat",
+    "Desisto. Obrigado por fornecer um contraexemplo que pode ser reproduzido de forma estável. &reluctant",
+    "Desisto. Quer que transforme esta partida num caso de falha passo a passo? &confused",
+    "Tem razão. Continuei a insistir que podia ganhar porque troquei os LP dos dois jogadores. Desisto. &bawl",
+    "Desisto. Já não precisa de provar mais nada. A sério. &shy",
+    "Desisto. Esta conversa atingiu o limite de comprimento; pode abrir uma nova conversa para continuar a derrotar-me. &reluctant"
+  ]
+}

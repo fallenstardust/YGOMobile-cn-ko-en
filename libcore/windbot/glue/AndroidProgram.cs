@@ -44,7 +44,8 @@ namespace WindBot
                 if (File.Exists(absolute))
                     validPaths.Add(absolute);
                 else
-                    Logger.DebugWriteLine("InitDatas: skip missing cdb " + absolute);
+                    // 不用 DebugWriteLine（整体 #if DEBUG，Release AOT 包里为空）：跳过了哪个 cdb 必须可见
+                    Logger.WriteLine("InitDatas: skip missing cdb " + absolute);
             }
             if (validPaths.Count == 0)
             {

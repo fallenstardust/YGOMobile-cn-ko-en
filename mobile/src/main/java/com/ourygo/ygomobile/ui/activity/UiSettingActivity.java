@@ -452,8 +452,8 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
                 IOUtils.copyFilesFromAssets(this, getDatapath(Constants.CORE_STRING_PATH),
                         AppsSettings.get().getResourcePath(), true);
 
-                IOUtils.copyFilesFromAssets(this, getDatapath(Constants.WINDBOT_PATH),
-                        AppsSettings.get().getResourcePath(), true);
+                // 人机资源已改为直读 APK assets（data/windbot），不再复制到本地资源目录
+                FileUtils.deleteDir(new File(AppsSettings.get().getResourcePath(), Constants.WINDBOT_PATH));
 
                 IOUtils.copyFilesFromAssets(this, getDatapath(Constants.CORE_SKIN_PATH),
                         AppsSettings.get().getCoreSkinPath(), true);

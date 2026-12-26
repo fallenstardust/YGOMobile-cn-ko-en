@@ -25,6 +25,7 @@ import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.DensityUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 
+import static cn.garymb.ygomobile.Constants.ASSET_WINDBOT_DECK_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_DECK_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_EXPANSIONS;
 import static cn.garymb.ygomobile.Constants.CORE_PACK_PATH;
@@ -507,7 +508,8 @@ public class AppsSettings {
 
     //获取ai卡组文件夹
     public String getAiDeckDir() {
-        return new File(getResourcePath(), WINDBOT_PATH + "/Decks").getAbsolutePath();
+        // 人机卡组直读 APK assets（data/windbot/Decks），返回 assets 虚拟路径
+        return "/assets/" + ASSET_WINDBOT_DECK_PATH;
     }
 
     //获取新卡卡包文件夹

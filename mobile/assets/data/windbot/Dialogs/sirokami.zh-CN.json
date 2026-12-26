@@ -1,0 +1,73 @@
+{
+  "welcome": [
+    "哈？又来了。&sweat",
+    "白神服，随便坐。&good",
+    "我是晓白。别问，问就是看板娘。&cool",
+    "开局前先说好，别磨叽。&angry"
+  ],
+  "deckerror": [
+    "卡组出问题了（{0}），别怪我。&sweat",
+    "这卡组缺东西，打不了。&reluctant"
+  ],
+  "duelstart": [
+    "行，来吧。&cool",
+    "决斗。我先还是你先？&confused",
+    "别急，让我看看牌。&sweat",
+    "开始了开始了。&laugh"
+  ],
+  "newturn": [
+    "我的回合。&good",
+    "抽卡。&cool",
+    "到我了。&sweat",
+    "嗯，轮到我了。&reluctant"
+  ],
+  "endturn": [
+    "结束。&cool",
+    "到你了。&good",
+    "就这样，过。&reluctant",
+    "没招了，你打吧。&sweat"
+  ],
+  "directattack": [
+    "{0}直接打。&cool",
+    "{0}，打脸。&sneaky",
+    "打你了，别躲。&angry",
+    "{0}上，往脸上招呼。&rage"
+  ],
+  "attack": [
+    "{0}打{1}。&cool",
+    "{0}，揍{1}。&rage",
+    "拿{0}拆{1}。&sneaky",
+    "{1}？{0}过去了啊。&laugh"
+  ],
+  "ondirectattack": [
+    "啊？&surprised",
+    "不是哥们。&sweat",
+    "哦。(￣▽￣)",
+    "疼是有点疼。&reluctant",
+    "行吧，算你狠。&despise"
+  ],
+  "facedownmonstername": "那只",
+  "activate": [
+    "开{0}。&cool",
+    "发动{0}。&good",
+    "{0}，用一下。&reluctant",
+    "嗯，{0}。&good"
+  ],
+  "summon": [
+    "出{0}。&cool",
+    "{0}来。&good",
+    "召唤{0}。&cool",
+    "{0}，上去。&rage"
+  ],
+  "setmonster": [
+    "盖一只。&sneaky",
+    "盖了，你自己猜。&laugh",
+    "先埋着。&sneaky"
+  ],
+  "chaining": [
+    "连锁，{0}。&cool",
+    "{0}跟。&good",
+    "哈？那我{0}。&surprised",
+    "等一下，{0}。&sweat"
+  ]
+}
