@@ -115,9 +115,14 @@ repositories {
         url = 'https://jitpack.io'
     }
 }
+def irohGithubUrl = 'https://github.com/jwyxym/ygo-p2p'
+def irohVersion = 'a732cbb4f786e8d190dcf3427811d69a9b445202'
+def irohRepository = irohGithubUrl.replaceFirst('^https://github.com/', '').replaceAll('/+$', '')
+
 dependencies {
     implementation 'junit:junit:4.12'
     implementation project(':libcore')
+	implementation "com.github.${irohRepository.replace('/', '.')}:iroh:${irohVersion}"
     implementation 'cn.hutool:hutool-core:5.8.48'
     implementation 'org.jdeferred:jdeferred-android-aar:1.2.4'
     implementation 'com.github.bumptech.glide:glide:4.12.0'
