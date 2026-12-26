@@ -20,14 +20,17 @@ public class DeckInfo {
         Side,
     }
 
-    private final List<Card> mainCards;
-    private final List<Card> extraCards;
-    private final List<Card> sideCards;
+    public List<Card> mainCards;
+    public List<Card> extraCards;
+    public List<Card> sideCards;
     private final List<Card> allCards;
 
-    public File source;
+    public File source;//当前打开的ydk文件的file
 
     private int mainCount, extraCount, sideCount;
+
+    public String deckId = null;//当前的卡组id（卡组广场）
+    public Integer userId = null;//当前的用户id（卡组广场）
 
     public DeckInfo() {
         mainCards = new ArrayList<>();
@@ -103,18 +106,30 @@ public class DeckInfo {
     }
 
     public boolean addMainCards(Card card) {
-        return addMainCards(-1, card);
+        return addMainCards(-1, card, false);
     }
 
-    public boolean addMainCards(int index, Card card) {
-        if (card != null && mainCount < Constants.DECK_MAIN_MAX) {
-            if (index >= 0 && index <= mainCards.size()) {
-                this.mainCards.add(index, card);
-            } else {
-                this.mainCards.add(card);
+    public boolean addMainCards(int index, Card card, boolean isPack) {
+        if (!isPack) {
+            if (card != null && mainCount < Constants.DECK_MAIN_MAX) {
+                if (index >= 0 && index <= mainCards.size()) {
+                    this.mainCards.add(index, card);
+                } else {
+                    this.mainCards.add(card);
+                }
+                mainCount++;
+                return true;
             }
-            mainCount++;
-            return true;
+        } else {
+            if (card != null) {
+                if (index >= 0 && index <= mainCards.size()) {
+                    this.mainCards.add(index, card);
+                } else {
+                    this.mainCards.add(card);
+                }
+                mainCount++;
+                return true;
+            }
         }
         return false;
     }
@@ -158,7 +173,7 @@ public class DeckInfo {
         if (mainCards != null) {
             this.mainCards.addAll(mainCards);
         }
-        mainCount = Math.min(mainCards.size(), Constants.DECK_MAIN_MAX);
+        mainCount = mainCards != null ? mainCards.size() : 0;
     }
 
     public void setExtraCards(Collection<Card> extraCards) {
@@ -183,18 +198,23 @@ public class DeckInfo {
         sideCount = Math.min(sideCards.size(), Constants.DECK_SIDE_MAX);
     }
 
-    public int getMainCount() {
+    public Integer getMainCount() {
         return mainCount;
     }
 
-    public int getExtraCount() {
+    public Integer getExtraCount() {
         return extraCount;
     }
 
-    public int getSideCount() {
+    public Integer getSideCount() {
         return sideCount;
     }
 
+    public void syncCounts() {
+        mainCount = mainCards.size();
+        extraCount = extraCards.size();
+        sideCount = sideCards.size();
+    }
 
     public Card getMainCard(int index) {
         if (index >= 0 && index < getMainCount()) {
@@ -333,12 +353,20 @@ public class DeckInfo {
     }
 
     public List<Card> getAllCards() {
-        if (allCards.size() == 0) {
+        if (allCards.isEmpty()) {
             allCards.addAll(mainCards);
             allCards.addAll(extraCards);
             allCards.addAll(sideCards);
 
         }
         return allCards;
+    }
+
+    public void setDeckId(String id) {
+        deckId = id;
+    }
+
+    public void setUserId(Integer id) {
+        userId = id;
     }
 }

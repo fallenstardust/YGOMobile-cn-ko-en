@@ -59,19 +59,24 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
     private static final int ID_HORIZONTAL = 2;
     private static final int ID_RE_RES = 3;
     private static final int ID_DECK_EDIT_TYPE = 4;
+    private static final int ID_NATIVE_GAME = 5;
 
     private static final int GROUP_SCALE = 0;
     private static final int GROUP_MODE = 1;
     private static final int GROUP_HORIZONTAL = 2;
+    private static final int GROUP_UI = 3;
 
     private static final int ID_SCALE_MATCH = 0;
     private static final int ID_SCALE_ORIGINAL = 1;
     private static final int ID_MODE_IMMERSE = 2;
     private static final int ID_MODE_DEFAULT = 3;
+    private static final int ID_UI_NEW = 6;
+    private static final int ID_UI_CLASSIC = 7;
     AppsSettings appsSettings;
 
     private RecyclerView rv_list;
     private SettingRecyclerViewAdapter1 settingAdp;
+    private SettingItem scaleSettingItem;
     private View footView;
 
     private ImageView iv_avatar1, iv_avatar2, iv_cover1, iv_cover2, iv_bg1, iv_bg2, iv_bg3;
@@ -188,15 +193,31 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
         settingItem.setMessage(type);
         settingItemList.add(settingItem);
 
-        settingItem = SettingItem.toSettingItem(ID_SCALE, null, SettingItem.ITEM_IMAGE_SELECT, GROUP_SCALE, "比例");
-        OYSelect oySelect = new OYSelect();
-        List<ImageSelectItem> imageSelectItemList = new ArrayList<>();
+        OYSelect oySelect;
+        List<ImageSelectItem> imageSelectItemList;
+
+        settingItem = SettingItem.toSettingItem(ID_NATIVE_GAME, null, SettingItem.ITEM_IMAGE_SELECT, GROUP_UI, "对局界面");
+        oySelect = new OYSelect();
+        imageSelectItemList = new ArrayList<>();
+        imageSelectItemList.add(new ImageSelectItem(ID_UI_NEW, "新界面", R.drawable.ic_scale_match));
+        imageSelectItemList.add(new ImageSelectItem(ID_UI_CLASSIC, "经典界面", R.drawable.ic_scale_original));
+        oySelect.setPosition(appsSettings.isNativeGameMode() ? 0 : 1);
+        oySelect.setObject(imageSelectItemList);
+        settingItem.setObject(oySelect);
+        settingItemList.add(settingItem);
+
+        scaleSettingItem = SettingItem.toSettingItem(ID_SCALE, null, SettingItem.ITEM_IMAGE_SELECT, GROUP_SCALE, "比例");
+        oySelect = new OYSelect();
+        imageSelectItemList = new ArrayList<>();
         imageSelectItemList.add(new ImageSelectItem(ID_SCALE_MATCH, "填充", R.drawable.ic_scale_match));
         imageSelectItemList.add(new ImageSelectItem(ID_SCALE_ORIGINAL, "原始", R.drawable.ic_scale_original));
         oySelect.setPosition(appsSettings.isKeepScale() ? 1 : 0);
         oySelect.setObject(imageSelectItemList);
-        settingItem.setObject(oySelect);
-        settingItemList.add(settingItem);
+        scaleSettingItem.setObject(oySelect);
+        //比例仅经典界面生效，新界面不显示该分组
+        if (!appsSettings.isNativeGameMode()) {
+            settingItemList.add(scaleSettingItem);
+        }
 
         settingItem = SettingItem.toSettingItem(ID_MODE, null, SettingItem.ITEM_IMAGE_SELECT, GROUP_MODE, "模式");
         oySelect = new OYSelect();
@@ -271,6 +292,11 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
 
         settingAdp.setOnSelectListener((id, imageSelectItem, lastPosition, position) -> {
             switch (id) {
+                case ID_NATIVE_GAME:
+                    boolean nativeMode = imageSelectItem.getId() == ID_UI_NEW;
+                    appsSettings.setNativeGameMode(nativeMode);
+                    updateScaleVisibility(nativeMode);
+                    break;
                 case ID_SCALE:
                     switch (imageSelectItem.getId()) {
                         case ID_SCALE_MATCH:
@@ -295,6 +321,36 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
         });
 
 
+    }
+
+    private void updateScaleVisibility(boolean nativeMode) {
+        List<SettingItem> data = settingAdp.getData();
+        int headerCount = settingAdp.getHeaderLayoutCount();
+        int scaleIndex = data.indexOf(scaleSettingItem);
+        if (nativeMode) {
+            if (scaleIndex >= 0) {
+                data.remove(scaleIndex);
+                settingAdp.notifyItemRemoved(scaleIndex + headerCount);
+                //相邻分组的上下圆角随条目增删变化，需要重新绑定
+                if (scaleIndex - 1 >= 0) {
+                    settingAdp.notifyItemChanged(scaleIndex - 1 + headerCount);
+                }
+                if (scaleIndex < data.size()) {
+                    settingAdp.notifyItemChanged(scaleIndex + headerCount);
+                }
+            }
+        } else if (scaleIndex < 0) {
+            int modeIndex = data.indexOf(settingAdp.getItem2Id(ID_MODE));
+            int insertIndex = modeIndex >= 0 ? modeIndex : data.size();
+            data.add(insertIndex, scaleSettingItem);
+            settingAdp.notifyItemInserted(insertIndex + headerCount);
+            if (insertIndex - 1 >= 0) {
+                settingAdp.notifyItemChanged(insertIndex - 1 + headerCount);
+            }
+            if (insertIndex + 1 < data.size()) {
+                settingAdp.notifyItemChanged(insertIndex + 1 + headerCount);
+            }
+        }
     }
 
     private void setDeckEditType() {

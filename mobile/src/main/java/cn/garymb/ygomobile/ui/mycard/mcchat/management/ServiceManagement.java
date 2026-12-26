@@ -276,7 +276,8 @@ public class ServiceManagement {
             muc.addMessageListener(message -> {
 
                 Log.e("接收消息", "接收" + message);
-                ChatMessage cm = ChatMessage.toChatMessage(message);
+                String from = message.getFrom() != null ? message.getFrom().toString() : null;
+                ChatMessage cm = ChatMessage.toChatMessage(from, message.getBody());
                 if (cm != null) {
                     chatMessageList.add(cm);
                     HandlerUtil.sendMessage(han,TYPE_ADD_MESSAGE,cm);

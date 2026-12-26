@@ -11,10 +11,14 @@ android {
 
     defaultConfig {
         applicationId "com.ourygo.ygomobile"
-        minSdkVersion 23
+        minSdkVersion 25
         targetSdkVersion 24
         versionCode 51
         versionName "1.2.12"
+        // 主程序协议版本号（十六进制），供 Constants.PRO_VERSION 使用
+        buildConfigField 'int', 'PRO_VERSION', '0x1362'
+        // 先行卡增量更新总开关
+        buildConfigField 'boolean', 'SUPERPRE_INCREMENTAL', 'true'
         flavorDimensions "versionCode"
         vectorDrawables.useSupportLibrary = true
         multiDexEnabled true
@@ -89,14 +93,18 @@ android {
     }
     packagingOptions {
         resources {
-            excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE', 'META-INF/rxjava.properties']
+            // bcprov/jspecify 的多版本 jar 都带 OSGI-INF/MANIFEST.MF，去重避免合并冲突
+            excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE', 'META-INF/LICENSE.md', 'META-INF/LICENSE-notice.md', 'META-INF/rxjava.properties', 'META-INF/versions/9/OSGI-INF/MANIFEST.MF']
         }
         jniLibs {
             useLegacyPackaging true
         }
     }
     androidResources {
-        noCompress 'dll', 'config'
+        // zip/cdb/ttf 必须 stored（与主线 1da4437b2 一致）：gframe/新引擎按 asset: 路径直读
+        // APK 内 pics.zip/scripts.zip/cards.cdb/ygo.ttf，压缩存储时 AAsset 无法随机 seek，
+        // 会导致经典对局黑屏/卡死，且直读启动延迟与峰值内存更高
+        noCompress 'dll', 'config', 'zip', 'cdb', 'ttf'
     }
     namespace 'cn.garymb.ygomobile.lite'
     lint {
@@ -121,11 +129,16 @@ repositories {
     }
     maven { url 'https://jitpack.io' }
 }
+def irohGithubUrl = 'https://github.com/jwyxym/ygo-p2p'
+def irohVersion = 'a732cbb4f786e8d190dcf3427811d69a9b445202'
+def irohRepository = irohGithubUrl.replaceFirst('^https://github.com/', '').replaceAll('/+$', '')
+
 dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
 
     implementation 'junit:junit:4.13.2'
     implementation project(':libcore')
+    implementation "com.github.${irohRepository.replace('/', '.')}:iroh:${irohVersion}"
     //support-annotations，support-vector-drawable
 //    implementation 'com.android.support:appcompat-v7:' + rootProject.ext.supportVersion
 //    implementation 'com.android.support:recyclerview-v7:' + rootProject.ext.supportVersion
@@ -207,5 +220,11 @@ dependencies {
     //lifecycle
     implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.3.0"
     implementation 'com.github.soulqw:SoulPermission:1.4.0'
+
+    // 原生 ygui 对局体系依赖
+    implementation 'com.google.android.flexbox:flexbox:3.0.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+    implementation 'cn.hutool:hutool-core:5.8.48'
+    implementation 'org.tukaani:xz:1.9'
 
 }

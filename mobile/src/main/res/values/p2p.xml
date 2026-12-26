@@ -1,0 +1,7 @@
+<resources>
+	<string name="p2p_room_code">Room code</string>
+	<string name="p2p_enable">Enable P2P</string>
+	<string name="p2p_code_copied">P2P room code copied</string>
+	<string name="p2p_enable_failed">Could not enable P2P.</string>
+	<string name="p2p_copy_failed">Could not copy the room code.</string>
+</resources>

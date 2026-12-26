@@ -4,6 +4,9 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.util.SparseArray;
 
+import com.file.zip.ZipEntry;
+import com.file.zip.ZipFile;
+
 import java.io.BufferedReader;
 import java.io.Closeable;
 import java.io.File;
@@ -14,10 +17,10 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
+import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.utils.IOUtils;
@@ -33,24 +36,39 @@ import ocgcore.enums.LimitType;
 public class StringManager implements Closeable {
     private static final String PRE_SYSTEM = "!system";
     private static final String PRE_SETNAME = "!setname";
+    /** strings.conf "#counters" 段（对齐 data_manager.cpp ReadStringConfLine 的 "!counter %x %240[^\n]"） */
+    private static final String PRE_COUNTER = "!counter";
+    /** strings.conf "!victory %x" 段（对齐 data_manager.cpp ReadStringConfLine 的 _victoryStrings） */
+    private static final String PRE_VICTORY = "!victory";
     private final SparseArray<String> mSystem = new SparseArray<>();
+    private final SparseArray<String> mCounter = new SparseArray<>();
+    private final SparseArray<String> mVictory = new SparseArray<>();
     private final List<CardSet> mCardSets = new ArrayList<>();
 
-    StringManager() {
+    public StringManager() {
 
     }
 
     @Override
     public void close() {
         mSystem.clear();
+        mCounter.clear();
+        mVictory.clear();
         mCardSets.clear();
     }
 
     public boolean load() {
         mSystem.clear();
+        mCounter.clear();
+        mVictory.clear();
         mCardSets.clear();
-        File stringFile = new File(AppsSettings.get().getResourcePath(), Constants.CORE_STRING_PATH);
-        boolean rs1 = loadFile(stringFile.getAbsolutePath());
+        // 用户规格：新游戏UI 的 strings.conf 直接读 assets 中对应资料语言的内置版本
+        //（files/ygocore/strings.conf 被删/过期也不影响）；assets 打不开时回退本地文件
+        boolean rs1 = loadMainFromAssets();
+        if (!rs1) {
+            File stringFile = new File(AppsSettings.get().getResourcePath(), Constants.CORE_STRING_PATH);
+            rs1 = loadFile(stringFile.getAbsolutePath());
+        }
         boolean rs2 = true;
         boolean res3 = true;
         if (AppsSettings.get().isReadExpansions()) {
@@ -59,23 +77,47 @@ public class StringManager implements Closeable {
             File[] files = AppsSettings.get().getExpansionsPath().listFiles();
             if (files != null) {
                 for (File file : files) {
-                    if (file.isFile() && (file.getName().endsWith(".zip") || file.getName().endsWith(".ypk"))) {
+                    if (file.isFile() && (file.getName().endsWith(".zip") || file.getName().endsWith(Constants.YPK_FILE_EX))) {
                         Log.e("StringManager", "读取压缩包");
+                        ZipFile zipFile = null;
                         try {
-                            ZipFile zipFile = new ZipFile(file.getAbsoluteFile());
-                            ZipEntry entry = zipFile.getEntry(Constants.CORE_CUSTOM_STRING_PATH);
-                            if (entry != null) {
-                                res3 &= loadFile(zipFile.getInputStream(entry));
+                            zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
+                            Enumeration<ZipEntry> entris = zipFile.getEntries();
+                            ZipEntry entry;
+                            while (entris.hasMoreElements()) {
+                                entry = entris.nextElement();
+                                if (!entry.isDirectory()) {
+                                    if (entry.getName().contains("string") && entry.getName().endsWith(".conf")) {
+                                        res3 &= loadFile(zipFile.getInputStream(entry));
+                                    }
+                                }
                             }
                         } catch (IOException e) {
                             e.printStackTrace();
                             res3 = false;
+                        } finally {
+                            IOUtils.closeZip(zipFile);
                         }
                     }
                 }
             }
         }
         return rs1 && rs2 && res3;
+    }
+
+    /** 从 assets 读当前资料语言的 strings.conf（"data/conf/strings.conf" 或 "en/data/conf/strings.conf"） */
+    private boolean loadMainFromAssets() {
+        try {
+            App app = App.get();
+            if (app == null) return false;
+            String assetPath = MultiLangData.assetPrefixForMain() + Constants.ASSETS_PATH
+                    + "conf/" + Constants.CORE_STRING_PATH;
+            InputStream in = app.getAssets().open(assetPath);
+            return loadFile(in);
+        } catch (Throwable e) {
+            Log.w("StringManager", "load asset strings.conf failed", e);
+            return false;
+        }
     }
 
     public boolean loadFile(InputStream inputStream) {
@@ -86,28 +128,7 @@ public class StringManager implements Closeable {
             BufferedReader reader = new BufferedReader(in);
             String line;
             while ((line = reader.readLine()) != null) {
-                if (line.startsWith("#") || (!line.startsWith(PRE_SYSTEM) && !line.startsWith(PRE_SETNAME))) {
-                    continue;
-                }
-                String[] words = line.split("[\t ]+");
-//
-                if (words.length >= 3) {
-                    if (PRE_SETNAME.equals(words[0])) {
-//                        System.out.println(Arrays.toString(words));
-                        //setcode
-                        long id = toNumber(words[1]);
-                        CardSet cardSet = new CardSet(id, words[2]);
-                        int i = mCardSets.indexOf(cardSet);
-                        if (i >= 0) {
-                            CardSet cardSet1 = mCardSets.get(i);
-                            cardSet1.setName(cardSet.getName());
-                        } else {
-                            mCardSets.add(cardSet);
-                        }
-                    } else {
-                        mSystem.put((int) toNumber(words[1]), words[2]);
-                    }
-                }
+                parseConfLine(line);
             }
         } catch (Exception e) {
 
@@ -135,38 +156,7 @@ public class StringManager implements Closeable {
             BufferedReader reader = new BufferedReader(in);
             String line;
             while ((line = reader.readLine()) != null) {
-                if (line.startsWith("#") || (!line.startsWith(PRE_SYSTEM) && !line.startsWith(PRE_SETNAME))) {
-                    continue;
-                }
-                String[] words = line.split("[\t ]+");
-//
-                if (words.length >= 3) {
-                    if (PRE_SETNAME.equals(words[0])) {
-//                        System.out.println(Arrays.toString(words));
-                        //setcode
-                        long id = toNumber(words[1]);
-                        //setname
-                        String setname;
-                        int beforeTab = line.lastIndexOf("\t");
-                        int afterSetCode = line.indexOf(words[1]) + words[1].length() + 1;
-                        if (beforeTab != -1) {
-                            setname = line.substring(afterSetCode, beforeTab);
-                        } else {
-                            setname = line.substring(afterSetCode);
-                        }
-                        CardSet cardSet;
-                        cardSet = new CardSet(id, setname);
-                        int i = mCardSets.indexOf(cardSet);
-                        if (i >= 0) {
-                            CardSet cardSet1 = mCardSets.get(i);
-                            cardSet1.setName(cardSet.getName());
-                        } else {
-                            mCardSets.add(cardSet);
-                        }
-                    } else {
-                        mSystem.put((int) toNumber(words[1]), words[2]);
-                    }
-                }
+                parseConfLine(line);
             }
         } catch (Exception e) {
 
@@ -176,6 +166,45 @@ public class StringManager implements Closeable {
         }
         Collections.sort(mCardSets, CardSet.NAME_ASC);
         return true;
+    }
+
+    /**
+     * 解析 strings.conf 单行，支持 !system / !setname / !counter 三种前缀
+     * （原先只认前两种，"!counter 0x1 魔力指示物" 被整段跳过，导致 GetCounterName 无数据）
+     */
+    private void parseConfLine(String line) {
+        if (line.startsWith("#") || (!line.startsWith(PRE_SYSTEM) && !line.startsWith(PRE_SETNAME)
+                && !line.startsWith(PRE_COUNTER) && !line.startsWith(PRE_VICTORY))) {
+            return;
+        }
+        // 最多切分为3段，保留文本中的空格（韩/英/日等非中文语言的文本包含空格）
+        String[] words = line.split("[\t ]+", 3);
+        if (words.length < 3) {
+            return;
+        }
+        // 文本只取第一个制表符之前的部分（制表符后为日文注释等内容），名字内部空格保留
+        String text = words[2];
+        int tabIndex = text.indexOf('\t');
+        if (tabIndex >= 0) {
+            text = text.substring(0, tabIndex);
+        }
+        text = text.trim();
+        int id = (int) toNumber(words[1]);
+        if (PRE_SETNAME.equals(words[0])) {
+            CardSet cardSet = new CardSet(id, text);
+            int i = mCardSets.indexOf(cardSet);
+            if (i >= 0) {
+                mCardSets.get(i).setName(cardSet.getName());
+            } else {
+                mCardSets.add(cardSet);
+            }
+        } else if (PRE_COUNTER.equals(words[0])) {
+            mCounter.put(id, text);
+        } else if (PRE_VICTORY.equals(words[0])) {
+            mVictory.put(id, text);
+        } else {
+            mSystem.put(id, text);
+        }
     }
 
     public SparseArray<String> getSystem() {
@@ -195,13 +224,20 @@ public class StringManager implements Closeable {
         return String.format("0x%x", key);
     }
 
-    public long getSetCode(String key) {
+    public long getSetCode(String key, boolean fuzzy) {
         for (int i = 0; i < mCardSets.size(); i++) {
             CardSet cardSet = mCardSets.get(i);
             String[] setNames = cardSet.getName().split("\\|");
-            if (setNames[0].equalsIgnoreCase(key)) {
-                return cardSet.getCode();
+            if (fuzzy) {
+                if (setNames[0].contains(key)) {
+                    return cardSet.getCode();
+                }
+            } else {
+                if (setNames[0].equalsIgnoreCase(key)) {
+                    return cardSet.getCode();
+                }
             }
+
         }
         return 0;
     }
@@ -216,6 +252,42 @@ public class StringManager implements Closeable {
         }
         try {
             String str = mSystem.get(index);
+            if (TextUtils.isEmpty(str)) {
+                return def;
+            }
+            return StringUtils.toDBC(str);
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    /**
+     * 指示物名，对齐 data_manager.cpp DataManager::GetCounterName。
+     * counter_type 的 0x1000 位表示"公开指示物"，conf 未必逐条列出，未命中时回退低 12 位再查一次。
+     */
+    public String getCounterName(int code, String def) {
+        try {
+            String str = mCounter.get(code);
+            if (TextUtils.isEmpty(str) && (code & 0x1000) != 0) {
+                str = mCounter.get(code & 0xfff);
+            }
+            if (TextUtils.isEmpty(str)) {
+                return def;
+            }
+            return StringUtils.toDBC(str);
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    /**
+     * 胜利原因文本，对齐 data_manager.cpp DataManager::GetVictoryString（strings.conf "!victory %x" 段）。
+     * MSG_WIN 的 reason 字节即为 code：0x0 投降、0x1 LP 归零、0x2 无卡可抽、0x3 超时、0x4 断线，
+     * 0x10 起为各类效果胜利（Exodia / 终局倒计时 / 威尼米纳加 等）。
+     */
+    public String getVictoryString(int code, String def) {
+        try {
+            String str = mVictory.get(code);
             if (TextUtils.isEmpty(str)) {
                 return def;
             }
@@ -241,23 +313,67 @@ public class StringManager implements Closeable {
         return getSystemString(value.getLanguageIndex(), value.name());
     }
 
+    /**
+     * 属性码是位域（ocgcore common.h ATTRIBUTE_*：地0x1 水0x2 炎0x4 风0x8 光0x10 暗0x20 神0x40，
+     * ATTRIBUTES_COUNT=7），双属性卡（混沌士兵类）与被效果追加属性的卡，通讯里下发的就是多比特合值；
+     * {@link CardAttribute#valueOf(long)} 按整值匹配必然落空，旧写法于是直接把合值的十进制数字
+     * 当文字显示（用户反馈的「只显示了数字」）。现按 data_manager.cpp FormatAttribute 的口径逐位展开。
+     */
     public String getAttributeString(long id) {
         CardAttribute value = CardAttribute.valueOf(id);
-        if (value == null) {
-            return String.valueOf(id);
+        if (value != null) {
+            return getSystemString(value.getLanguageIndex(), value.name());
         }
-        return getSystemString(value.getLanguageIndex(), value.name());
+        String flags = joinFlagStrings(id, STRING_ID_ATTRIBUTE, ATTRIBUTES_COUNT);
+        return flags != null ? flags : String.valueOf(id);
     }
 
+    /**
+     * 种族码同为位域（RACE_*，共 RACES_COUNT=26 位，系统串 1020+i）：被效果改变/附加种族的卡
+     * 下发多比特合值，旧写法 valueOf 失配后直接回显 {@code 0x…} 原值（与属性同型问题），现按
+     * data_manager.cpp FormatRace 逐位展开并以 '|' 连接。
+     */
     public String getRaceString(long id) {
         CardRace value = CardRace.valueOf(id);
-        if (value == null) {
-            return String.format("0x%x", id);
+        if (value != null) {
+            return getSystemString(value.getLanguageIndex(), value.name());
         }
-        return getSystemString(value.getLanguageIndex(), value.name());
+        String flags = joinFlagStrings(id, STRING_ID_RACE, RACES_COUNT);
+        return flags != null ? flags : String.format("0x%x", id);
     }
 
+    /** ocgcore strings.conf 系统串分段：属性 1010..1016（7 位）、种族 1020..1045（26 位），
+     *  与 data_manager.h 的 STRING_ID_ATTRIBUTE / STRING_ID_RACE 及 common.h 的
+     *  ATTRIBUTES_COUNT / RACES_COUNT 同值；CardAttribute/CardRace 枚举的 lang_index 已是同一偏移 */
+    private static final int STRING_ID_ATTRIBUTE = 1010;
+    private static final int ATTRIBUTES_COUNT = 7;
+    private static final int STRING_ID_RACE = 1020;
+    private static final int RACES_COUNT = 26;
+
+    /**
+     * 位域逐位展开（对齐 data_manager.cpp FormatAttribute/FormatRace）：第 i 位命中即接
+     * {@code baseId + i} 系统串，多段以 '|' 连接；一个都没命中返回 null，由调用方按原口径
+     * 回显数值（不返回空串，免得调用方的判空口径分叉把属性行整行抹掉）。
+     */
+    private String joinFlagStrings(long bits, int baseId, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            if ((bits & (0x1L << i)) == 0) continue;
+            if (sb.length() > 0) sb.append('|');
+            sb.append(getSystemString(baseId + i, ""));
+        }
+        return sb.length() > 0 ? sb.toString() : null;
+    }
+
+    /**
+     * 根据OT值获取对应的字符串表示
+     *
+     * @param ot   OT值，用于标识卡片类型
+     * @param full 是否返回完整的OT字符串组合，如果为true则返回所有匹配的OT类型的组合字符串；如果为false则返回单个OT类型的字符串
+     * @return 对应的字符串表示，如果无法找到对应类型则返回OT值的字符串形式
+     */
     public String getOtString(int ot, boolean full) {
+        // 当不需要完整模式或OT值为0时，直接返回单个OT类型的字符串表示
         if (!full || ot == 0) {
             CardOt value = CardOt.valueOf(ot);
             if (value == null) {
@@ -265,6 +381,8 @@ public class StringManager implements Closeable {
             }
             return getSystemString(value.getLanguageIndex(), value.name());
         }
+
+        // 构建完整模式下的OT类型组合字符串
         StringBuilder stringBuilder = new StringBuilder();
         boolean first = true;
         for (CardOt _ot : CardOt.values()) {

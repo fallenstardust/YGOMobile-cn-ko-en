@@ -18,6 +18,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import cn.garymb.ygomobile.Constants;
 
@@ -72,22 +74,6 @@ public class FileUtils {
             }
         }
         return true;
-    }
-
-    /** 递归删除文件或目录 */
-    public static boolean deleteDir(File dir) {
-        if (dir == null || !dir.exists()) {
-            return true;
-        }
-        if (dir.isDirectory()) {
-            File[] files = dir.listFiles();
-            if (files != null) {
-                for (File f : files) {
-                    deleteDir(f);
-                }
-            }
-        }
-        return dir.delete();
     }
 
     public static List<String> readLines(String file, String encoding) {
@@ -247,8 +233,8 @@ public class FileUtils {
 
         if (file.isDirectory()) {
             File[] files = file.listFiles();
-            for (int i = 0; i < files.length; i++) {
-                File f = files[i];
+            if (files == null) return;
+            for (File f : files) {
                 deleteFile(f);
             }
             //file.delete();
@@ -256,5 +242,111 @@ public class FileUtils {
             file.delete();
         }
 
+    }
+
+    /**
+     * 将 content Uri 指向的文件复制到目标文件，目标已存在则直接覆盖。
+     * 适用于 FileProvider 分享过来的单个文件。
+     *
+     * @return true 复制成功
+     */
+    public static boolean copyUriToFile(Context context, Uri srcUri, File destFile) {
+        InputStream in = null;
+        try {
+            in = context.getContentResolver().openInputStream(srcUri);
+            if (in == null) {
+                Log.e(Constants.TAG, "copyUriToFile: cannot open uri " + srcUri);
+                return false;
+            }
+            copyFile(in, destFile);
+            return true;
+        } catch (Exception e) {
+            Log.e(Constants.TAG, "copyUriToFile failed: " + destFile, e);
+            return false;
+        } finally {
+            closeQuietly(in);
+        }
+    }
+
+    /**
+     * 将 content Uri 指向的 zip 解压到目标目录，已存在的文件直接覆盖。
+     * 适用于 FileProvider 分享过来的 zip 包。
+     *
+     * @return true 解压成功；任意条目出错仍会继续处理其余条目，整体返回 false
+     */
+    public static boolean unzipFromUri(Context context, Uri zipUri, File destDir) {
+        InputStream is = null;
+        ZipInputStream zis = null;
+        boolean result = true;
+        try {
+            is = context.getContentResolver().openInputStream(zipUri);
+            if (is == null) {
+                Log.e(Constants.TAG, "unzipFromUri: cannot open uri " + zipUri);
+                return false;
+            }
+            IOUtils.createFolder(destDir);
+            String destCanonical = destDir.getCanonicalPath();
+            zis = new ZipInputStream(is);
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                File outFile = new File(destDir, entry.getName());
+                String outCanonical = outFile.getCanonicalPath();
+                // 防 zip slip：目标必须仍在解压根目录内
+                if (!outCanonical.equals(destCanonical)
+                        && !outCanonical.startsWith(destCanonical + File.separator)) {
+                    Log.w(Constants.TAG, "unzipFromUri: skip unsafe entry " + entry.getName());
+                    zis.closeEntry();
+                    continue;
+                }
+                if (entry.isDirectory()) {
+                    if (!outFile.exists()) {
+                        outFile.mkdirs();
+                    }
+                } else {
+                    File parent = outFile.getParentFile();
+                    if (parent != null && !parent.exists()) {
+                        parent.mkdirs();
+                    }
+                    FileOutputStream fos = new FileOutputStream(outFile);
+                    try {
+                        copy(zis, fos);
+                    } finally {
+                        closeQuietly(fos);
+                    }
+                }
+                zis.closeEntry();
+            }
+        } catch (Exception e) {
+            Log.e(Constants.TAG, "unzipFromUri failed", e);
+            result = false;
+        } finally {
+            closeQuietly(zis);
+            closeQuietly(is);
+        }
+        return result;
+    }
+
+    //删除整个目录（含子目录与目录本身）；是文件就删文件
+    public static void deleteDir(File dir) {
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                deleteDir(f);
+            }
+        }
+        dir.delete();
+    }
+
+    //目录下所有文件的总字节数；是文件就返回文件大小，不存在返回 0
+    public static long getDirSize(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            return dir.length();
+        }
+        long size = 0;
+        for (File f : files) {
+            size += getDirSize(f);
+        }
+        return size;
     }
 }

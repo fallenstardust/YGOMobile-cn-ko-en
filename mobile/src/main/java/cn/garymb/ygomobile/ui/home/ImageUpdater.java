@@ -1,5 +1,6 @@
 package cn.garymb.ygomobile.ui.home;
 
+import android.annotation.SuppressLint;
 import android.content.DialogInterface;
 import android.util.Log;
 import android.util.SparseArray;
@@ -25,6 +26,7 @@ import cn.garymb.ygomobile.ui.activities.BaseActivity;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 import ocgcore.enums.CardType;
@@ -34,11 +36,11 @@ import ocgcore.enums.CardType;
  */
 
 public class ImageUpdater implements DialogInterface.OnCancelListener {
-    private BaseActivity mContext;
+    private final BaseActivity mContext;
     private final static int SubThreads = 4;
     private int mDownloading = 0;
     private final List<Item> mCardStatus = new ArrayList<>();
-    private ExecutorService mExecutorService = Executors.newFixedThreadPool(SubThreads);
+    private final ExecutorService mExecutorService = Executors.newFixedThreadPool(SubThreads);
     private DialogPlus mDialog;
     private int mIndex;
     private int mCount;
@@ -309,6 +311,7 @@ public class ImageUpdater implements DialogInterface.OnCancelListener {
         }
     }
 
+    @SuppressLint("StringFormatInvalid")
     private void onEnd() {
         synchronized (mCardStatus) {
             mCardStatus.clear();
@@ -326,9 +329,9 @@ public class ImageUpdater implements DialogInterface.OnCancelListener {
         }
         VUiKit.post(() -> {
             if (mError == 0) {
-                mContext.showToast(R.string.downloading_images_ok, Toast.LENGTH_SHORT);
+                YGOUtil.show(R.string.downloading_images_ok);
             } else {
-                mContext.showToast(mContext.getString(R.string.download_image_error, mError), Toast.LENGTH_SHORT);
+                YGOUtil.show(mContext.getString(R.string.download_image_error, mError), Toast.LENGTH_SHORT);
             }
         });
     }

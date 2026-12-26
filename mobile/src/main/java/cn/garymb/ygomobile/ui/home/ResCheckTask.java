@@ -43,6 +43,8 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     public static final int ERROR_COPY = -2;
     public static final int ERROR_CORE_CONFIG_LOST = -3;
     private static final String TAG = "ResCheckTask";
+    /** 进程级“正在检查”计数，供进对局前的闸门判断资源是否就绪 */
+    private static final java.util.concurrent.atomic.AtomicInteger sRunningChecks = new java.util.concurrent.atomic.AtomicInteger();
     protected int mError = ERROR_NONE;
     private AppsSettings mSettings;
     private Context mContext;
@@ -61,6 +63,10 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         LogUtil.time(TAG, "2.8");
 //        checkWindbot();
         LogUtil.time(TAG, "2.9");
+    }
+
+    public static boolean isCheckRunning() {
+        return sRunningChecks.get() > 0;
     }
 
     public static String getDatapath(String path) {
@@ -137,6 +143,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     @Override
     protected void onPreExecute() {
         super.onPreExecute();
+        sRunningChecks.incrementAndGet();
 //        dialog = DialogUtils.getInstance(mContext);
 //        dialog.dialogj1( null, mContext.getString(R.string.check_res));
         int vercode = SystemUtils.getVersion(mContext);
@@ -149,6 +156,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     @Override
     protected void onPostExecute(final Integer result) {
         super.onPostExecute(result);
+        sRunningChecks.decrementAndGet();
         //关闭异常
 //        if (dialog.getDialog().isShowing()) {
 //            try {

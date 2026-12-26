@@ -38,6 +38,7 @@ import cn.garymb.ygomobile.utils.DeckUtil;
 
 public class MyCard {
 
+    public static final String ARG_MC_NAME = "name";
     public static final String mHomeUrl = "https://mycard.world/mobile/";
     private static final String mArenaUrl = "https://mycard.world/ygopro/arena/";
     public static final String mCommunityReportUrl = "https://ygobbs2.com/t/bug%E5%8F%8D%E9%A6%88/";

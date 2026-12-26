@@ -1,0 +1,722 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+    顶部 TabLayout 限半宽（左侧），下方 body 用 FrameLayout 在两套内容间整页切换：
+      - layout_bot_puzzle：人机/残局共享布局（恢复修改前结构：左列 AI/残局列表 + 右列信息/卡组/规则/复选框/按钮，
+        切 tab 靠换 adapter 与逐个可见性 toggling，不拆成两套）。
+      - layout_solo：纯单人模式(左右互搏)——结构对齐 popup_window_create_host，但去掉
+        纯单人模式复选框、主机名称+EditText、主机密码+EditText；确定=建局域网纯单人模式。
+        为避免与上面人机/残局共享控件的 id 冲突，本区所有控件用 solo_ 前缀独立命名。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/window2"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <!-- 模式选择Tab：限半宽并左对齐（回到原本只有页面宽度一半） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/tab_layout_mode"
+            android:layout_width="0dp"
+            android:layout_height="20dp"
+            android:layout_weight="1"
+            app:tabGravity="fill"
+            app:tabMode="fixed"
+            app:tabSelectedTextColor="@color/white"
+            app:tabTextAppearance="@style/bot_duel_tab_layout"
+            app:tabTextColor="@color/grayDark2" />
+
+        <!-- 右侧等分占位，使 TabLayout 只占页面宽度一半 -->
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="6dp"
+        android:layout_weight="1">
+
+        <!-- ============ 人机/残局共享区（修改前结构） ============ -->
+        <LinearLayout
+            android:id="@+id/layout_bot_puzzle"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone"
+            android:orientation="vertical">
+
+        <!-- 上部两列：模式列表 + AI 信息/开局参数/选项与按钮（决斗模式、基本分、手卡、抽卡均已并入右列） -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- 左侧：模式列表（人机/残局共用同一 ListView，切 tab 换 adapter） -->
+            <ListView
+            android:id="@+id/lv_bot_list"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.55"
+            android:background="@drawable/ygopro_base_background" />
+
+            <!-- 右侧：AI信息和设置 -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="0.45"
+                android:orientation="vertical">
+
+                <!-- AI 信息区：设置区新增两行后压缩占比，描述仍可显数行 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="0.8"
+                    android:orientation="vertical">
+
+                    <!-- AI信息标题 -->
+                    <TextView
+                        android:id="@+id/tv_bot_info_header"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="5dp"
+                        android:text="人机信息："
+                        android:textColor="@color/white"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <!-- AI描述 -->
+                    <TextView
+                        android:id="@+id/tv_bot_desc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:lineSpacingExtra="4dp"
+                        android:text="人机卡组由你选择。随缘出牌。暂不支持使用扩展卡。"
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <!-- 设置区四行：行1 初始基本分 + P2 卡组按钮；行2 初始手卡数 + 每回合抽卡数；
+                     行3 决斗模式 + 规则选择（残局专属“回卡顶”复选框同在行3，此时两个 Spinner 均 GONE 使其占满整行）；
+                     行4 选项复选框 + 确定/退出 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1.9"
+                    android:orientation="vertical">
+
+                    <!-- 行1：初始基本分（仅人机页） + 选择卡组按钮 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/layout_bot_start_lp"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/bot_tv_start_lp_label"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="初始基本分："
+                                android:textColor="@color/white"
+                                android:textSize="8sp" />
+
+                            <EditText
+                                android:id="@+id/bot_et_start_lp"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/ygopro_base_background"
+                                android:gravity="center"
+                                android:inputType="number"
+                                android:text="8000"
+                                android:textColor="@color/white"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+
+                        <!-- P2 卡组选择：与人机页初始基本分同行，上方同样带提示文本；
+                             仅在选中支持自选卡组的人机时整块显示（提示文字与按钮同隐同显） -->
+                        <LinearLayout
+                            android:id="@+id/layout_bot_p2_deck"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/bot_tv_p2_deck_label"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="P2卡组："
+                                android:textColor="@color/white"
+                                android:textSize="8sp" />
+
+                            <Button
+                                android:id="@+id/btn_select_deck"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/button3_bg"
+                                android:text="@string/select_deck"
+                                android:textAllCaps="false"
+                                android:textColor="@color/white"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- 行2：初始手卡数 + 每回合抽卡数（仅人机页，整行随残局隐藏） -->
+                    <LinearLayout
+                        android:id="@+id/layout_bot_hand_draw"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/bot_tv_start_hand_label"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="初始手卡数："
+                                android:textColor="@color/white"
+                                android:textSize="8sp" />
+
+                            <EditText
+                                android:id="@+id/bot_et_start_hand"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/ygopro_base_background"
+                                android:gravity="center"
+                                android:inputType="number"
+                                android:text="5"
+                                android:textColor="@color/white"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/bot_tv_draw_count_label"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="每回合抽卡："
+                                android:textColor="@color/white"
+                                android:textSize="8sp" />
+
+                            <EditText
+                                android:id="@+id/bot_et_draw_count"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/ygopro_base_background"
+                                android:gravity="center"
+                                android:inputType="number"
+                                android:text="1"
+                                android:textColor="@color/white"
+                                android:textSize="10sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- 行3：决斗模式 + 规则选择 同一行（与输入框同样文本在上）；残局专属"不洗切时回卡顶"
+                         复选框也在本行，残局模式两个参数整块 GONE、复选框即占满整行（与修改前同一口径） -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_marginBottom="2dp"
+                        android:layout_marginStart="5dp"
+                        android:layout_weight="1"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/layout_bot_duel_mode"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/bot_tv_duel_mode_label"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="决斗模式："
+                                android:textColor="@color/white"
+                                android:textSize="8sp" />
+
+                            <Spinner
+                                android:id="@+id/bot_spinner_duel_mode"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/ygopro_spinner" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/layout_bot_rule"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/bot_tv_rule_label"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="规则："
+                                android:textColor="@color/white"
+                                android:textSize="8sp" />
+
+                            <Spinner
+                                android:id="@+id/spinner_rule"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/ygopro_spinner" />
+                        </LinearLayout>
+
+                        <CheckBox
+                            android:id="@+id/chk_return_to_top"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:checked="false"
+                            android:textColor="@color/white"
+                            android:textSize="9dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="2"
+                        android:orientation="horizontal">
+
+                        <!-- 选项复选框 -->
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <CheckBox
+                                android:id="@+id/chk_ai_only_scissors"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:checked="false"
+                                android:text="AI只出剪刀"
+                                android:textColor="@color/white"
+                                android:textSize="9dp" />
+
+                            <CheckBox
+                                android:id="@+id/chk_no_check_deck"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_marginVertical="2dp"
+                                android:layout_weight="1"
+                                android:checked="false"
+                                android:text="不检查卡组"
+                                android:textColor="@color/white"
+                                android:textSize="9dp" />
+
+                            <CheckBox
+                                android:id="@+id/chk_no_shuffle_deck"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:checked="false"
+                                android:text="不洗切卡组"
+                                android:textColor="@color/white"
+                                android:textSize="9dp" />
+                        </LinearLayout>
+
+                        <!-- 按钮区域 -->
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_gravity="bottom"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <Button
+                                android:id="@+id/btn_start_bot_duel"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_marginBottom="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/button3_bg"
+                                android:text="@string/OK"
+                                android:textColor="@color/white"
+                                android:textSize="12sp" />
+
+                            <Button
+                                android:id="@+id/btn_exit_bot"
+                                android:layout_width="match_parent"
+                                android:layout_height="0dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/button3_bg"
+                                android:text="@string/quit"
+                                android:textColor="@color/white"
+                                android:textSize="12sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        </LinearLayout>
+
+        <!-- ============ 纯单人模式(左右互搏)区：对齐 create_host 布局，去掉 solo 勾选/主机名/主机密 ============ -->
+        <LinearLayout
+            android:id="@+id/layout_solo"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:layout_marginEnd="5dp"
+            android:visibility="visible">
+
+            <!-- 行1：禁限卡表 / 规则（文本在上、控件在下） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginBottom="5dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/solo_tv_banlist_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left|center_vertical"
+                        android:text="禁限卡表："
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+
+                    <Spinner
+                        android:id="@+id/solo_spinner_banlist"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ygopro_spinner" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/solo_tv_rule_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left|center_vertical"
+                        android:text="规则："
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+
+                    <Spinner
+                        android:id="@+id/solo_spinner_rule"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ygopro_spinner" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 行2：卡片允许 / 初始基本分（文本在上、控件在下） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginBottom="5dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/solo_tv_card_allowed_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left|center_vertical"
+                        android:text="卡片允许："
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+
+                    <Spinner
+                        android:id="@+id/solo_spinner_card_allowed"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ygopro_spinner" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/solo_tv_start_lp_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left|center_vertical"
+                        android:text="初始基本分："
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+
+                    <EditText
+                        android:id="@+id/solo_et_start_lp"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ygopro_base_background"
+                        android:gravity="center"
+                        android:inputType="number"
+                        android:text="8000"
+                        android:textColor="#FFFFFF" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 行3：决斗模式 / 初始手卡数（文本在上、控件在下） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginBottom="5dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/solo_tv_duel_mode_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left|center_vertical"
+                        android:text="决斗模式："
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+
+                    <Spinner
+                        android:id="@+id/solo_spinner_duel_mode"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ygopro_spinner" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/solo_tv_start_hand_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left|center_vertical"
+                        android:text="初始手卡数："
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+
+                    <EditText
+                        android:id="@+id/solo_et_start_hand"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ygopro_base_background"
+                        android:gravity="center"
+                        android:inputType="number"
+                        android:text="5"
+                        android:textColor="#FFFFFF" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 行4：每回合时间（纯单人不需要，留空占位） / 每回合抽卡（文本在上、控件在下） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginBottom="4dp"
+                android:layout_weight="1"
+                android:orientation="horizontal">
+
+                <!-- 纯单人模式无回合时间选择（固定无限），左半留空占位，保留抽卡项在右半的布局位置 -->
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/solo_tv_draw_count_label"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="left|center_vertical"
+                        android:text="每回合抽卡："
+                        android:textColor="@color/white"
+                        android:textSize="10sp" />
+
+                    <EditText
+                        android:id="@+id/solo_et_draw_count"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginTop="2dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/ygopro_base_background"
+                        android:gravity="center"
+                        android:inputType="number"
+                        android:text="1"
+                        android:textColor="#FFFFFF" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 行5：三个勾选项分三行竖排（决斗模式 spinner 正下方）：不检查卡组 / 不洗切卡组 /
+                 不自动显示对方卡片信息；右侧确定/退出按钮列不变。
+                 weight 取 1.76：计入行1~4 的底部边距（5/5/5/4dp）与行5 顶部边距10dp 后，
+                 行5 顶部与高度约等于人机/残局行4（按钮区，约页高 72% 起、28% 高），
+                 三种模式按钮位置与高度一致（此前 1.57 偏低且按钮区略矮） -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="10dp"
+                android:layout_weight="1.76"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="3.5"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical">
+
+                    <CheckBox
+                        android:id="@+id/solo_chk_no_check_deck"
+                        android:layout_width="wrap_content"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:text="不检查卡组"
+                        android:textColor="@color/white"
+                        android:textSize="12sp" />
+
+                    <CheckBox
+                        android:id="@+id/solo_chk_no_shuffle_deck"
+                        android:layout_width="wrap_content"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:text="不洗切卡组"
+                        android:textColor="@color/white"
+                        android:textSize="12sp" />
+
+                    <!-- 勾选后本局按「当前回合方视角」下发局面：对方手卡保持背面，
+                         其场上盖放/额外/卡组/除外区里侧卡码与信息不再可见 -->
+                    <CheckBox
+                        android:id="@+id/solo_chk_hide_opponent_info"
+                        android:layout_width="wrap_content"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:text="不自动显示对方卡片信息"
+                        android:textColor="@color/white"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- 行6：确定 + 退出（建局域网纯单人模式） -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical">
+
+                    <Button
+                        android:id="@+id/solo_btn_confirm"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_gravity="center"
+                        android:layout_marginBottom="5dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/button3_bg"
+                        android:text="@string/OK"
+                        android:textColor="@color/white"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/solo_btn_cancel"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_gravity="center"
+                        android:layout_weight="1"
+                        android:background="@drawable/button3_bg"
+                        android:text="@string/quit"
+                        android:textColor="@color/white"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

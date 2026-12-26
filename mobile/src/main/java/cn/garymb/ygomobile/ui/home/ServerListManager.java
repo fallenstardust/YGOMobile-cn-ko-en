@@ -1,5 +1,6 @@
 package cn.garymb.ygomobile.ui.home;
 
+import static cn.garymb.ygomobile.Constants.ASSET_SERVER_LIST;
 
 import android.content.Context;
 import android.text.TextUtils;
@@ -15,8 +16,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Collections;
 
-import androidx.recyclerview.widget.ItemTouchHelper;
-import androidx.recyclerview.widget.RecyclerView;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.bean.ServerInfo;
 import cn.garymb.ygomobile.bean.ServerList;
@@ -27,12 +26,12 @@ import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.SystemUtils;
 import cn.garymb.ygomobile.utils.XmlUtils;
-
-import static cn.garymb.ygomobile.Constants.ASSET_SERVER_LIST;
+import cn.garymb.ygomobile.utils.YGOUtil;
+import ocgcore.StringManager;
 
 public class ServerListManager {
-    private ServerListAdapter mAdapter;
-    private Context mContext;
+    private final ServerListAdapter mAdapter;
+    private final Context mContext;
     private final File xmlFile;
 
     public ServerListManager(Context context, ServerListAdapter adapter) {
@@ -47,10 +46,14 @@ public class ServerListManager {
 
     public void syncLoadData() {
         VUiKit.defer().when(() -> {
-            ServerList assetList = readList(getContext().getAssets().open(ASSET_SERVER_LIST));
-            ServerList fileList = xmlFile.exists() ? readList(new FileInputStream(xmlFile)) : null;
+            ServerList assetList = readList(getContext().getAssets().open(ASSET_SERVER_LIST));//程序asset文件夹下的serverlist.xml
+            ServerList fileList = xmlFile.exists() ? readList(new FileInputStream(xmlFile)) : null;//文件系统中的server-list.xml
             if (fileList == null) {
                 return assetList;
+            }
+            if (assetList == null) {
+                /* 内置资源解析失败时无从比较版本号，以本地文件为准 */
+                return fileList;
             }
             if (fileList.getVercode() < assetList.getVercode()) {
                 xmlFile.delete();
@@ -113,6 +116,7 @@ public class ServerListManager {
             ServerInfo serverInfo = mAdapter.getItem(position);
             if (serverInfo != null) {
                 editViewHolder.serverName.setText(serverInfo.getName());
+                editViewHolder.serverDesc.setText(serverInfo.getDesc());
                 editViewHolder.serverIp.setText(serverInfo.getServerAddr());
                 editViewHolder.userName.setText(serverInfo.getPlayerName());
                 editViewHolder.serverPort.setText(String.valueOf(serverInfo.getPort()));
@@ -121,20 +125,20 @@ public class ServerListManager {
         }
         dialog.setLeftButtonListener((dlg, v) -> {
             //保存
-            String serverName = "" + editViewHolder.serverName.getText();
             ServerInfo info;
             if (!isAdd) {
                 info = mAdapter.getItem(position);
             } else {
                 info = new ServerInfo();
             }
-            info.setName("" + serverName);
-            info.setServerAddr("" + editViewHolder.serverIp.getText());
-            info.setPlayerName("" + editViewHolder.userName.getText());
+            info.setName(("" + editViewHolder.serverName.getText()).trim());
+            info.setDesc(("" + editViewHolder.serverDesc.getText()).trim());
+            info.setServerAddr(("" + editViewHolder.serverIp.getText()).trim());
+            info.setPlayerName(("" + editViewHolder.userName.getText()).trim());
             if (TextUtils.isEmpty(info.getName())
                     || TextUtils.isEmpty(info.getServerAddr())
                     || TextUtils.isEmpty(editViewHolder.serverPort.getText())) {
-                Toast.makeText(getContext(), R.string.server_is_exist, Toast.LENGTH_SHORT).show();
+                YGOUtil.show(R.string.server_is_exist);
                 return;
             }
             if (isAdd) {

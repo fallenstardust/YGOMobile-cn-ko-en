@@ -7,7 +7,6 @@ import android.os.Parcel;
 import android.os.Parcelable;
 import android.text.TextUtils;
 
-
 import com.ourygo.lib.duelassistant.util.YGODAUtil;
 
 import java.io.File;
@@ -45,6 +44,15 @@ public class Deck implements Parcelable {
      */
     private boolean isCompleteDeck = true;
 
+    /**
+     * 卡组广场用的卡组id，可以为空
+     */
+    public String deckId = null;
+    /**
+     * 卡组广场用的用户id，可以为空
+     */
+    public Integer userId = null;
+
     public Deck() {
         mainlist = new ArrayList<>();
         extraList = new ArrayList<>();
@@ -70,7 +78,6 @@ public class Deck implements Parcelable {
         this.name = name;
     }
 
-
     protected Deck(Parcel in) {
         this.name = in.readString();
         this.mainlist = new ArrayList<Integer>();
@@ -82,7 +89,14 @@ public class Deck implements Parcelable {
     }
 
     public Uri toUri() {
-        return YGODAUtil.toUri(mainlist,extraList,sideList,null);
+        Map<String,String> map=new HashMap<>();
+        String deckName = name;
+        int ydkIndex = deckName.indexOf(YDK_FILE_EX);
+        if (ydkIndex != -1) {
+            deckName = deckName.substring(0, ydkIndex);
+        }
+        map.put(Constants.QUERY_NAME, deckName);
+        return YGODAUtil.toUri(mainlist,extraList,sideList,map);
     }
 
     public void setCompleteDeck(boolean completeDeck) {
@@ -183,5 +197,13 @@ public class Deck implements Parcelable {
         dest.writeList(this.mainlist);
         dest.writeList(this.extraList);
         dest.writeList(this.sideList);
+    }
+
+    public void setDeckId(String id) {
+        deckId = id;
+    }
+
+    public void setUserId(Integer id) {
+        userId = id;
     }
 }

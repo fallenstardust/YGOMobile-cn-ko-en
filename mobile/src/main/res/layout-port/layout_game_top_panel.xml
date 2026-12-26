@@ -1,0 +1,633 @@
+<?xml version="1.0" encoding="utf-8"?><!-- 竖屏顶部面板 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layout_game_top_panel"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/ygopro_base_background"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <!-- 卡片详情栏（点击/长按场上、手卡、墓地、除外、额外、卡组卡片时显示）：
+         名称显示到卡图和其余详情的上方（垂直：名称行 → 下方[卡图 | 属性/等级/字段/效果文]） -->
+    <LinearLayout
+        android:id="@+id/layout_card_detail"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:padding="2dp"
+        android:visibility="gone">
+
+        <!-- 卡名行 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_sci_fi_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <!-- 收藏按钮（用户规格）：与 dialog_cardinfo 的 image_fav 同款 selector_favorite，
+                 选中态由 CardInfoBinder 随当前展示卡刷新，点击添加/取消收藏 -->
+            <ImageView
+                android:id="@+id/image_fav"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="2dp"
+                android:contentDescription="@string/my_favorites"
+                android:scaleType="fitCenter"
+                android:src="@drawable/selector_favorite" />
+
+            <TextView
+                android:id="@+id/tv_card_name"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:padding="2dp"
+                android:text="Unknown[999999999]"
+                android:textColor="@color/white"
+                android:textIsSelectable="true"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <!-- 关联卡片入口：卡名行最右侧（与横屏 layout_card_detail_panel 同 ID）：点击后按当前卡的
+                 字段/卡名/描述关键词聚合关联卡，决斗态弹关键词列表、卡组编辑态填搜索结果列表；无关联卡时 invisible -->
+            <ImageButton
+                android:id="@+id/btn_related_cards"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="2dp"
+                android:background="@drawable/list_item_bg"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_related"
+                android:visibility="invisible" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/iv_card_image"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:adjustViewBounds="true"
+                android:scaleType="fitCenter"
+                android:src="@drawable/unknown" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/window3"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="left"
+                        android:orientation="vertical">
+
+                        <!-- 属性种族/等级攻守/字段：与卡名同口径支持长按选中文本 -->
+                        <TextView
+                            android:id="@+id/tv_card_attr"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="[怪兽|效果] 种族/属性"
+                            android:textColor="@color/holo_green_bright"
+                            android:textIsSelectable="true"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/tv_card_level"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="[★13] 5000/5000"
+                            android:textColor="@color/yellow"
+                            android:textIsSelectable="true"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/tv_card_setname"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="字段：????"
+                            android:textColor="@color/holo_orange_bright"
+                            android:textIsSelectable="true"
+                            android:textSize="10sp"
+                            android:visibility="visible" />
+                    </LinearLayout>
+                </FrameLayout>
+
+                <!-- 效果文本滚动区：用 FadingEdgeScrollView 做上下边缘虚化渐变（用户规格：
+                     未滚到顶/底时对应边缘文字渐隐，到顶/到底取消该侧渐变） -->
+                <cn.garymb.ygomobile.ui.widget.FadingEdgeScrollView
+                    android:id="@+id/sv_card_desc"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_weight="1">
+
+                    <!-- 效果文本长按选中：setMovementMethod(LinkMovementMethod) 由 CardInfoBinder
+                         在铺标记文本时设置，关键词点击与长按选词共存；呼吸重建帧在选择期间跳过。
+                         ScrollView 直接子 View 高度必须 wrap_content（match_parent 会限成视口高，
+                         过长文本下半截会被 TextView 自己裁掉、永远滚不出来） -->
+                    <TextView
+                        android:id="@+id/tv_card_desc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/white"
+                        android:textIsSelectable="true"
+                        android:textSize="10sp" />
+                </cn.garymb.ygomobile.ui.widget.FadingEdgeScrollView>
+
+                <!-- 多语言卡详 tab（用户规格：效果详情下方 6 种语言切换显示卡名/属性/种族/
+                     类型/字段/效果文本）：顺序对齐 MultiLangData.TAB_ORDER（中/日/韩/英/西/葡），
+                     与横屏 layout_card_detail_panel 同 ID；选中态与未就绪半透明由
+                     CardInfoBinder.refreshLangTabs 点亮 -->
+                <LinearLayout
+                    android:id="@+id/layout_card_lang_tabs"
+                    android:layout_width="match_parent"
+                    android:layout_height="18dp"
+                    android:layout_marginTop="2dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_0"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="中"
+                        android:textColor="@color/white"
+                        android:textSize="8sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_1"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="日"
+                        android:textColor="@color/white"
+                        android:textSize="8sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_2"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="한"
+                        android:textColor="@color/white"
+                        android:textSize="8sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_3"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="EN"
+                        android:textColor="@color/white"
+                        android:textSize="8sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_4"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="ES"
+                        android:textColor="@color/white"
+                        android:textSize="8sp" />
+
+                    <TextView
+                        android:id="@+id/btn_card_lang_5"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1"
+                        android:layout_marginStart="1dp"
+                        android:background="@drawable/button_radius_black_transparents"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:text="PT"
+                        android:textColor="@color/white"
+                        android:textSize="8sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 时点/录像/卡组按钮行：三组同位互斥（layout_bottom_actions ↔
+         layout_replay_control ↔ layout_deck_control），各按钮 0dp+weight=1 且组 weightSum=6
+         ——三组按最大按钮数量（6）统一等分屏宽，每格宽度与当前可见按钮数无关
+         （minWidth=0 取消 Button 默认 88dp 下限；gone 按钮不占格，invisible 占格） -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="2dp"
+        android:clipChildren="false">
+
+        <!-- 时点按钮（投降/时点控制） -->
+        <LinearLayout
+            android:id="@+id/layout_bottom_actions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:orientation="horizontal"
+            android:weightSum="5"
+            android:visibility="visible">
+
+            <Button
+                android:id="@+id/btn_surrender"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="投降"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_ignore_timing"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="忽略时点"
+                android:textColor="@color/white"
+                android:textSize="9sp"
+                android:visibility="invisible" />
+
+            <Button
+                android:id="@+id/btn_show_timing"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="显示时点"
+                android:textColor="@color/white"
+                android:textSize="9sp"
+                android:visibility="invisible" />
+
+            <Button
+                android:id="@+id/btn_available_timing"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="可用时点"
+                android:textColor="@color/white"
+                android:textSize="9sp"
+                android:visibility="invisible" />
+
+            <FrameLayout
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1">
+
+                <Button
+                    android:id="@+id/btn_shuffle_hand"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minWidth="0dp"
+                    android:background="@drawable/button3_bg"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="洗切手卡"
+                    android:textColor="@color/white"
+                    android:textSize="9sp"
+                    android:visibility="invisible" />
+
+                <Button
+                    android:id="@+id/btn_cancel_or_finish"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minWidth="0dp"
+                    android:background="@drawable/button3_bg"
+                    android:paddingStart="2dp"
+                    android:paddingEnd="2dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="完成选择"
+                    android:textColor="@color/white"
+                    android:textSize="9sp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- 录像控制按钮 -->
+        <LinearLayout
+            android:id="@+id/layout_replay_control"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:orientation="horizontal"
+            android:weightSum="6"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btn_replay_play"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="播放"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_replay_pause"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="暂停"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_replay_last"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="上一步"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_replay_next"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="下一步"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_replay_shuffle"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="切换视角"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_replay_quit"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="退出"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+        </LinearLayout>
+
+        <!-- 观战控制按钮集：平时隐藏，仅观战时显示（代替录像控制条的切换视角/退出），
+             含跳到当前/切换视角/退出（对齐需求5：观战者可一键跳到最新决斗局面）；
+             与 layout_replay_control 同位互斥，weightSum=3 等分屏宽 -->
+        <LinearLayout
+            android:id="@+id/layout_spectator_control"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:orientation="horizontal"
+            android:weightSum="3"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btn_spectator_skip"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/spectator_skip_to_current"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_spectator_swap"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="切换视角"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_spectator_quit"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="退出"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+        </LinearLayout>
+
+        <!-- 卡组操作按钮 -->
+        <LinearLayout
+            android:id="@+id/layout_deck_control"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:orientation="horizontal"
+            android:weightSum="6"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btn_deck_exit"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/quit"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_deck_shuffle"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/unsort"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_deck_sort"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/sort"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_deck_clear"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="2dp"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/clear_deck"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+
+            <Button
+                android:id="@+id/btn_deck_delete"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:minWidth="0dp"
+                android:background="@drawable/button3_bg"
+                android:paddingStart="2dp"
+                android:paddingEnd="2dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="@string/delete"
+                android:textColor="@color/white"
+                android:textSize="9sp" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

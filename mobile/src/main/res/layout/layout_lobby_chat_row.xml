@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    大厅（等待界面）聊天行：4 按钮（设置/音乐开关/表情/聊天开关）+ 聊天输入框。
+
+    装进等待弹窗（PlayerWaitingDialog）自己的窗口：由 PlayerWaitingDialogMid#attachPwChatRow
+    在本布局 inflate 后作为弹窗包装层（铺满弹窗窗口的 DragFrameLayout）的底部子视图加入，
+    gravity=BOTTOM——无键盘时即屏幕最底缘（与决斗底部行同位），面板居中区域位于其上方。
+
+    为什么必须与弹窗同窗：窗口获焦 + ADJUST_RESIZE 后，输入法抬起时系统把整个弹窗窗口连同
+    聊天行、面板一起压到键盘之上（行随窗口底缘上移、面板在剩余区域重新居中），二者同帧
+    抬高，弹窗永远不可能盖住聊天行；行另登记为包装层「钉底子视图」，拖拽只移动面板、行不动。
+
+    id 使用 _pw_lobby_ 前缀，不与决斗行的 et_chat_input / btn_settings 等混用：
+    两棵树共存，findViewById 互不串用。
+
+    按钮宽度取 @dimen/lobby_chat_row_height（竖屏 30dp / 横屏 25dp）成方形。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layout_pw_chat_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp">
+
+    <ImageButton
+        android:id="@+id/btn_pw_lobby_settings"
+        android:layout_width="@dimen/lobby_chat_row_height"
+        android:layout_height="@dimen/lobby_chat_row_height"
+        android:adjustViewBounds="true"
+        android:background="@drawable/btn_sci_fi_bg"
+        android:contentDescription="@null"
+        android:padding="3dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/setting" />
+
+    <ImageButton
+        android:id="@+id/btn_pw_lobby_sound"
+        android:layout_width="@dimen/lobby_chat_row_height"
+        android:layout_height="@dimen/lobby_chat_row_height"
+        android:layout_marginStart="@dimen/lobby_chat_row_btn_gap"
+        android:adjustViewBounds="true"
+        android:background="@drawable/btn_sci_fi_bg"
+        android:contentDescription="@null"
+        android:padding="3dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_volume_on" />
+
+    <!-- 表情：与另三键同色系（tint 统一青绿色，皮肤矢量图本身是白色） -->
+    <ImageButton
+        android:id="@+id/btn_pw_lobby_emote"
+        android:layout_width="@dimen/lobby_chat_row_height"
+        android:layout_height="@dimen/lobby_chat_row_height"
+        android:layout_marginStart="@dimen/lobby_chat_row_btn_gap"
+        android:adjustViewBounds="true"
+        android:background="@drawable/btn_sci_fi_bg"
+        android:contentDescription="@null"
+        android:padding="3dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_emoticon"
+        android:tint="#CC03FBF9" />
+
+    <ImageButton
+        android:id="@+id/btn_pw_lobby_chat"
+        android:layout_width="@dimen/lobby_chat_row_height"
+        android:layout_height="@dimen/lobby_chat_row_height"
+        android:layout_marginStart="@dimen/lobby_chat_row_btn_gap"
+        android:adjustViewBounds="true"
+        android:background="@drawable/btn_sci_fi_bg"
+        android:contentDescription="@null"
+        android:padding="3dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/rename" />
+
+    <!--
+        聊天输入框：minWidth/minHeight 归零，否则 EditText 默认最小高（约 48dp）会把
+        行高顶起；flagNoExtractUi 防横屏全屏输入法盖住整屏。停用聊天时由代码切成检索态
+        （背景下横线 + 文字阴影 + 搜索动作键），与决斗行同一形态。
+    -->
+    <EditText
+        android:id="@+id/et_pw_lobby_chat_input"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/lobby_chat_row_height"
+        android:layout_weight="1"
+        android:layout_marginStart="4dp"
+        android:background="@drawable/ygopro_base_background"
+        android:gravity="center_vertical"
+        android:imeOptions="actionSend|flagNoExtractUi"
+        android:inputType="text"
+        android:maxLines="1"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        android:textColor="@color/white"
+        android:textSize="9sp" />
+</LinearLayout>

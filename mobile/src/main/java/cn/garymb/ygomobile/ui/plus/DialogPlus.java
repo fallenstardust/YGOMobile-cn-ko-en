@@ -14,19 +14,19 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import androidx.annotation.Nullable;
+
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.widget.WebViewPlus;
 
 public class DialogPlus extends Dialog {
-    public static final int TYPE_KEYGUARD = WindowManager.LayoutParams.FIRST_SYSTEM_WINDOW + 4;
-    private Context context;
-    private LayoutInflater mLayoutInflater;
+    public static final int TYPE_KEYGUARD = FIRST_SYSTEM_WINDOW + 4;
+    private final Context context;
+    private final LayoutInflater mLayoutInflater;
     private View mView;
     //
     private TextView mTitleView;
@@ -35,10 +35,11 @@ public class DialogPlus extends Dialog {
     private Button mLeft;
     private Button mRight;
     private View mContentView;
-    private int mMaxHeight, mMaxWidth;
+    private final int mMaxHeight;
+    private final int mMaxWidth;
     private String mUrl, mHtml;
     private View mCancelLayout, mButtonLayout, mTitleLayout;
-    private View mProgressBar;
+    private final View mProgressBar;
     private WebViewPlus mWebView;
     private final GestureDetector mGestureDetector;
     private GestureDetector.OnGestureListener mOnGestureListener;
@@ -79,9 +80,9 @@ public class DialogPlus extends Dialog {
         return mGestureDetector.onTouchEvent(event);
     }
 
-    public DialogPlus hideButton() {
+    public DialogPlus hideButton(boolean hide) {
         if (mButtonLayout != null) {
-            mButtonLayout.setVisibility(View.GONE);
+            mButtonLayout.setVisibility(hide ? View.GONE : View.VISIBLE);
         }
         return this;
     }
@@ -162,7 +163,7 @@ public class DialogPlus extends Dialog {
         dialog.setCancelable(cancelable);
         dialog.setCanceledOnTouchOutside(cancelable);
         dialog.setOnCancelListener(cancelListener);
-        dialog.hideButton();
+        dialog.hideButton(true);
         dialog.showProgressBar();
 //        dialog.getWindow().setType(TYPE_KEYGUARD);
         dialog.show();
@@ -303,11 +304,11 @@ public class DialogPlus extends Dialog {
     }
 
     private <T extends View> T $(int id) {
-        return (T) mView.findViewById(id);
+        return mView.findViewById(id);
     }
 
     public <T extends View> T bind(int id) {
-        return (T) mContentView.findViewById(id);
+        return mContentView.findViewById(id);
     }
 
     public View getContentView() {
@@ -342,10 +343,21 @@ public class DialogPlus extends Dialog {
         return this;
     }
 
+        /**
+     * 加载指定URL并设置背景颜色
+     * @param url 要加载的网页地址
+     * @param bgColor WebView的背景颜色
+     * @return 返回当前DialogPlus实例，支持链式调用
+     */
     public DialogPlus loadUrl(String url, int bgColor) {
+        // 初始化WebView并设置背景色
         if (mWebView == null) {
             mWebView = initWebView();
             mWebView.setBackgroundColor(bgColor);
+            // 启用 JavaScript 来支持版本号、语言等信息的注入
+            mWebView.getSettings().setJavaScriptEnabled(true);
+            // 添加 JavaScript 接口（AppInterface）
+            mWebView.addAppJavaScriptInterface();
         }
         mUrl = url;
         return this;

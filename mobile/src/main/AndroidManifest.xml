@@ -93,6 +93,14 @@
             android:name="cn.garymb.ygomobile.YGOMobileActivity"
             android:theme="@style/AppTheme.Game"
             tools:replace="android:theme" />
+        <!-- 原生 ygui 对局界面 -->
+        <activity
+            android:name="cn.garymb.ygomobile.YGOProActivity"
+            android:configChanges="orientation|keyboardHidden|navigation|screenSize|screenLayout|smallestScreenSize|density"
+            android:screenOrientation="user"
+            android:theme="@style/AppTheme.NativeGame"
+            android:launchMode="singleTop"
+            tools:replace="android:theme" />
 
         <activity
             android:name="cn.garymb.ygomobile.ui.file.FileActivity"
@@ -125,6 +133,24 @@
         <activity
             android:name="cn.garymb.ygomobile.ui.activities.PermissionsActivity"
             android:theme="@style/TranslucentTheme" />
+        <activity
+            android:name="cn.garymb.ygomobile.ui.activities.ResourceShareActivity"
+            android:exported="true"
+            android:theme="@style/TranslucentTheme"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="ygomobile.intent.action.SHARE_RESOURCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="ygomobile.intent.action.SAVE_DECK" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="ygomobile.intent.action.SAVE_THEME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity android:name="com.ourygo.ygomobile.ui.activity.ExpansionsSettingActivity" />
         <activity android:name="com.ourygo.ygomobile.ui.activity.UiSettingActivity" />
         <activity android:name="com.ourygo.ygomobile.ui.activity.AboutActivity" />
@@ -154,6 +180,11 @@
             android:exported="false"
             android:grantUriPermissions="true" />
         <provider
+            android:name="cn.garymb.ygomobile.ui.settings.YGOPreferencesProvider"
+            android:authorities="${applicationId}.ui.preference.YGOPreferencesProvider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.gamefiles"
             android:exported="false"
@@ -162,6 +193,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <provider
+            android:name="cn.garymb.ygomobile.AssetShareProvider"
+            android:authorities="${applicationId}.assets"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <!-- 其他应用请求资源分享支持的资源类型最大值，如果增加type应该同时更新该值-->
+        <meta-data
+            android:name="ygomobile.intent.MAX_RESOURCE_TYPE"
+            android:value="4" />
 
         <activity
             android:name="com.ourygo.ygomobile.ui.activity.OYMainActivity"

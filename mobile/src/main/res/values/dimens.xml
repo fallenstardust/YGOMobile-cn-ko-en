@@ -116,5 +116,8 @@
     <dimen name="ui_setting_cover_image_width">88dp</dimen>
     <dimen name="ui_setting_cover_image_height">127dp</dimen>
     <dimen name="setting_item_type_size">12sp</dimen>
-
+    <!-- === merged from master === -->
+    <dimen name="dp_4">4dp</dimen>
+    <dimen name="lobby_chat_row_height">30dp</dimen>
+    <dimen name="lobby_chat_row_btn_gap">2dp</dimen>
 </resources>

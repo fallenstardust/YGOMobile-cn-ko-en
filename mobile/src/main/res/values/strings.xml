@@ -380,4 +380,135 @@
     <string name="download_exception">下载失败</string>
     <string name="app_signature">OURYGO团队出品\n为创造更人性化的决斗而努力</string>
     <string name="duel_mode_tag">双打</string>
+    <!-- === merged from master === -->
+    <string name="settings_game_portrait_orientation">Lock screen in portrait</string>
+    <string name="server_list">Duel Servers</string>
+    <string name="server_desc">Note:</string>
+    <string name="optional_info">optional info</string>
+    <string name="script_loading_progress">Loading card scripts (%1$s) %2$d%%</string>
+    <string name="script_loading_stage_script">script archive</string>
+    <string name="script_loading_stage_cdb">card database</string>
+    <string name="script_loading_stage_engine">card data &amp; scripts</string>
+    <string name="script_loading_failed">Card scripts failed to load. Exit and retry.</string>
+    <string name="tip_drag_main_full" formatted="false">Main deck is full (max %d)</string>
+    <string name="tip_drag_extra_full" formatted="false">Extra deck is full (max %d)</string>
+    <string name="tip_drag_side_full" formatted="false">Side deck is full (max %d)</string>
+    <string name="tip_drag_extra_in_main">Extra deck cards can not be placed in the main deck</string>
+    <string name="tip_drag_normal_in_extra">Normal cards can not be placed in the extra deck</string>
+    <string name="batch_delete_done" formatted="false">%d cards deleted</string>
+    <string name="batch_mode_exit">Batch</string>
+    <string name="solo_mode">Solo Mode</string>
+    <string name="solo_hide_opponent_info">Hide opponent card info</string>
+    <string name="bot_p2_deck_label">P2 Deck:</string>
+    <string name="lp_tip_teammate">Teammate: %1$s</string>
+    <string name="lp_tip_acting">(acting)</string>
+    <string name="bot_tag_max_select">TAG mode allows up to 3 AI opponents. Tap a selected item to cancel it before swapping.</string>
+    <string name="bot_favorite_added">Favorited %1$s, moved to the top of the list</string>
+    <string name="bot_favorite_removed">Removed %1$s from favorites, returned to its original position</string>
+    <string name="deck_discard_switch_tip">This will discard the changes to the current deck, continue?</string>
+    <string name="ask_idle_cmd_label">Ask before summon, set and Pendulum activation</string>
+    <string name="ask_cmd_summon_confirm" formatted="false">Summon [%s]?</string>
+    <string name="ask_cmd_set_confirm" formatted="false">Set [%s] face-down?</string>
+    <string name="ask_cmd_pendulum_confirm" formatted="false">Activate [%s] in the Pendulum Zone?</string>
+    <string name="settings_pendulum_activate_btn">Separate Pendulum Scale activation button</string>
+    <string name="cmd_pendulum_activate">Activate in Pendulum Zone</string>
+    <string name="cmd_activate_monster_effect">Activate Monster Effect</string>
+    <string name="replay_blocked_in_duel">A duel is in progress. Leave it first, then you can watch the replay.</string>
+    <string name="single_blocked_in_duel">A duel is in progress. Leave it first, then you can start a Single Duel.</string>
+    <string name="replay">Watch replay</string>
+    <string name="login_mycard">login</string>
+    <string name="tip_card_info_diff">Released and Pre-released Cards are different,pls note after patch them</string>
+    <string name="card_related">Related</string>
+    <string name="spectator_skip_to_current">to Current</string>
+    <string name="applying_effects_title">Applying effects</string>
+    <string name="applying_effects_self">My applying effects</string>
+    <string name="applying_effects_opponent">Opponent\'s applying effects</string>
+    <string name="btn_ai_summon">/ai (Call Bot)</string>
+    <string name="ai_deck_select_title">AI Decks for %1$s</string>
+    <string name="ai_deck_random">Random - Unspecified</string>
+    <string name="simulate_opening_hand">Opening Hand</string>
+    <string name="opening_hand_draw_one">Draw 1 (going second)</string>
+    <string name="redraw">Redraw</string>
+    <string name="bot_test">Bot Test</string>
+    <string name="opening_hand_too_few">The Main Deck needs at least 5 cards to simulate an opening hand.</string>
+    <string name="opening_hand_enable_new_ui">Bot Test requires \"Lab: New Game UI\". Enable it?</string>
+    <string name="enable">Enable</string>
+    <string name="replay_select_all">Select All</string>
+    <string name="replay_delete_selected_message">Delete %1$d selected replays?</string>
+    <string name="replay_deleted_count">Deleted %1$d replays</string>
+
+    <!-- 资源分享相关 -->
+    <string name="resource_share_title">Resource Sharing Request</string>
+    <string name="resource_share_message">%s requests to share the following resources:\n%s</string>
+    <string name="resource_cdb">• Card Database</string>
+    <string name="resource_lflist">• Forbidden/Limited List</string>
+    <string name="resource_strings">• String Configuration</string>
+    <string name="resource_pics">• Card Images Pack</string>
+    <string name="resource_scripts">• Script Pack</string>
+
+    <string name="theme_apply_title">主题安装请求</string>
+    <string name="theme_apply_zip_message">%s 请求安装主题包：%s</string>
+    <string name="theme_apply_files_message">%s 请求更新以下主题资源：\n%s</string>
+    <string name="theme_applying">正在安装主题资源</string>
+    <string name="theme_unknown">未知主题</string>
+
+    <!--textures 素材文件名 -> 展示名映射-->
+    <string name="textures_act">可操作标识</string>
+    <string name="textures_attack">可攻击标识</string>
+    <string name="textures_bg_deck">卡组背景</string>
+    <string name="textures_bg_menu">菜单背景</string>
+    <string name="textures_bg">决斗背景</string>
+    <string name="textures_cardtype">卡片类型</string>
+    <string name="textures_chain">连锁标识</string>
+    <string name="textures_chaintarget">连锁目标标识</string>
+    <string name="textures_cover">自己卡背</string>
+    <string name="textures_cover2">对方卡背</string>
+    <string name="textures_equip">装备标识</string>
+    <string name="textures_f1">猜拳剪刀</string>
+    <string name="textures_f2">猜拳石头</string>
+    <string name="textures_f3">猜拳布</string>
+    <string name="textures_field_transparent2">大师规则2场地（无格子）</string>
+    <string name="textures_field_transparent3">新大师规则场地（无格子）</string>
+    <string name="textures_field2">大师规则2场地</string>
+    <string name="textures_field3">新大师规则场地</string>
+    <string name="textures_icon_lim">禁限图标</string>
+    <string name="textures_link_marker">连接标记 %d</string>
+    <string name="textures_lp3">生命值填充</string>
+    <string name="textures_lpbarf">生命值边框</string>
+    <string name="textures_mask">展示标识</string>
+    <string name="textures_me">我方头像</string>
+    <string name="textures_negated">无效标识</string>
+    <string name="textures_number">连锁数字</string>
+    <string name="textures_opponent">对方头像</string>
+    <string name="textures_ot">归属标识</string>
+    <string name="textures_selfield">场地格子选中</string>
+    <string name="textures_target">效果关联标识</string>
+    <string name="textures_tiktok">计时器</string>
+    <string name="textures_totalatk">总攻击力</string>
+    <string name="textures_unknown">未知卡图</string>
+    <string name="textures_emoticons">表情</string>
+    <string name="textures_gsc">gsc</string>
+    <string name="textures_lscale">左刻度 %d</string>
+    <string name="textures_rscale">右刻度 %d</string>
+    <string name="textures_sbutton_c">按钮C</string>
+    <string name="textures_sbutton_c_pressed">按钮C(按下)</string>
+    <string name="textures_sbutton_l">按钮L</string>
+    <string name="textures_sbutton_l_pressed">按钮L(按下)</string>
+    <string name="textures_sbutton_s">按钮S</string>
+    <string name="textures_sbutton_s_pressed">按钮S(按下)</string>
+    <string name="textures_sdialog_l">对话框背景(大)</string>
+    <string name="textures_sdialog_s">对话框背景(小)</string>
+    <string name="textures_swindow">窗口背景</string>
+    <string name="textures_swindow_v">窗口背景(竖)</string>
+    <string name="textures_stitlebar">标题栏</string>
+    <string name="textures_tclose">关闭按钮</string>
+    <string name="textures_tdoublex">倍速按钮</string>
+    <string name="textures_temoticon">表情按钮</string>
+    <string name="textures_tlogs">操作记录按钮</string>
+    <string name="textures_tmute">静音按钮</string>
+    <string name="textures_tonex">正常速度按钮</string>
+    <string name="textures_tplay">出音按钮</string>
+    <string name="textures_tsettings">设置按钮</string>
+    <string name="textures_tshut">输入框已关闭</string>
+    <string name="textures_ttalk">输入框已展开</string>
 </resources>

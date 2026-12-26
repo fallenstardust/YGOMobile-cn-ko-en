@@ -12,8 +12,12 @@ import com.tencent.smtt.sdk.WebSettings;
 import com.tencent.smtt.sdk.WebView;
 import com.tencent.smtt.sdk.WebViewClient;
 
+import java.text.MessageFormat;
+
+import cn.garymb.ygomobile.lite.BuildConfig;
+
 public class X5WebView extends WebView {
-    private WebViewClient client = new WebViewClient() {
+    private final WebViewClient client = new WebViewClient() {
         /**
          * 防止加载网页时调起系统浏览器
          */
@@ -69,6 +73,13 @@ public class X5WebView extends WebView {
         setHorizontalScrollBarEnabled(false);
         webSetting.setAllowContentAccess(true);
         webSetting.setMixedContentMode(WebSettings.LOAD_NORMAL);
+
+        webSetting.setUserAgentString(webSetting.getUserAgentString() + MessageFormat.format(
+                " YGOMobile/{0} ({1} {2,number,#})",
+                BuildConfig.VERSION_NAME,
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.VERSION_CODE
+        ));
     }
 
     @Override

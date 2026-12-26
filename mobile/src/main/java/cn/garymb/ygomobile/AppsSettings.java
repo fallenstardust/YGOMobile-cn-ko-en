@@ -1,14 +1,53 @@
 package cn.garymb.ygomobile;
 
+import static cn.garymb.ygomobile.Constants.ASSETS_EN;
+import static cn.garymb.ygomobile.Constants.ASSETS_ES;
+import static cn.garymb.ygomobile.Constants.ASSETS_JP;
+import static cn.garymb.ygomobile.Constants.ASSETS_KOR;
+import static cn.garymb.ygomobile.Constants.ASSETS_PT;
+import static cn.garymb.ygomobile.Constants.BOT_CONF;
+import static cn.garymb.ygomobile.Constants.CORE_BOT_CONF_PATH;
+import static cn.garymb.ygomobile.Constants.CORE_DECK_PATH;
+import static cn.garymb.ygomobile.Constants.CORE_EXPANSIONS;
+import static cn.garymb.ygomobile.Constants.CORE_LIMIT_PATH;
+import static cn.garymb.ygomobile.Constants.CORE_PACK_PATH;
+import static cn.garymb.ygomobile.Constants.CORE_REPLAY_PATH;
+import static cn.garymb.ygomobile.Constants.CORE_STRING_PATH;
+import static cn.garymb.ygomobile.Constants.CORE_SYSTEM_PATH;
+import static cn.garymb.ygomobile.Constants.DATABASE_NAME;
+import static cn.garymb.ygomobile.Constants.DEF_PREF_FONT_SIZE;
+import static cn.garymb.ygomobile.Constants.DEF_PREF_KEEP_SCALE;
+import static cn.garymb.ygomobile.Constants.DEF_PREF_NOTCH_HEIGHT;
+import static cn.garymb.ygomobile.Constants.DEF_PREF_ONLY_GAME;
+import static cn.garymb.ygomobile.Constants.DEF_PREF_READ_EX;
+import static cn.garymb.ygomobile.Constants.PREF_DEF_DATA_LANGUAGE;
+import static cn.garymb.ygomobile.Constants.PREF_DEF_IMMERSIVE_MODE;
+import static cn.garymb.ygomobile.Constants.PREF_DEF_KEY_WORDS_SPLIT;
+import static cn.garymb.ygomobile.Constants.PREF_DEF_SENSOR_REFRESH;
+import static cn.garymb.ygomobile.Constants.PREF_FONT_SIZE;
+import static cn.garymb.ygomobile.Constants.PREF_IMMERSIVE_MODE;
+import static cn.garymb.ygomobile.Constants.PREF_KEEP_SCALE;
+import static cn.garymb.ygomobile.Constants.PREF_LOCK_SCREEN;
+import static cn.garymb.ygomobile.Constants.PREF_NOTCH_HEIGHT;
+import static cn.garymb.ygomobile.Constants.PREF_ONLY_GAME;
+import static cn.garymb.ygomobile.Constants.PREF_READ_EX;
+import static cn.garymb.ygomobile.Constants.PREF_SENSOR_REFRESH;
+import static cn.garymb.ygomobile.Constants.PREF_WINDOW_TOP_BOTTOM;
+import static cn.garymb.ygomobile.Constants.YDK_FILE_EX;
+import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
+
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Point;
-import android.os.Environment;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.WindowManager;
+import android.widget.ImageView;
 
 import androidx.annotation.Nullable;
+
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.signature.MediaStoreSignature;
 
 import org.json.JSONArray;
 
@@ -20,52 +59,24 @@ import java.util.Locale;
 
 import cn.garymb.ygomobile.core.IrrlichtBridge;
 import cn.garymb.ygomobile.lite.R;
-import cn.garymb.ygomobile.ui.settings.PreferenceFragmentPlus;
+import cn.garymb.ygomobile.ui.settings.SharedPreferencesPlus;
 import cn.garymb.ygomobile.utils.DeckUtil;
-import cn.garymb.ygomobile.utils.DensityUtils;
+import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.PuzzleUtil;
+import cn.garymb.ygomobile.utils.YGOUtil;
+import cn.garymb.ygomobile.utils.glide.GlideCompat;
 
-import static cn.garymb.ygomobile.Constants.ASSET_WINDBOT_DECK_PATH;
-import static cn.garymb.ygomobile.Constants.CORE_DECK_PATH;
-import static cn.garymb.ygomobile.Constants.CORE_EXPANSIONS;
-import static cn.garymb.ygomobile.Constants.CORE_PACK_PATH;
-import static cn.garymb.ygomobile.Constants.CORE_REPLAY_PATH;
-import static cn.garymb.ygomobile.Constants.CORE_SYSTEM_PATH;
-import static cn.garymb.ygomobile.Constants.DEF_PREF_FONT_SIZE;
-import static cn.garymb.ygomobile.Constants.DEF_PREF_KEEP_SCALE;
-import static cn.garymb.ygomobile.Constants.DEF_PREF_NOTCH_HEIGHT;
-import static cn.garymb.ygomobile.Constants.DEF_PREF_ONLY_GAME;
-import static cn.garymb.ygomobile.Constants.DEF_PREF_READ_EX;
-import static cn.garymb.ygomobile.Constants.PREF_DEF_IMMERSIVE_MODE;
-import static cn.garymb.ygomobile.Constants.PREF_DEF_SENSOR_REFRESH;
-import static cn.garymb.ygomobile.Constants.PREF_FONT_SIZE;
-import static cn.garymb.ygomobile.Constants.PREF_IMMERSIVE_MODE;
-import static cn.garymb.ygomobile.Constants.PREF_KEEP_SCALE;
-import static cn.garymb.ygomobile.Constants.PREF_LOCK_SCREEN;
-import static cn.garymb.ygomobile.Constants.PREF_NOTCH_HEIGHT;
-import static cn.garymb.ygomobile.Constants.PREF_ONLY_GAME;
-import static cn.garymb.ygomobile.Constants.PREF_READ_EX;
-import static cn.garymb.ygomobile.Constants.PREF_SENSOR_REFRESH;
-import static cn.garymb.ygomobile.Constants.PREF_WINDOW_TOP_BOTTOM;
-import static cn.garymb.ygomobile.Constants.WINDBOT_DECK_PATH;
-import static cn.garymb.ygomobile.Constants.WINDBOT_PATH;
-import static cn.garymb.ygomobile.Constants.YDK_FILE_EX;
+/**
+ * 静态类
+ */
+public class AppsSettings extends AppsSettingsBase {
 
-public class AppsSettings {
-    private static final String TAG = "AppsSettings";
-    private static final String PREF_VERSION = "app_version";
-    private static AppsSettings sAppsSettings;
-    private final Point mScreenSize = new Point();
-    private final Point mRealScreenSize = new Point();
-    private final Context context;
-    private final PreferenceFragmentPlus.SharedPreferencesPlus mSharedPreferences;
-    private float mDensity;
+    /** 旧版落地副本一次性迁移清理完成标记（不随 app 版本号重置，避免每次启动重复删除） */
+    private static final String KEY_LEGACY_LOCAL_CLEANED = "pref_legacy_local_cleaned_v1";
 
     private AppsSettings(Context context) {
-        this.context = context;
-        mSharedPreferences = PreferenceFragmentPlus.SharedPreferencesPlus.create(context, context.getPackageName() + ".settings");
-        mSharedPreferences.setAutoSave(true);
-        update(context);
+        super(context);
     }
 
     public static void init(Context context) {
@@ -78,486 +89,23 @@ public class AppsSettings {
         return sAppsSettings;
     }
 
-    public File getSystemConfig() {
-        return new File(getResourcePath(), CORE_SYSTEM_PATH);
-    }
-
-    public void update(Context context) {
-        WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-        //应用尺寸
-        wm.getDefaultDisplay().getSize(mScreenSize);
-        //屏幕尺寸
-        wm.getDefaultDisplay().getRealSize(mRealScreenSize);
-        mDensity = context.getResources().getDisplayMetrics().density;
-    }
-
-    public int getAppVersion() {
-        return mSharedPreferences.getInt(PREF_VERSION, 0);
-    }
-
-    public void setAppVersion(int ver) {
-        mSharedPreferences.putInt(PREF_VERSION, ver);
-    }
-
-    public PreferenceFragmentPlus.SharedPreferencesPlus getSharedPreferences() {
-        return mSharedPreferences;
-    }
-
-    public float getSmallerSize() {
-        float w = getScreenWidth();
-        float h = getScreenHeight();
-        return h < w ? h : w;
-    }
-
-    public boolean isDialogDelete() {
-        return true;// mSharedPreferences.getBoolean(PREF_DECK_DELETE_DILAOG, PREF_DEF_DECK_DELETE_DILAOG);
-    }
-
-    public int getNotchHeight() {
-        return mSharedPreferences.getInt(PREF_NOTCH_HEIGHT, DEF_PREF_NOTCH_HEIGHT);
-    }
-
-    public void setNotchHeight(int height) {
-        mSharedPreferences.putInt(PREF_NOTCH_HEIGHT, height);
-    }
-
-    public int getFontSize() {
-        return mSharedPreferences.getInt(PREF_FONT_SIZE, DEF_PREF_FONT_SIZE);
-    }
-
-    public boolean isOnlyGame() {
-        return mSharedPreferences.getBoolean(PREF_ONLY_GAME, DEF_PREF_ONLY_GAME);
-    }
-
-    /***
-     * 是否使用额外卡库
-     */
-    public boolean isReadExpansions() {
-        return mSharedPreferences.getBoolean(PREF_READ_EX, DEF_PREF_READ_EX);
-    }
-
-    public float getXScale(int w, int h) {
-        //曲面屏
-        if (isKeepScale()) {
-            float sx = getScreenHeight() / w;
-            float sy = getScreenWidth() / h;
-            return Math.min(sx, sy);
-        }
-        return getScreenHeight() / w;
-    }
-
-    public float getYScale(int w, int h) {
-        if (isKeepScale()) {
-            //固定比例，取最小值
-            float sx = getScreenHeight() / w;
-            float sy = getScreenWidth() / h;
-            return Math.min(sx, sy);
-        }
-        return getScreenWidth() / h;
-    }
-
-    public boolean isKeepScale() {
-        return mSharedPreferences.getBoolean(PREF_KEEP_SCALE, DEF_PREF_KEEP_SCALE);
-    }
-
-    public int getScreenPadding() {
-        //ListPreference都是string
-        String str = mSharedPreferences.getString(PREF_WINDOW_TOP_BOTTOM, null);
-        if (!TextUtils.isEmpty(str) && TextUtils.isDigitsOnly(str)) {
-            return Integer.parseInt(str);
-        }
-        return 0;
-    }
-
-    public float getScreenWidth() {
-        int w, h;
-        if (isImmerSiveMode()) {
-            w = mRealScreenSize.x;
-            h = mRealScreenSize.y;
-        } else {
-            w = mScreenSize.x;
-            h = mScreenSize.y;
-        }
-        int ret = Math.min(w, h);
-        //测试代码，曲面屏左右2变需要留空白，但是游戏画面比例不对，需要修改c那边代码
-        int fix_h = DensityUtils.dp2px(context, getScreenPadding());
-        Log.d(IrrlichtBridge.TAG, "screen padding=" + fix_h);
-        return ret - fix_h * 2;
-    }
-
-    public float getScreenHeight() {
-        int w, h;
-        if (isImmerSiveMode()) {
-            w = mRealScreenSize.x;
-            h = mRealScreenSize.y;
-        } else {
-            w = mScreenSize.x;
-            h = mScreenSize.y;
-        }
-        int ret = Math.max(w, h);
-        if (isImmerSiveMode()) {
-            //刘海高度
-            ret -= getNotchHeight();
-        }
-        return ret;
-    }
-
     /**
-     * 游戏配置
-     */
-    public NativeInitOptions getNativeInitOptions() {
-        NativeInitOptions options = new NativeInitOptions();
-        options.mWorkPath = getResourcePath();
-        makeCdbList(options.mDbList);
-        makeZipList(options.mArchiveList);
-        // 主资料文件改为直读 APK assets（native 侧剥 asset: 前缀后经 IFileSystem 打开），
-        // 不再从 files/ygocore 读本地副本；不填会导致 strings.conf 加载失败、进游戏黑屏
-        options.mFontPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
-                + Constants.FONT_DIRECTORY + "/" + Constants.DEFAULT_FONT_NAME;
-        options.mStringsConfPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
-                + "conf/" + Constants.CORE_STRING_PATH;
-        options.mBotConfPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
-                + "conf/" + Constants.CORE_BOT_CONF_PATH;
-        options.mSingleAssetPrefix = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
-                + Constants.CORE_SINGLE_PATH;
-        options.mLflistConfPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
-                + "conf/" + Constants.CORE_LIMIT_PATH;
-        options.mCardQuality = getCardQuality();
-        options.mIsFontAntiAliasEnabled = isFontAntiAlias();
-        options.mIsPendulumScaleEnabled = isPendulumScale();
-        options.mOpenglVersion = getOpenglVersion();
-        if (Constants.DEBUG) {
-            Log.i("Irrlicht", "option=" + options);
-        }
-        return options;
-    }
-
-    public File getDataBaseFile() {
-        return new File(getDataBasePath(), Constants.DATABASE_NAME);
-    }
-
-
-    public File[] getExpansionFiles(){
-        return new File(AppsSettings.get().getResourcePath(), Constants.CORE_EXPANSIONS)
-                .listFiles((file) -> {
-                    if(!file.isFile()){
-                        return false;
-                    }
-                    String s_name = file.getName().toLowerCase();
-                    return s_name.endsWith(".zip") || s_name.endsWith(".ypk");
-                });
-    }
-
-    private void makeCdbList(List<String> pathList) {
-        if (isReadExpansions()) {
-            File expansionsDir = getExpansionsPath();
-            if (expansionsDir.exists()) {
-                File[] cdbs = expansionsDir.listFiles(file -> file.isFile() && file.getName().toLowerCase(Locale.US).endsWith(".cdb"));
-                if (cdbs != null) {
-                    try {
-                        Arrays.sort(cdbs, (file, t1) -> {
-                            return file.getName().compareTo(t1.getName());
-                        });
-                    } catch (Exception e) {
-                        //
-                    }
-                    for (File file : cdbs) {
-                        //if (CardManager.checkDataBase(file)) {
-                        //合法数据库才会加载
-                        pathList.add(file.getAbsolutePath());
-                        //}
-                    }
-                }
-            }
-        }
-        pathList.add(getDataBaseFile().getAbsolutePath());
-    }
-
-    public File getExpansionsPath() {
-        return new File(getResourcePath(), CORE_EXPANSIONS);
-    }
-
-    private void makeZipList(List<String> pathList) {
-        if (isReadExpansions()) {
-            File expansionsDir = getExpansionsPath();
-            if (expansionsDir.exists()) {
-                File[] files = getExpansionFiles();
-                if (files != null) {
-                    for (File file : files) {
-                        pathList.add(file.getAbsolutePath());
-                    }
-                }
-            }
-        }
-        pathList.add(new File(getResourcePath(), Constants.CORE_PICS_ZIP).getAbsolutePath());
-        pathList.add(new File(getResourcePath(), Constants.CORE_SCRIPTS_ZIP).getAbsolutePath());
-    }
-
-    /***
-     * 决斗助手
-     */
-    public boolean isServiceDuelAssistant() {
-        return mSharedPreferences.getBoolean(Constants.PREF_START_SERVICEDUELASSISTANT, Constants.PREF_DEF_START_SERVICEDUELASSISTANT);
-    }
-
-    public void setServiceDuelAssistant(boolean serviceDuelAssiatant) {
-        mSharedPreferences.putBoolean(Constants.PREF_START_SERVICEDUELASSISTANT, serviceDuelAssiatant);
-    }
-
-    /***
-     * 摇摆数字
-     */
-    public boolean isPendulumScale() {
-        return mSharedPreferences.getBoolean(Constants.PREF_PENDULUM_SCALE, Constants.PREF_DEF_PENDULUM_SCALE);
-    }
-
-    /***
-     * 摇摆数字
-     */
-    public void setPendulumScale(boolean pendulumScale) {
-        mSharedPreferences.putBoolean(Constants.PREF_PENDULUM_SCALE, pendulumScale);
-    }
-
-    /***
-     * opengl版本
-     */
-    public int getOpenglVersion() {
-        try {
-            return Integer.valueOf(mSharedPreferences.getString(Constants.PREF_OPENGL_VERSION, "" + Constants.PREF_DEF_OPENGL_VERSION));
-        } catch (Exception e) {
-            return Constants.PREF_DEF_OPENGL_VERSION;
-        }
-    }
-
-    /***
-     * opengl版本
-     */
-    public void setOpenglVersion(int openglVersion) {
-        mSharedPreferences.putString(Constants.PREF_OPENGL_VERSION, "" + openglVersion);
-    }
-
-    /***
-     * 字体抗锯齿
-     */
-    public boolean isFontAntiAlias() {
-        return mSharedPreferences.getBoolean(Constants.PREF_FONT_ANTIALIAS, Constants.PREF_DEF_FONT_ANTIALIAS);
-    }
-
-    /***
-     * 字体抗锯齿
-     */
-    public void setFontAntiAlias(boolean fontAntiAlias) {
-        mSharedPreferences.putBoolean(Constants.PREF_FONT_ANTIALIAS, fontAntiAlias);
-    }
-
-    /***
-     * 图片质量
-     */
-    public int getCardQuality() {
-        try {
-            return Integer.valueOf(mSharedPreferences.getString(Constants.PREF_IMAGE_QUALITY, "" + Constants.PREF_DEF_IMAGE_QUALITY));
-        } catch (Exception e) {
-            return Constants.PREF_DEF_IMAGE_QUALITY;
-        }
-    }
-
-    /***
-     * 图片质量
-     */
-    public void setCardQuality(int quality) {
-        mSharedPreferences.putString(Constants.PREF_IMAGE_QUALITY, "" + quality);
-    }
-
-
-    /**
-     * 根据卡密获取卡图的路径
+     * 获得（最后）上次打开的卡组的绝对路径
+     * setCurDeck()方法负责设置上次打开的卡组的路径
      *
-     * @param code 卡密
-     * @return
      */
-    public String getCardImagePath(int code) {
-        return new File(getCardImagePath(), code + ".jpg").getAbsolutePath();
-    }
-
-    /***
-     * 图片文件夹
-     */
-    public String getCardImagePath() {
-        return new File(getResourcePath(), Constants.CORE_IMAGE_PATH).getAbsolutePath();
-    }
-
-    /***
-     * log文件夹
-     */
-    public String getMobileLogPath() {
-        return new File(getResourcePath(), Constants.MOBILE_LOG).getAbsolutePath();
-    }
-
-    /***
-     * 卡组分享图片文件夹
-     */
-    public String getDeckSharePath() {
-        return new File(getResourcePath(), Constants.MOBILE_DECK_SHARE).getAbsolutePath();
-    }
-
-    /***
-     * 当前数据库文件夹
-     */
-    public String getDataBasePath() {
-        if (isUseExtraCards()) {
-            return getResourcePath();
-        } else {
-            //返回游戏根目录，即ygocore文件夹
-            return getResourcePath();
-            // return getDataBaseDefault();
-        }
-    }
-
-    public boolean isLockSreenOrientation() {
-        return mSharedPreferences.getBoolean(PREF_LOCK_SCREEN, Constants.PREF_DEF_LOCK_SCREEN);
-    }
-
-    public void setLockSreenOrientation(boolean lockSreenOrientation) {
-        mSharedPreferences.putBoolean(PREF_LOCK_SCREEN, lockSreenOrientation);
-    }
-
-    /***
-     * 内置数据库文件夹
-     */
-    @SuppressLint("WrongConstant")
-    public String getDataBaseDefault() {
-        return context.getDir("game", Context.MODE_MULTI_PROCESS).getPath();
-    }
-
-    /***
-     * 是否优先使用外置数据
-     */
-    public boolean isUseExtraCards() {
-        return mSharedPreferences.getBoolean(Constants.PREF_USE_EXTRA_CARD_CARDS, Constants.PREF_DEF_USE_EXTRA_CARD_CARDS);
-    }
-
-    /***
-     * 设置是否优先使用外置数据
-     */
-    public void setUseExtraCards(boolean useExtraCards) {
-        mSharedPreferences.putBoolean(Constants.PREF_USE_EXTRA_CARD_CARDS, useExtraCards);
-    }
-
-    public String getSoundPath() {
-        return new File(getResourcePath(), Constants.CORE_SOUND_PATH).getAbsolutePath();
-    }
-
-    public String getCoreSkinPath() {
-        return new File(getResourcePath(), Constants.CORE_SKIN_PATH).getAbsolutePath();
-    }
-
-    /***
-     * 字体路径
-     */
-    public String getFontPath() {
-        return mSharedPreferences.getString(Constants.PREF_GAME_FONT, getFontDefault());
-    }
-
-    /***
-     * 字体路径
-     */
-    public void setFontPath(String font) {
-        mSharedPreferences.putString(Constants.PREF_GAME_FONT, font);
-    }
-
-    /**
-     * 默认字体
-     */
-    private String getFontDefault() {
-        return new File(getFontDirPath(), Constants.DEFAULT_FONT_NAME).getAbsolutePath();
-    }
-
-    /***
-     * 字体目录
-     */
-    public String getFontDirPath() {
-        return new File(getResourcePath(), Constants.FONT_DIRECTORY).getAbsolutePath();
-    }
-
-    /***
-     * 游戏根目录
-     */
-    public String getResourcePath() {
-        String defPath;
-//        defPath = new File(String.valueOf(context.getExternalFilesDir(Constants.PREF_DEF_GAME_DIR))).getAbsolutePath();
-        defPath =  new File(Environment.getExternalStorageDirectory(), Constants.PREF_DEF_GAME_DIR).getAbsolutePath();
-        return mSharedPreferences.getString(Constants.PREF_GAME_PATH, defPath);
-    }
-
-    public void setResourcePath(String path) {
-        if (TextUtils.equals(path, getResourcePath())) return;
-        mSharedPreferences.putString(Constants.PREF_GAME_PATH, path);
-    }
-
-    /**
-     * @return 录像文件夹
-     */
-    public String getReplayDir() {
-        return new File(getResourcePath(), CORE_REPLAY_PATH).getAbsolutePath();
-    }
-
-    //获取卡组文件夹
-    public String getDeckDir() {
-        return new File(getResourcePath(), CORE_DECK_PATH).getAbsolutePath();
-    }
-
-    //获取ai卡组文件夹
-    public String getAiDeckDir() {
-        // 人机卡组直读 APK assets（data/windbot/Decks），返回 assets 虚拟路径
-        return "/assets/" + ASSET_WINDBOT_DECK_PATH;
-    }
-
-    //获取新卡卡包文件夹
-    public String getPackDeckDir() {
-        return new File(getResourcePath(), "pack").getAbsolutePath();
-    }
-
-    //获取临时存放卡组的目录
-    public String getCacheDeckDir() {
-        return context.getExternalFilesDir("cacheDeck").getAbsolutePath();
-    }
-
-    //获取残局文件夹
-    public String getSingleDir() {
-        return new File(getResourcePath(), Constants.CORE_SINGLE_PATH).getAbsolutePath();
-    }
-
-    public String getScriptZipPath(){
-        return new File(getResourcePath(),Constants.CORE_SCRIPTS_ZIP).getAbsolutePath();
-    }
-
-    public String getPicsZipPath(){
-        return new File(getResourcePath(),Constants.CORE_PICS_ZIP).getAbsolutePath();
-    }
-
-    /**
-     * 隐藏底部导航栏
-     */
-    public boolean isImmerSiveMode() {
-        return mSharedPreferences.getBoolean(PREF_IMMERSIVE_MODE, PREF_DEF_IMMERSIVE_MODE);
-    }
-
-    public boolean isSensorRefresh() {
-        return mSharedPreferences.getBoolean(PREF_SENSOR_REFRESH, PREF_DEF_SENSOR_REFRESH);
-    }
-
-    public String getCurLastDeck() {
-        return mSharedPreferences.getString(Constants.PREF_DEF_LAST_YDK, null);
-    }
-
-    //获得最后卡组绝对路径
     public @Nullable
     String getLastDeckPath() {
         String path;
         if (TextUtils.equals(context.getString(R.string.category_pack), getLastCategory())) {
-            path = getResourcePath() + "/" + CORE_PACK_PATH + "/" + getLastDeckName() + YDK_FILE_EX;
+            // 卡包 ydk 直读 APK assets:data/pack，路径以 DeckUtil 虚拟路径形式返回，
+            // 后续 ydkExists/openYdk 会自动命中 asset（不再依赖 files/ygocore/pack）
+            path = DeckUtil.assetVirtualPath(Constants.ASSET_PACK_PATH
+                    + "/" + getLastDeckName() + YDK_FILE_EX);
         } else if (TextUtils.equals(context.getString(R.string.category_windbot_deck), getLastCategory())) {
-            path = getResourcePath() + "/" + WINDBOT_PATH + "/" + WINDBOT_DECK_PATH + "/" + getLastDeckName() + YDK_FILE_EX;
+            // 人机卡组现直接从 APK assets 读取，最后卡组路径用 assets 虚拟路径表示
+            path = DeckUtil.assetVirtualPath(Constants.ASSET_WINDBOT_DECK_PATH
+                    + "/" + getLastDeckName() + YDK_FILE_EX);
         } else if (TextUtils.equals(context.getString(R.string.category_Uncategorized), getLastCategory())) {
             path = getResourcePath() + "/" + CORE_DECK_PATH + "/" + getLastDeckName() + YDK_FILE_EX;
         } else {
@@ -657,26 +205,17 @@ public class AppsSettings {
     }*/
 
     public void saveSettings(String key, String value) {
-        if ("lastdeck".equals(key)) {
-            Log.e(TAG, value);
-            mSharedPreferences.putString(Constants.PREF_LAST_YDK, value);
-        } else if ("lastcategory".equals(key)) {
-            Log.e(TAG, value);
+        if ("lastdeck".equals(key)) mSharedPreferences.putString(Constants.PREF_LAST_YDK, value);
+        if ("lastcategory".equals(key))
             mSharedPreferences.putString(Constants.PREF_LAST_CATEGORY, value);
-        } else {
-            mSharedPreferences.putString(Constants.PREF_START + key, value);
-        }
+        if ("lastLimit".equals(key)) setLastLimit(value);
+        mSharedPreferences.putString(Constants.PREF_START + key, value);
     }
 
     public String getSettings(String key) {
-        String val;
-        if ("lastdeck".equals(key)) {
-            val = getLastDeckName();
-            return val;
-        } else if ("lastcategory".equals(key)) {
-            val = getLastCategory();
-            return val;
-        }
+        if ("lastdeck".equals(key)) return getLastDeckName();
+        if ("lastcategory".equals(key)) return getLastCategory();
+        if ("lastLimit".equals(key)) return getLastLimit();
         return mSharedPreferences.getString(Constants.PREF_START + key, null);
     }
 
@@ -709,5 +248,103 @@ public class AppsSettings {
         }
 //        Log.i("kk", "saveTemp:" + array);
         mSharedPreferences.putString(Constants.PREF_LAST_ROOM_LIST, array.toString());
+    }
+
+    public void setImage(String outFile, int outWidth, int outHeight, ImageView imageView) {
+        File img = new File(outFile);
+        if (img.exists()) {
+            GlideCompat.with(context).load(img)
+                    .signature(new MediaStoreSignature("image/*", img.lastModified(), 0))
+                    .diskCacheStrategy(DiskCacheStrategy.NONE)
+                    .override(outWidth, outHeight)
+                    .into(imageView);
+        }
+    }
+
+    public enum keyWordsSplitEnum {
+        Percent(0, "%%"),
+        Space(1, "Space");
+
+        public Integer code;
+        public String name;
+
+        keyWordsSplitEnum(Integer code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+    }
+
+    public enum languageEnum {
+        //todo 逐步将设置语言的代码都更改为languageEnum
+        Chinese(0, "zh"),
+        Korean(1, "ko"),
+        English(2, "en"),
+        Spanish(3, "es"),
+        Japanese(4, "jp"),
+        Portuguese(5, "pt");
+
+        public Integer code;
+        public String name;
+
+        languageEnum(Integer code, String name) {
+            this.code = code;
+            this.name = name;
+        }
+    }
+
+    /** 兼容 ourygo 旧代码的方法名 */
+    public File getDataBaseFile() {
+        return getDatabaseFile();
+    }
+
+    public String getFontDirPath() {
+        return new File(getResourcePath(), Constants.FONT_DIRECTORY).getAbsolutePath();
+    }
+
+    public String getScriptZipPath() {
+        return new File(getResourcePath(), Constants.CORE_SCRIPTS_ZIP).getAbsolutePath();
+    }
+
+    public String getPicsZipPath() {
+        return new File(getResourcePath(), Constants.CORE_PICS_ZIP).getAbsolutePath();
+    }
+
+    public boolean isLegacyLocalResourcesCleaned() {
+        return mSharedPreferences.getBoolean(KEY_LEGACY_LOCAL_CLEANED, false);
+    }
+
+    /**
+     * 一次性回收旧版落地到 files/ygocore 的自动生成副本：cards.cdb、strings.conf、bot.conf、
+     * 内置禁限卡表 lflist.conf、整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列
+     * asset:data/pack）；同时清理本地 single/ 中与内置残局内容完全一致的旧副本（保留用户修改/自建
+     * 文件）。用户扩展与覆盖资源统一放 expansions/（散 cdb 优先级最高，所有消费端一致）。
+     * 升级后资源检查与“重置资源”会执行；完成后记标记，不再重复执行。
+     */
+    public void cleanupLegacyLocalResources() {
+        String root = getResourcePath();
+        String[] files = new String[]{
+                DATABASE_NAME,
+                CORE_STRING_PATH,
+                BOT_CONF,
+                CORE_LIMIT_PATH
+        };
+        for (String name : files) {
+            File f = new File(root, name);
+            if (f.isFile() && f.delete()) {
+                Log.i(TAG, "回收旧版主资料文件（已改为直读 assets）: " + f.getAbsolutePath());
+            }
+        }
+        File fonts = new File(root, Constants.FONT_DIRECTORY);
+        if (fonts.isDirectory()) {
+            FileUtils.delFile(fonts.getAbsolutePath());
+            Log.i(TAG, "回收旧版字体目录（已改为直读 assets）: " + fonts.getAbsolutePath());
+        }
+        File pack = new File(root, Constants.CORE_PACK_PATH);
+        if (pack.isDirectory()) {
+            FileUtils.delFile(pack.getAbsolutePath());
+            Log.i(TAG, "回收旧版卡包目录（已改为直读 assets）: " + pack.getAbsolutePath());
+        }
+        PuzzleUtil.cleanupLegacyBuiltInCopies(new File(root, Constants.CORE_SINGLE_PATH));
+        mSharedPreferences.putBoolean(KEY_LEGACY_LOCAL_CLEANED, true);
     }
 }

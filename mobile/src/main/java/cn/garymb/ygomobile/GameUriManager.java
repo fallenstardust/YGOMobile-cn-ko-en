@@ -2,6 +2,7 @@ package cn.garymb.ygomobile;
 
 import static cn.garymb.ygomobile.Constants.ACTION_OPEN_DECK;
 import static cn.garymb.ygomobile.Constants.ACTION_OPEN_GAME;
+import static cn.garymb.ygomobile.Constants.ACTION_SHARE_RESOURCE;
 import static cn.garymb.ygomobile.Constants.ARG_OPEN_DECK_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_REPLAY_PATH;
 import static cn.garymb.ygomobile.Constants.CORE_SINGLE_PATH;
@@ -32,6 +33,7 @@ import java.util.Locale;
 import cn.garymb.ygodata.YGOGameOptions;
 import cn.garymb.ygomobile.bean.Deck;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.ui.activities.ResourceShareActivity;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -81,6 +83,12 @@ public class GameUriManager {
             } else {
                 YGOUtil.show("请联系开发者检查错误1");
             }
+        } else if (ACTION_SHARE_RESOURCE.equals(intent.getAction())) {
+            // 启动ResourceShareActivity处理资源分享
+            Intent shareIntent = new Intent(intent);
+            shareIntent.setClass(getActivity(), ResourceShareActivity.class);
+            getActivity().startActivity(shareIntent);
+            activity.finish();
         } else {
             return false;
         }

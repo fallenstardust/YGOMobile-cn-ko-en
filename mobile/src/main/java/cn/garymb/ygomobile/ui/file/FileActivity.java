@@ -5,10 +5,8 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-
-import androidx.annotation.Nullable;
-import androidx.appcompat.widget.Toolbar;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.AdapterView;
@@ -17,11 +15,14 @@ import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.Nullable;
+
 import java.io.File;
 
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.activities.BaseActivity;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.YGOUtil;
 
 
 public class FileActivity extends BaseActivity implements AdapterView.OnItemClickListener, AdapterView.OnItemLongClickListener
@@ -127,7 +128,7 @@ public class FileActivity extends BaseActivity implements AdapterView.OnItemClic
                         if (!file.isDirectory()) {
                             selectFile(file);
                         } else {
-                            Toast.makeText(this, R.string.the_name_is_folder, Toast.LENGTH_SHORT).show();
+                            YGOUtil.show(R.string.the_name_is_folder);
                             return;
                         }
                     }
@@ -220,7 +221,10 @@ public class FileActivity extends BaseActivity implements AdapterView.OnItemClic
     private boolean doIntent(Intent intent) {
         mIntent = intent;
         if (intent != null && intent.hasExtra(Intent.EXTRA_STREAM)) {
-            mFileOpenInfo = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            // 不带 Class 参数的 getParcelableExtra 在 Android 13 上已进废弃/移除时间表：33+ 走带类型的重载
+            mFileOpenInfo = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? intent.getParcelableExtra(Intent.EXTRA_STREAM, FileOpenInfo.class)
+                    : intent.getParcelableExtra(Intent.EXTRA_STREAM);
             return true;
         }
         return false;

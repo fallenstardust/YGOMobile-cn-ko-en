@@ -175,9 +175,8 @@ class DeckManagementActivity : ListAndUpdateActivity() {
 
         Thread {
             val deck = DeckLoader.readDeck(
-                CardLoader(this@DeckManagementActivity),
-                deckFile.pathFile,
-                null
+                CardLoader(),
+                deckFile.pathFile
             ).toDeck()
             val message = deck.toUri().toString()
             Log.d(
@@ -249,9 +248,8 @@ class DeckManagementActivity : ListAndUpdateActivity() {
 
         Thread {
             val deck = DeckLoader.readDeck(
-                CardLoader(this@DeckManagementActivity),
-                deckFile.pathFile,
-                null
+                CardLoader(),
+                deckFile.pathFile
             ).toDeck()
             var message = deck.toUri().toString()
             Log.d(

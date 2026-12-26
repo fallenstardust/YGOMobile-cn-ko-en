@@ -3,7 +3,7 @@ package ocgcore.enums;
 import androidx.annotation.Nullable;
 
 public enum CardRace {
-    None(0),
+    //None(0),
     Warrior(0x1, 1020),
     SpellCaster(0x2, 1021),
     Fairy(0x4, 1022),
@@ -13,23 +13,23 @@ public enum CardRace {
     Aqua(0x40, 1026),
     Pyro(0x80, 1027),
     Rock(0x100, 1028),
-    WindBeast(0x200, 1029),
+    WingedBeast(0x200, 1029),
     Plant(0x400, 1030),
     Insect(0x800, 1031),
     Thunder(0x1000, 1032),
     Dragon(0x2000, 1033),
     Beast(0x4000, 1034),
-    BestWarrior(0x8000, 1035),
+    BeastWarrior(0x8000, 1035),
     Dinosaur(0x10000, 1036),
     Fish(0x20000, 1037),
     SeaSerpent(0x40000, 1038),
     Reptile(0x80000, 1039),
-    Psycho(0x100000, 1040),
+    Psychic(0x100000, 1040),
     DivineBeast(0x200000, 1041),
-    Creatorgod(0x400000, 1042),
+    CreatorGod(0x400000, 1042),
     Wyrm(0x800000, 1043),
-    Cyberse(0x1000000, 1044);
-
+    Cyberse(0x1000000, 1044),
+    Illusion(0x2000000, 1045);
     private long value = 0;
     private final int lang_index;
 
