@@ -1,14 +1,17 @@
 #include "config.h"
 #include "game.h"
-#include "myfilesystem.h"
+#include "CGUITTFont.h"
+#include "file_system.h"
 #include "image_manager.h"
 #include "data_manager.h"
 #include "deck_manager.h"
-#include "replay.h"
 #include "materials.h"
 #include "duelclient.h"
 #include "netserver.h"
 #include "single_mode.h"
+#include <algorithm>
+#include <cctype>
+#include <cstring>
 #include <thread>
 #include <chrono>
 #include <spawn.h>
@@ -29,6 +32,60 @@ extern char **environ;
 namespace ygo {
 
 Game* mainGame;
+
+/**
+ * 列 APK assets 内某个目录的直接子文件名（仅一层，含扩展名；按字典序升序）。
+ *
+ * 走 irrlicht 的 AndroidAssetFileArchive：AAssetDir 不支持目录枚举，FileList 初始只有
+ * assets 根，必须先用 addDirectoryToFileList 把目标目录注入（幂等），再按
+ * getFullFileName 的路径前缀过滤一层（getFileName 只返回 basename，无法当路径用）。
+ *
+ * @param assetDir  相对 assets 根的目录路径（不带首尾斜杠，如 "data/pack"）
+ * @param extLower  小写扩展名过滤（含点，如 ".ydk" / ".lua"）；nullptr 不过滤
+ */
+static std::vector<std::string> listAndroidAssetDirFiles(const char* assetDir, const char* extLower) {
+	std::vector<std::string> out;
+	if (assetDir == nullptr || assetDir[0] == '\0') return out;
+	if (dataManager.IrrFileSystem == nullptr) return out;
+	irr::core::stringc dir(assetDir);
+	while (dir.size() > 0 && dir[dir.size() - 1] == '/') dir.erase(dir.size() - 1);
+	if (dir.size() == 0) return out;
+	const std::string prefix = std::string(dir.c_str()) + "/";
+	const size_t extLen = extLower != nullptr ? std::strlen(extLower) : 0;
+	for (irr::u32 i = 0; i < dataManager.IrrFileSystem->getFileArchiveCount(); ++i) {
+		IFileArchive* archive = dataManager.IrrFileSystem->getFileArchive(i);
+		if (archive == nullptr || archive->getType() != EFAT_ANDROID_ASSET) continue;
+		archive->addDirectoryToFileList(dir);
+		const IFileList* fl = archive->getFileList();
+		if (fl == nullptr) continue;
+		for (irr::u32 k = 0; k < fl->getFileCount(); ++k) {
+			if (fl->isDirectory(k)) continue;
+			const irr::io::path& full = fl->getFullFileName(k);
+			const char* fs = full.c_str();
+			if (fs == nullptr) continue;
+			if (std::strncmp(fs, prefix.c_str(), prefix.size()) != 0) continue;
+			const char* tail = fs + prefix.size();
+			if (tail[0] == '\0') continue;
+			if (std::strchr(tail, '/') != nullptr) continue;   // 仅取一层
+			if (extLen > 0) {
+				const size_t tl = std::strlen(tail);
+				if (tl < extLen) continue;
+				bool match = true;
+				for (size_t j = 0; j < extLen; ++j) {
+					if (std::tolower(static_cast<unsigned char>(tail[tl - extLen + j])) != extLower[j]) {
+						match = false;
+						break;
+					}
+				}
+				if (!match) continue;
+			}
+			out.emplace_back(tail);
+		}
+		if (!out.empty()) break;
+	}
+	std::sort(out.begin(), out.end());
+	return out;
+}
 
 /**
  * @brief 清空决斗信息结构体中的所有数据
@@ -211,6 +268,22 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
 
 	// 获取文件系统并设置给数据管理器
 	dataManager.IrrFileSystem = device->getFileSystem();
+	// 记录主资料 asset 直读路径（已剥去 "asset:" 前缀），后续 LoadConfig / RefreshBot
+	// 交给 irrlicht IFileSystem 命中 AndroidAssetFileArchive，不再从 files/ygocore 读本地副本
+	{
+		irr::io::path fp = options->getFontPath();
+		const char* fpc = fp.c_str();
+		if (fpc && std::strncmp(fpc, "asset:", 6) == 0) fpc += 6;
+		if (fpc && *fpc) fontAssetPath = fpc;
+		irr::io::path bp = options->getBotConfPath();
+		const char* bpc = bp.c_str();
+		if (bpc && std::strncmp(bpc, "asset:", 6) == 0) bpc += 6;
+		if (bpc && *bpc) botConfAssetPath = bpc;
+		irr::io::path sp = options->getSingleAssetPrefix();
+		const char* spc = sp.c_str();
+		if (spc && std::strncmp(spc, "asset:", 6) == 0) spc += 6;
+		if (spc && *spc) singleAssetPrefix = spc;
+	}
     // 设置应用命令回调函数
     ((irr::CIrrDeviceAndroid*)device)->onAppCmd = onHandleAndroidCommand;
 
@@ -251,11 +324,27 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
 	int len = options->getArchiveCount();
 	for(int i=0;i<len;i++){
 		irr::io::path zip_path = zips[i];
-        if (dataManager.IrrFileSystem->addFileArchive(zip_path.c_str(), false, false, EFAT_ZIP)) {
-            ALOGD("cc game: add arrchive ok:%s", zip_path.c_str());
-        } else {
-            ALOGW("cc game: add arrchive fail:%s", zip_path.c_str());
-        }
+		bool added = false;
+		// 主资源 pics.zip / scripts.zip 的来源已改为 APK assets：列表中以 "asset:" 前缀
+		// 标记（后接 asset 相对路径，如 "asset:data/pics.zip"）。经 irrlicht 的
+		// AndroidAssetFileArchive 以只读流打开后再按 ZIP 挂载（APK 中 zip 资产未压缩，
+		// AAsset 支持随机 seek，CZipReader 可正常扫中央目录与读条目）；挂载位置仍在卡包
+		// 之后，优先级顺序不变
+		if (std::strncmp(zip_path.c_str(), "asset:", 6) == 0) {
+			irr::io::path asset_path = zip_path.c_str() + 6;
+			irr::io::IReadFile* rf = dataManager.IrrFileSystem->createAndOpenFile(asset_path);
+			if (rf != nullptr) {
+				added = dataManager.IrrFileSystem->addFileArchive(rf, false, false, EFAT_ZIP);
+				rf->drop();
+			}
+		} else {
+			added = dataManager.IrrFileSystem->addFileArchive(zip_path.c_str(), false, false, EFAT_ZIP);
+		}
+		if (added) {
+			ALOGD("cc game: add arrchive ok:%s", zip_path.c_str());
+		} else {
+			ALOGW("cc game: add arrchive fail:%s", zip_path.c_str());
+		}
 	}
 	// 初始化各种游戏状态变量
 	waitFrame = 0;
@@ -308,20 +397,43 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
     len = options->getDbCount();
     for(int i=0;i<len;i++){
         irr::io::path cdb_path = cdbs[i];
+        // 主库与 pics.zip/scripts.zip 同约定：带 "asset:" 前缀的条目后接 assets 内相对路径
+        // （如 "asset:en/data/cards.cdb"），由 DataManager::LoadDB 内部的
+        // IrrFileSystem->createAndOpenFile 命中已挂载的 AndroidAssetFileArchive；
+        // 旧行为下本项传的是 files/ygocore/cards.cdb 绝对路径，保留 fallback
+        const char* cdb_raw = cdb_path.c_str();
+        const bool is_asset = std::strncmp(cdb_raw, "asset:", 6) == 0;
+        const char* cdb_key = is_asset ? cdb_raw + 6 : cdb_raw;
         // 加载数据库
-        if(dataManager.LoadDB(cdb_path.c_str())) {
-            ALOGD("cc game: add cdb ok:%s", cdb_path.c_str());
+        if(dataManager.LoadDB(cdb_key)) {
+            ALOGD("cc game: add cdb ok:%s", cdb_key);
         }else{
-            ALOGW("cc game: add cdb fail:%s", cdb_path.c_str());
+            ALOGW("cc game: add cdb fail:%s", cdb_key);
         }
     }
 	// 加载字符串配置文件
 	if(!dataManager.LoadStrings((workingDir + path("/expansions/strings.conf")).c_str())){
 		ALOGD("cc game: Failed to loadStrings expansions/strings.conf");
 	}
-	if(!dataManager.LoadStrings((workingDir + path("/strings.conf")).c_str())) {
-        ALOGD("cc game: Failed to load strings!");
-		return false;
+	// 主 strings.conf 不再落地到 files/ygocore，按当前资料语言直读 APK assets：
+	// options->getStringsConfPath() 形如 "asset:<lang>data/conf/strings.conf"，剥前缀后
+	// 走 IrrFileSystem 命中 AndroidAssetFileArchive；LoadStrings(IReadFile*) 内部会 drop
+	{
+		irr::io::path sp = options->getStringsConfPath();
+		const char* spc = sp.c_str();
+		if (spc && std::strncmp(spc, "asset:", 6) == 0) spc += 6;
+		bool strings_ok = false;
+		if (spc && *spc) {
+			irr::io::IReadFile* rf = dataManager.IrrFileSystem->createAndOpenFile(spc);
+			if (rf != nullptr) {
+				strings_ok = dataManager.LoadStrings(rf);
+				if (!strings_ok) rf->drop();   // 重载只在成功时 drop，失败路径手动释放
+			}
+		}
+		if (!strings_ok) {
+			ALOGD("cc game: Failed to load strings!");
+			return false;
+		}
 	}
     // 加载配置文件
     LoadConfig();
@@ -872,7 +984,7 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
 	stCardSelect->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
 	for(int i = 0; i < 5; ++i) {
 		stCardPos[i] = env->addStaticText(L"", Resize_Y(30 + 125 * i, 40, 150 + 125 * i, 60), true, false, wCardSelect, -1, true);
-		stCardPos[i]->setBackgroundColor(0xffffffff);
+		stCardPos[i]->setBackgroundColor(CARD_LIST_DEFAULT_BACKGROUND_COLOR);
 		stCardPos[i]->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
 		btnCardSelect[i] = env->addButton(Resize_Y(30 + 125 * i, 65, 150 + 125 * i, 235), wCardSelect, BUTTON_CARD_0 + i);
 	}
@@ -888,7 +1000,7 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
     stCardDisplay->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
 	for(int i = 0; i < 5; ++i) {
 		stDisplayPos[i] = env->addStaticText(L"", Resize_Y(30 + 125 * i, 40, 150 + 125 * i, 60), true, false, wCardDisplay, -1, true);
-		stDisplayPos[i]->setBackgroundColor(0xffffffff);
+		stDisplayPos[i]->setBackgroundColor(CARD_LIST_DEFAULT_BACKGROUND_COLOR);
 		stDisplayPos[i]->setTextAlignment(irr::gui::EGUIA_CENTER, irr::gui::EGUIA_CENTER);
 		btnCardDisplay[i] = env->addButton(Resize_Y(30 + 125 * i, 65, 150 + 125 * i, 235), wCardDisplay, BUTTON_DISPLAY_0 + i);
 	}
@@ -1672,13 +1784,11 @@ void Game::MainLoop() {
 	}
 
 	// 游戏结束后的清理工作
-	DuelClient::StopClient(true);
+	DuelClient::StopClient(CLIENT_CLOSE_REASON_EXIT);
 	if(dInfo.isSingleMode)
 		SingleMode::StopPlay(true);
-
-	usleep(500000);      // 等待半秒后保存配置
+	std::this_thread::sleep_for(std::chrono::milliseconds(500));
 	SaveConfig();
-	usleep(500000);      // 再等待半秒后释放设备资源
 	device->drop();
 }
 
@@ -1710,6 +1820,17 @@ void Game::BuildProjectionMatrix(irr::core::matrix4& mProjection, irr::f32 left,
 	mProjection[11] = 1.0f;
 	mProjection[14] = znear * zfar / (znear - zfar);
 }
+void Game::FixFontGlitch() {
+	textFont->setTransparency(true);
+	guiFont->setTransparency(true);
+}
+// Wrapper for source files which don't include CGUITTFont.
+irr::core::dimension2d<irr::u32> Game::GetGUIFontDimension(const wchar_t* text) const {
+	return guiFont->getDimension(text);
+}
+    irr::s32 Game::GetGUIFontKerningHeight() const {
+        return guiFont->getKerningHeight();
+    }
 void Game::InitStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cWidth, irr::u32 cHeight, irr::gui::CGUITTFont* font, const wchar_t* text) {
 	std::wstring format_text;
 	format_text = SetStaticText(pControl, cWidth, font, text);
@@ -1774,35 +1895,14 @@ std::wstring Game::SetStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cW
  *
  */
 void Game::LoadExpansions() {
-	FileSystem::TraversalDir("./expansions", [](const char* name, bool isdir) {
-		if (isdir)
-			return;
-		char fpath[1024];
-		mysnprintf(fpath, "./expansions/%s", name);
-		if (IsExtension(name, ".cdb")) {
-			if (!dataManager.LoadDB(fpath)) {
-				std::string errmsg = "Warning: Failed to load DB file on disk (";
-				errmsg.append(fpath);
-				errmsg.append(")! ");
-				errmsg.append(dataManager.errmsg);
-				mainGame->ErrorLog(errmsg.c_str());
-			}
-			return;
-		}
-		if (IsExtension(name, ".conf")) {
-			if (std::strstr(name, "lflist") != nullptr) {
-				deckManager.LoadLFListSingle(fpath);
-			} else {
-				dataManager.LoadStrings(fpath);
-			}
-			return;
-		}
-	});
-	// 遍历所有已加载的文件档案（包括 zip 等压缩档案）
-	for(irr::u32 i = 0; i < dataManager.IrrFileSystem->getFileArchiveCount(); ++i) {
+	// 统一优先级（低→高，后加载覆盖同名项）：卡包档案（仅 expansions/ 下 zip/ypk）→
+	// expansions 散 cdb（最高）。与 Java CardManager / libygoengine / WindBot 口径一致，
+	// 根目录旧卡包不再识别（用户扩展/覆盖统一放 expansions/）。
+	// IrrFileSystem 的 FileArchives 按挂载顺序“先挂载者优先”（makeZipList 倒序加入，
+	// 靠后名包先挂载=优先级高），因此按索引倒序遍历，让高优先级包最后加载覆盖。
+	for (irr::u32 i = dataManager.IrrFileSystem->getFileArchiveCount(); i-- > 0; ) {
 		auto archive = dataManager.IrrFileSystem->getFileArchive(i)->getFileList();
-
-		// 遍历当前档案中的每一个文件
+		auto packStart = deckBuilder.expansionPacks.size();
 		for(irr::u32 j = 0; j < archive->getFileCount(); ++j) {
 			const char* name = archive->getFullFileName(j).c_str();
 			if (IsExtension(name, ".cdb")) {
@@ -1813,13 +1913,14 @@ void Game::LoadExpansions() {
 					errmsg.append(name);
 					errmsg.append(")! ");
 					errmsg.append(dataManager.errmsg);
-					mainGame->ErrorLog(errmsg.c_str());
+					ErrorLog(errmsg.c_str());
 				}
 				continue;
 			}
 			if (IsExtension(name, ".conf")) {
 				auto reader = dataManager.IrrFileSystem->createAndOpenFile(name);
-				dataManager.LoadStrings(reader);
+				if (reader != nullptr)
+					dataManager.LoadStrings(reader);
 				continue;
 			}
 			if (!mystrncasecmp(name, "pack/", 5) && IsExtension(name, ".ydk")) {
@@ -1832,12 +1933,51 @@ void Game::LoadExpansions() {
 					errmsg.append(" : ");
 					errmsg.append(name);
 					errmsg.append(")! Please make sure the file name is UTF-8 encoded in the archive.");
-					mainGame->ErrorLog(errmsg.c_str());
+					ErrorLog(errmsg.c_str());
 					continue;
 				}
 				deckBuilder.expansionPacks.push_back(fname);
 				continue;
 			}
+		}
+		std::sort(deckBuilder.expansionPacks.begin() + packStart, deckBuilder.expansionPacks.end());
+	}
+	// expansions 散文件最高优先级：按小写文件名字典序升序加载，靠后的文件最后覆盖
+	std::vector<std::string> looseFiles;
+	FileSystem::TraversalDir("./expansions", [&looseFiles](const char* name, bool isdir) {
+		if (!isdir)
+			looseFiles.emplace_back(name);
+	});
+	std::sort(looseFiles.begin(), looseFiles.end(), [](const std::string& a, const std::string& b) {
+		const size_t n = std::min(a.size(), b.size());
+		for (size_t k = 0; k < n; ++k) {
+			const int ca = std::tolower(static_cast<unsigned char>(a[k]));
+			const int cb = std::tolower(static_cast<unsigned char>(b[k]));
+			if (ca != cb)
+				return ca < cb;
+		}
+		return a.size() < b.size();
+	});
+	for (const std::string& name : looseFiles) {
+		char fpath[1024];
+		mysnprintf(fpath, "./expansions/%s", name.c_str());
+		if (IsExtension(name.c_str(), ".cdb")) {
+			if (!dataManager.LoadDB(fpath)) {
+				std::string errmsg = "Warning: Failed to load DB file on disk (";
+				errmsg.append(fpath);
+				errmsg.append(")! ");
+				errmsg.append(dataManager.errmsg);
+				mainGame->ErrorLog(errmsg.c_str());
+			}
+			continue;
+		}
+		if (IsExtension(name.c_str(), ".conf")) {
+			if (std::strstr(name.c_str(), "lflist") != nullptr) {
+				deckManager.LoadLFListSingle(fpath);
+			} else {
+				dataManager.LoadStrings(fpath);
+			}
+			continue;
 		}
 	}
 }
@@ -1892,19 +2032,48 @@ void Game::RefreshDeck(irr::gui::IGUIComboBox* cbCategory, irr::gui::IGUIComboBo
 	RefreshDeck(catepath, [cbDeck](const wchar_t* item) { cbDeck->addItem(item); });
 }
 void Game::RefreshDeck(const wchar_t* deckpath, const std::function<void(const wchar_t*)>& additem) {
-	if(!mywcsncasecmp(deckpath, L"./pack", 6)) {
+	bool isPack = !mywcsncasecmp(deckpath, L"./pack", 6);
+	if(isPack) {
 		for(auto& pack : deckBuilder.expansionPacks) {
 			// add pack/xxx.ydk
 			additem(pack.substr(5, pack.size() - 9).c_str());
 		}
 	}
-	FileSystem::TraversalDir(deckpath, [additem](const wchar_t* name, bool isdir) {
+	// 用户确认：files/ygocore 下的 pack/ 与 windbot/Decks 不再由 Java 拷贝到本地（且会被回收），
+	// 已改为直读 APK assets：data/pack、data/windbot/Decks。这两个逻辑目录改从
+	// AndroidAssetFileArchive 的 FileList 列 ydk（与 RefreshSingleplay 同机制），
+	// 其余目录（./deck 自建分类、未分类）沿用实体目录遍历。
+	const char* assetDeckDir = nullptr;
+	if (isPack) {
+		assetDeckDir = "data/pack";
+	} else if (!mywcsncasecmp(deckpath, L"./windbot/Decks", 15)) {
+		assetDeckDir = "data/windbot/Decks";
+	}
+	std::vector<std::wstring> localPacks;
+	if (assetDeckDir != nullptr) {
+		for (const auto& filename : listAndroidAssetDirFiles(assetDeckDir, ".ydk")) {
+			if (filename.size() <= 4) continue;
+			wchar_t deckname[256]{};
+			BufferIO::DecodeUTF8(filename.substr(0, filename.size() - 4).c_str(), deckname);
+			if (isPack)
+				localPacks.emplace_back(deckname);
+			else
+				additem(deckname);
+		}
+	}
+	FileSystem::TraversalDir(deckpath, [additem, isPack, &localPacks](const wchar_t* name, bool isdir) {
 		if (!isdir && IsExtension(name, L".ydk")) {
 			wchar_t deckname[256]{};
 			BufferIO::CopyWideString(name, deckname, std::wcslen(name) - 4);
-			additem(deckname);
+			if(isPack)
+				localPacks.emplace_back(deckname);
+			else
+				additem(deckname);
 		}
 	});
+	std::sort(localPacks.rbegin(), localPacks.rend());
+	for(const auto& pack : localPacks)
+		additem(pack.c_str());
 }
 void Game::RefreshReplay() {
 	lstReplayList->clear();
@@ -1916,53 +2085,112 @@ void Game::RefreshReplay() {
 void Game::RefreshSingleplay() {
 	lstSinglePlayList->clear();
 	stSinglePlayInfo->setText(L"");
-	FileSystem::TraversalDir(L"./single", [this](const wchar_t* name, bool isdir) {
-		if(!isdir && IsExtension(name, L".lua"))
-			lstSinglePlayList->addItem(name);
+	// 残局列表合并两处来源：先列当前资料语言的 asset 目录（中文 data/single、其他 en/data/single，
+	// 通过 AndroidAssetFileArchive 的 FileList 列 *.lua），再追加 <workingDir>/single 实体目录中
+	// 玩家自行放入的 lua；同名项以 asset 为准（与脚本读取 asset 优先、本地兜底一致），避免列表重复
+	std::vector<std::wstring> names;
+	if (singleAssetPrefix.size() > 0) {
+		auto assetLua = listAndroidAssetDirFiles(singleAssetPrefix.c_str(), ".lua");
+		for (const auto& f : assetLua) {
+			wchar_t wname[512]{};
+			BufferIO::DecodeUTF8(f.c_str(), wname);
+			names.emplace_back(wname);
+		}
+	}
+	FileSystem::TraversalDir(L"./single", [&names](const wchar_t* name, bool isdir) {
+		if(isdir || !IsExtension(name, L".lua"))
+			return;
+		for (const auto& existing : names) {
+			if(!std::wcscmp(existing.c_str(), name))
+				return;
+		}
+		names.emplace_back(name);
 	});
+	for (const auto& name : names)
+		lstSinglePlayList->addItem(name.c_str());
 }
 void Game::RefreshBot() {
 	if(!gameConf.enable_bot_mode)
 		return;
 	botInfo.clear();
-	FILE* fp = myfopen("bot.conf", "r");
+	// bot.conf 不再落地到 files/ygocore：优先从当前资料语言的 APK assets 直读（Initialize 已
+	// 将 options->getBotConfPath() 剥前缀后存到 botConfAssetPath），经 irrlicht IFileSystem
+	// 命中 AndroidAssetFileArchive；assets 不可用时回落到旧的 workingDir/bot.conf 实体文件
+	irr::io::IReadFile* reader = nullptr;
+	if (botConfAssetPath.size() > 0) {
+		reader = dataManager.IrrFileSystem->createAndOpenFile(botConfAssetPath);
+	}
+	std::vector<char> buf;
+	std::FILE* fp = nullptr;
+	if (reader != nullptr) {
+		const irr::s32 sz = reader->getSize();
+		if (sz > 0) {
+			buf.resize(static_cast<size_t>(sz) + 1, 0);
+			reader->read(buf.data(), sz);
+			buf[static_cast<size_t>(sz)] = '\0';
+		}
+		reader->drop();
+	} else {
+		fp = myfopen("bot.conf", "r");
+	}
+	// 行读取 lambda：同时支持 asset 内存缓冲与旧行为下的 FILE*，一行剥尾随 \r 以适应 CRLF
+	size_t pos = 0;
+	auto readline = [&](char* out, size_t cap) -> bool {
+		if (fp) return std::fgets(out, static_cast<int>(cap), fp) != nullptr;
+		if (buf.empty() || pos >= buf.size() - 1) return false;
+		size_t start = pos;
+		size_t end = start;
+		while (end < buf.size() - 1 && buf[end] != '\n') end++;
+		size_t len = end - start;
+		if (len >= cap) len = cap - 1;
+		std::memcpy(out, buf.data() + start, len);
+		out[len] = '\0';
+		pos = (end < buf.size() - 1) ? end + 1 : buf.size() - 1;
+		return true;
+	};
+	auto strip_cr = [](char* s) {
+		size_t n = std::strlen(s);
+		while (n > 0 && (s[n - 1] == '\r' || s[n - 1] == '\n')) s[--n] = '\0';
+	};
 	char linebuf[256]{};
 	char strbuf[256]{};
-	if(fp) {
-		while(std::fgets(linebuf, 256, fp)) {
-			if(linebuf[0] == '#')
+	while (readline(linebuf, sizeof linebuf)) {
+		strip_cr(linebuf);
+		if(linebuf[0] == '#')
+			continue;
+		if(linebuf[0] == '!') {
+			BotInfo newinfo;
+			if (std::sscanf(linebuf, "!%240[^\n]", strbuf) != 1)
 				continue;
-			if(linebuf[0] == '!') {
-				BotInfo newinfo;
-				if (std::sscanf(linebuf, "!%240[^\n]", strbuf) != 1)
-					continue;
-				BufferIO::DecodeUTF8(strbuf, newinfo.name);
-				if (!std::fgets(linebuf, 256, fp))
-					break;
-				if (std::sscanf(linebuf, "%240[^\n]", strbuf) != 1)
-					continue;
-				BufferIO::DecodeUTF8(strbuf, newinfo.command);
-				if (!std::fgets(linebuf, 256, fp))
-					break;
-				if (std::sscanf(linebuf, "%240[^\n]", strbuf) != 1)
-					continue;
-				BufferIO::DecodeUTF8(strbuf, newinfo.desc);
-				if (!std::fgets(linebuf, 256, fp))
-					break;
-				newinfo.support_master_rule_3 = !!std::strstr(linebuf, "SUPPORT_MASTER_RULE_3");
-				newinfo.support_new_master_rule = !!std::strstr(linebuf, "SUPPORT_NEW_MASTER_RULE");
-				newinfo.support_master_rule_2020 = !!std::strstr(linebuf, "SUPPORT_MASTER_RULE_2020");
-				newinfo.select_deckfile = !!std::strstr(linebuf, "SELECT_DECKFILE");
-				int rule = cbBotRule->getSelected() + 3;
-				if((rule == 3 && newinfo.support_master_rule_3)
-					|| (rule == 4 && newinfo.support_new_master_rule)
-					|| (rule == 5 && newinfo.support_master_rule_2020))
-					botInfo.push_back(newinfo);
+			BufferIO::DecodeUTF8(strbuf, newinfo.name);
+			if (!readline(linebuf, sizeof linebuf))
+				break;
+			strip_cr(linebuf);
+			if (std::sscanf(linebuf, "%240[^\n]", strbuf) != 1)
 				continue;
-			}
+			BufferIO::DecodeUTF8(strbuf, newinfo.command);
+			if (!readline(linebuf, sizeof linebuf))
+				break;
+			strip_cr(linebuf);
+			if (std::sscanf(linebuf, "%240[^\n]", strbuf) != 1)
+				continue;
+			BufferIO::DecodeUTF8(strbuf, newinfo.desc);
+			if (!readline(linebuf, sizeof linebuf))
+				break;
+			strip_cr(linebuf);
+			newinfo.support_master_rule_3 = !!std::strstr(linebuf, "SUPPORT_MASTER_RULE_3");
+			newinfo.support_new_master_rule = !!std::strstr(linebuf, "SUPPORT_NEW_MASTER_RULE");
+			newinfo.support_master_rule_2020 = !!std::strstr(linebuf, "SUPPORT_MASTER_RULE_2020");
+			newinfo.select_deckfile = !!std::strstr(linebuf, "SELECT_DECKFILE");
+			int rule = cbBotRule->getSelected() + 3;
+			if((rule == 3 && newinfo.support_master_rule_3)
+				|| (rule == 4 && newinfo.support_new_master_rule)
+				|| (rule == 5 && newinfo.support_master_rule_2020))
+				botInfo.push_back(newinfo);
+			continue;
 		}
-		std::fclose(fp);
 	}
+	if (fp) std::fclose(fp);
 	lstBotList->clear();
 	stBotInfo->setText(L"");
 	cbBotDeckCategory->setVisible(false);
@@ -2011,9 +2239,19 @@ void Game::LoadConfig() {
 	BufferIO::DecodeUTF8(irr::android::getLastDeck(appMain).c_str(), wstr);
 	BufferIO::CopyWStr(wstr, gameConf.lastdeck, 64);
     // 获取 fontPath 值并存储到 gameConf.numfont 和 gameConf.textfont
-	BufferIO::DecodeUTF8(irr::android::getFontPath(appMain).c_str(), wstr);
-	BufferIO::CopyWStr(wstr, gameConf.numfont, 256);
-	BufferIO::CopyWStr(wstr, gameConf.textfont, 256);
+	// 优先取 Initialize 里已从 InitOptions 剥前缀后存下的 fontAssetPath（"data/fonts/ygo.ttf"），
+	// CGUITTFont::createTTFont 内部走 IFileSystem::createAndOpenFile 命中 AndroidAssetFileArchive；
+	// 旧行为下 Java 会返回 files/ygocore/fonts/xxx.ttf 绝对路径，保留 fallback
+	{
+		irr::io::path jfp = irr::android::getFontPath(appMain);
+		const char* jfpc = jfp.c_str();
+		if (jfpc && std::strncmp(jfpc, "asset:", 6) == 0) jfpc += 6;
+		const char* use = (fontAssetPath.size() > 0) ? fontAssetPath.c_str()
+			: (jfpc ? jfpc : "");
+		BufferIO::DecodeUTF8(use, wstr);
+		BufferIO::CopyWStr(wstr, gameConf.numfont, 256);
+		BufferIO::CopyWStr(wstr, gameConf.textfont, 256);
+	}
 	gameConf.lasthost[0] = 0;
 	gameConf.lastport[0] = 0;
 	gameConf.roompass[0] = 0;
@@ -2055,6 +2293,7 @@ void Game::LoadConfig() {
     gameConf.enable_log = 3;
 	//TEST BOT MODE
 	gameConf.enable_bot_mode = 1;
+	gameConf.bot_room_public = 1;
 	gameConf.use_image_scale_multi_thread = 1;
 }
 
@@ -2695,6 +2934,39 @@ void Game::ChangeToIGUIImageButton(irr::gui::IGUIButton* button, irr::video::ITe
 void Game::OnGameClose() {
 	irr::android::onGameExit(appMain);
     this->device->closeDevice();
+}
+bool Game::SpawnAsync(const std::wstring& exePath, const std::vector<std::wstring>& args) {
+	std::string exePathUTF8 = BufferIO::EncodeUTF8String(exePath);
+
+	std::vector<std::string> utf8Args;
+	utf8Args.emplace_back(exePathUTF8);
+	for (const auto& arg : args) {
+		utf8Args.push_back(BufferIO::EncodeUTF8String(arg));
+	}
+
+	std::vector<char*> execArgs;
+	execArgs.reserve(utf8Args.size() + 1);
+	for (auto& arg : utf8Args) {
+		execArgs.push_back(const_cast<char*>(arg.c_str()));
+	}
+	execArgs.push_back(nullptr);
+
+	// 忽略 SIGCHLD 以防止子进程结束后变成僵尸进程 (等价于原SIG_IGN 注释意图)
+	signal(SIGCHLD, SIG_IGN);
+
+	// posix_spawn 在 Android Bionic 中需要 __ANDROID_API__ >= 28,
+	// 而本项目minSdk / APP_PLATFORM 为 21, 故改用全版本可用的 fork + execv
+	pid_t pid = fork();
+	if (pid < 0) {
+		return false; // fork 失败
+	}
+	if (pid == 0) {
+		// 子进程:使用当前环境变量执行目标程序,失败则退出
+		execv(exePathUTF8.c_str(), execArgs.data());
+		_exit(127); // execv 返回即表示执行失败
+	}
+	// 父进程:忽略 pid 返回值, 认为子进程创建成功
+	return true;
 }
 /**
  * @brief 显示表情包

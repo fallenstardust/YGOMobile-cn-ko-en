@@ -173,7 +173,10 @@ using chain_list = std::list<chain>;
 using instant_f_list = std::map<effect*, chain>;
 using chain_array = std::vector<chain>;
 using processor_list = std::list<processor_unit>;
-using delayed_effect_collection = std::set<std::pair<effect*, tevent>>;
+struct delayed_effect_sort {
+	bool operator()(const std::pair<effect*, tevent>& lhs, const std::pair<effect*, tevent>& rhs) const;
+};
+using delayed_effect_collection = std::set<std::pair<effect*, tevent>, delayed_effect_sort>;
 using activity_map = std::unordered_map<int32_t, std::pair<int32_t, uint32_t>>;	// (counter_id, (counter_filter, count[1]|count[0]))
 struct processor {
 	struct chain_limit_t {
@@ -546,6 +549,7 @@ public:
 	int32_t break_effect();
 	void adjust_instant();
 	void adjust_all();
+	void refresh_hand_public_status();
 	void refresh_location_info_instant();
 	int32_t refresh_location_info(uint16_t step);
 	int32_t adjust_step(uint16_t step);
@@ -579,7 +583,7 @@ public:
 	void release(card* target, effect* reason_effect, uint32_t reason, uint32_t reason_player);
 	void send_to(const card_set& targets, effect* reason_effect, uint32_t reason, uint32_t reason_player, uint32_t playerid, uint32_t destination, uint32_t sequence, uint32_t position, uint8_t send_activating = FALSE);
 	void send_to(card* target, effect* reason_effect, uint32_t reason, uint32_t reason_player, uint32_t playerid, uint32_t destination, uint32_t sequence, uint32_t position, uint8_t send_activating = FALSE);
-	void move_to_field(card* target, uint32_t move_player, uint32_t playerid, uint32_t destination, uint32_t positions, uint32_t enable = FALSE, uint32_t ret = 0, uint32_t pzone = FALSE, uint32_t zone = 0xff);
+	void move_to_field(card* target, uint32_t move_player, uint32_t playerid, uint32_t destination, uint32_t positions, uint32_t enable = FALSE, uint32_t ret = 0, uint32_t pzone = FALSE, uint32_t zone = 0xff, uint32_t flag = 0);
 	void change_position(const card_set& targets, effect* reason_effect, uint32_t reason_player, uint32_t au, uint32_t ad, uint32_t du, uint32_t dd, uint32_t flag, uint32_t enable = FALSE);
 	void change_position(card* target, effect* reason_effect, uint32_t reason_player, uint32_t npos, uint32_t flag, uint32_t enable = FALSE);
 	void operation_replace(int32_t type, int32_t step, group* targets);
@@ -612,7 +616,7 @@ public:
 	int32_t send_replace(uint16_t step, group* targets, card* target);
 	int32_t send_to(uint16_t step, group* targets, effect* reason_effect, uint32_t reason, uint8_t reason_player, uint8_t send_activating);
 	int32_t discard_deck(uint16_t step, uint8_t playerid, uint8_t count, uint32_t reason);
-	int32_t move_to_field(uint16_t step, card* target, uint32_t enable, uint32_t ret, uint32_t pzone, uint32_t zone);
+	int32_t move_to_field(uint16_t step, card* target, uint32_t enable, uint32_t ret, uint32_t pzone, uint32_t zone, uint32_t move_flag);
 	int32_t change_position(uint16_t step, group* targets, effect* reason_effect, uint8_t reason_player, uint32_t enable);
 	int32_t operation_replace(uint16_t step, effect* replace_effect, group* targets, card* target, int32_t is_destroy);
 	int32_t activate_effect(uint16_t step, effect* peffect);
@@ -648,6 +652,9 @@ public:
 //Location Use Reason
 #define LOCATION_REASON_TOFIELD	0x1
 #define LOCATION_REASON_CONTROL	0x2
+//move_to_field() flags
+#define MOVETOFIELD_IS_SPSUMMON	0x1
+#define MOVETOFIELD_OPPO_SELECT_PLACE	0x2
 //Chain Info
 #define CHAIN_DISABLE_ACTIVATE	0x01
 #define CHAIN_DISABLE_EFFECT	0x02

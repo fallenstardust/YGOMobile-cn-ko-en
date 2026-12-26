@@ -7,7 +7,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 
 import com.chad.library.adapter.base.BaseQuickAdapter;
-import com.chad.library.adapter.base.listener.OnItemClickListener;
 import com.chad.library.adapter.base.viewholder.BaseViewHolder;
 import com.ourygo.ygomobile.base.listener.OnImageSelectListener;
 import com.ourygo.ygomobile.base.listener.OnOYSelectListener;
@@ -25,7 +24,6 @@ public class ImageSelectBQAdapter extends BaseQuickAdapter<ImageSelectItem, Base
     private final int backgroundColor,selectBackgroundColor;
     private final int messageColor,selectMessageColor;
     private int selectPosition;
-    private OnItemClickListener currentOnItemClickListener;
     private OnImageSelectListener onImageSelectListener;
 
     public ImageSelectBQAdapter(List<ImageSelectItem> data) {
@@ -66,17 +64,10 @@ public class ImageSelectBQAdapter extends BaseQuickAdapter<ImageSelectItem, Base
 
     }
 
-    public void setOnItemClickListener(OnItemClickListener onItemClickListener) {
-        this.currentOnItemClickListener = onItemClickListener;
-    }
-
     private void setItemClickListener() {
         super.setOnItemClickListener((adapter, view, position) -> {
             //未选中——选中
             setSelectPosition(position);
-
-            if (currentOnItemClickListener != null)
-                currentOnItemClickListener.onItemClick(adapter, view, position);
         });
     }
 

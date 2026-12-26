@@ -18,8 +18,21 @@ public final class NativeInitOptions {
     // /data/data/cards.cdb;a.cdb;b.cdb
     public final List<String> mDbList;
 
-    //pics.zip;scripts.zip;a.zip;b.zip
+    //asset:pics/scripts 标记（主资源 pics.zip/scripts.zip 现直读 APK assets，如 asset:data/pics.zip）；
+    //卡包 zip/ypk 为本地绝对路径（libYGOMobile.so 靠本列表把 scripts.zip 挂进 irrlicht
+    //FileArchives 读主卡片脚本；libygoengine.so 薄 JNI 引擎另走自身直读，不依赖本列表）
     public final List<String> mArchiveList;
+
+    // 以下五项为主资料文件的 asset 直读路径，均带 Constants.ASSET_ARCHIVE_PREFIX 前缀（native 侧
+    // 统一剥前缀后交给 IFileSystem::createAndOpenFile / AAssetManager_open）：不再将
+    // ygo.ttf / strings.conf / bot.conf / lflist.conf / single/ 拷贝到 files/ygocore，而按当前资料语言直读 APK assets
+    public String mFontPath;
+    public String mStringsConfPath;
+    public String mBotConfPath;
+    /** 当前资料语言残局目录 asset 前缀（"asset:data/single" 或 "asset:en/data/single"） */
+    public String mSingleAssetPrefix;
+    /** 内置禁限卡表 asset 路径（不分语言，恒为 "asset:data/conf/lflist.conf"） */
+    public String mLflistConfPath;
 
     //int main(int argc, char*[] argv)
     public final List<String> mArgvList;
@@ -56,6 +69,12 @@ public final class NativeInitOptions {
         for (String str : mArgvList) {
             putString(buffer, str);
         }
+        // native 侧需按相同顺序 ReadString（android_tools.cpp::InitOptions::InitOptions）
+        putString(buffer, mFontPath);
+        putString(buffer, mStringsConfPath);
+        putString(buffer, mBotConfPath);
+        putString(buffer, mSingleAssetPrefix);
+        putString(buffer, mLflistConfPath);
         return buffer;
     }
 
@@ -68,6 +87,11 @@ public final class NativeInitOptions {
                 ", mArchiveList='" + mArchiveList + '\'' +
                 ", mCardQuality=" + mCardQuality +
                 ", mArgvList='" + mArgvList + '\'' +
+                ", mFontPath='" + mFontPath + '\'' +
+                ", mStringsConfPath='" + mStringsConfPath + '\'' +
+                ", mBotConfPath='" + mBotConfPath + '\'' +
+                ", mSingleAssetPrefix='" + mSingleAssetPrefix + '\'' +
+                ", mLflistConfPath='" + mLflistConfPath + '\'' +
                 ", mIsFontAntiAliasEnabled=" + mIsFontAntiAliasEnabled +
                 ", mIsPendulumScaleEnabled=" + mIsPendulumScaleEnabled +
                 '}';

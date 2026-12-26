@@ -5,8 +5,13 @@
 #include <vector>
 #include <set>
 #include <map>
+#include <irrTypes.h>
+#include <matrix4.h>
+#include <vector3d.h>
 
 namespace ygo {
+
+class ClientField;
 
 class ClientCard {
 public:
@@ -73,13 +78,31 @@ public:
 	wchar_t lscstring[16]{};
 	wchar_t rscstring[16]{};
 
-	ClientCard() = default;
+	ClientCard(ClientField* field);
 	~ClientCard();
 	void SetCode(unsigned int x);
 	void UpdateInfo(unsigned char* buf);
 	void ClearTarget();
 	void ClearData();
 	static bool client_card_sort(ClientCard* c1, ClientCard* c2);
+
+private:
+	ClientField* field_{};
+};
+
+class EventHandler : public irr::IEventReceiver {
+public:
+	virtual bool OnEvent(const irr::SEvent& event);
+	void GetHoverField(int x, int y);
+	void ShowMenu(int flag, int x, int y);
+
+	irr::gui::IGUIElement* panel;
+	int hovered_controler;
+	int hovered_location;
+	int hovered_sequence;
+	ClientCard* hovered_card;
+	ClientCard* clicked_card;
+	wchar_t formatBuffer[256];
 };
 
 }

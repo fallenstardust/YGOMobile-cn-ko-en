@@ -55,6 +55,8 @@ public interface Constants {
     String SETTINGS_AVATAR = "settings_game_avatar";
     String SETTINGS_CARD_BG = "settings_game_diy_card_bg";
     String ASSETS_PATH = "data/";
+    /** native 直读 APK assets 的路径前缀（与 gframe/AndroidAssetFileArchive 约定一致） */
+    String ASSET_ARCHIVE_PREFIX = "asset:";
     String ASSET_SERVER_LIST = "serverlist.xml";
     String ASSET_LIMIT_PNG = ASSETS_PATH + "textures/lim.png";
     String DEFAULT_FONT_NAME = "ygo.ttf";

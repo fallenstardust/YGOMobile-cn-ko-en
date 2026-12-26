@@ -11,6 +11,7 @@
 #include "group.h"
 #include "interpreter.h"
 #include <algorithm>
+#include <lauxlib.h>
 
 int32_t field::negate_chain(uint8_t chaincount) {
 	if(core.current_chain.size() == 0)
@@ -284,13 +285,13 @@ void field::send_to(card* target, effect* reason_effect, uint32_t reason, uint32
 	card_set tset{ target };
 	send_to(tset, reason_effect, reason, reason_player, playerid, destination, sequence, position, send_activating);
 }
-void field::move_to_field(card* target, uint32_t move_player, uint32_t playerid, uint32_t destination, uint32_t positions, uint32_t enable, uint32_t ret, uint32_t pzone, uint32_t zone) {
+void field::move_to_field(card* target, uint32_t move_player, uint32_t playerid, uint32_t destination, uint32_t positions, uint32_t enable, uint32_t ret, uint32_t pzone, uint32_t zone, uint32_t flag) {
 	if(!(destination & LOCATION_ONFIELD) || !positions)
 		return;
 	if(destination == target->current.location && playerid == target->current.controler && target->current.pzone == !!pzone)
 		return;
 	target->to_field_param = (move_player << 24) + (playerid << 16) + (destination << 8) + positions;
-	add_process(PROCESSOR_MOVETOFIELD, 0, 0, (group*)target, enable, ret + (pzone << 8), zone);
+	add_process(PROCESSOR_MOVETOFIELD, 0, 0, (group*)target, enable, ret + (pzone << 8), zone, flag);
 }
 void field::change_position(const card_set& targets, effect* reason_effect, uint32_t reason_player, uint32_t au, uint32_t ad, uint32_t du, uint32_t dd, uint32_t flag, uint32_t enable) {
 	group* ng = pduel->new_group(targets);
@@ -442,6 +443,7 @@ int32_t field::draw(uint16_t step, effect* reason_effect, uint32_t reason, uint8
 		card_set* drawed_set = (card_set*)core.units.begin()->ptr1;
 		core.operated_set.swap(*drawed_set);
 		delete drawed_set;
+		refresh_hand_public_status();
 		returns.ivalue[0] = (int32_t)core.operated_set.size();
 		return TRUE;
 	}
@@ -2854,7 +2856,7 @@ int32_t field::special_summon_rule(uint16_t step, uint8_t sumplayer, card* targe
 		uint32_t zone = retval.size() > 1 ? static_cast<uint32_t>(retval[1]) : 0xff;
 		target->summon_info = (summon_info & (SUMMON_VALUE_SUB_TYPE | SUMMON_VALUE_CUSTOM_TYPE)) | SUMMON_TYPE_SPECIAL | ((uint32_t)target->current.location << 16);
 		target->enable_field_effect(false);
-		move_to_field(target, sumplayer, targetplayer, LOCATION_MZONE, positions, FALSE, 0, FALSE, zone);
+		move_to_field(target, sumplayer, targetplayer, LOCATION_MZONE, positions, FALSE, 0, FALSE, zone, MOVETOFIELD_IS_SPSUMMON);
 		target->current.reason = REASON_SPSUMMON;
 		target->current.reason_effect = peffect;
 		target->current.reason_player = sumplayer;
@@ -3088,7 +3090,7 @@ int32_t field::special_summon_rule(uint16_t step, uint8_t sumplayer, card* targe
 				zone = flag1;
 		}
 		uint8_t positions = pcard->get_spsummonable_position(peffect, ((peffect->get_value(pcard) & 0xff00ffff) | SUMMON_TYPE_SPECIAL), POS_FACEUP, sumplayer, sumplayer);
-		move_to_field(pcard, sumplayer, sumplayer, LOCATION_MZONE, positions, FALSE, 0, FALSE, zone);
+		move_to_field(pcard, sumplayer, sumplayer, LOCATION_MZONE, positions, FALSE, 0, FALSE, zone, MOVETOFIELD_IS_SPSUMMON);
 		return FALSE;
 	}
 	case 24: {
@@ -3298,7 +3300,7 @@ int32_t field::special_summon_step(uint16_t step, group* targets, card* target, 
 			}
 		}
 		uint8_t sumpositions = target->get_spsummonable_position(core.reason_effect, target->summon_info & DEFAULT_SUMMON_TYPE, positions, target->summon_player, playerid);
-		move_to_field(target, target->summon_player, playerid, LOCATION_MZONE, sumpositions, FALSE, 0, FALSE, zone);
+		move_to_field(target, target->summon_player, playerid, LOCATION_MZONE, sumpositions, FALSE, 0, FALSE, zone, MOVETOFIELD_IS_SPSUMMON);
 		return FALSE;
 	}
 	case 2: {
@@ -3994,11 +3996,11 @@ int32_t field::send_to(uint16_t step, group * targets, effect * reason_effect, u
 			if(!(reason & REASON_RULE) &&
 			        (pcard->get_status(STATUS_SUMMONING | STATUS_SPSUMMON_STEP)
 			         || ((pcard->current.reason & REASON_EFFECT) && !pcard->is_affect_by_effect(pcard->current.reason_effect))
-			         || (dest == LOCATION_HAND && !pcard->is_capable_send_to_hand(core.reason_player))
-			         || (dest == LOCATION_DECK && !pcard->is_capable_send_to_deck(core.reason_player, send_activating))
-			         || (dest == LOCATION_REMOVED && !pcard->is_removeable(core.reason_player, pcard->sendto_param.position, reason))
-			         || (dest == LOCATION_GRAVE && !pcard->is_capable_send_to_grave(core.reason_player))
-			         || (dest == LOCATION_EXTRA && !pcard->is_capable_send_to_extra(core.reason_player)))) {
+			         || (dest == LOCATION_HAND && !pcard->is_capable_send_to_hand(pcard->current.reason_player))
+			         || (dest == LOCATION_DECK && !pcard->is_capable_send_to_deck(pcard->current.reason_player, send_activating))
+			         || (dest == LOCATION_REMOVED && !pcard->is_removeable(pcard->current.reason_player, pcard->sendto_param.position, reason))
+			         || (dest == LOCATION_GRAVE && !pcard->is_capable_send_to_grave(pcard->current.reason_player))
+			         || (dest == LOCATION_EXTRA && !pcard->is_capable_send_to_extra(pcard->current.reason_player)))) {
 				pcard->current.reason = pcard->temp.reason;
 				pcard->current.reason_player = pcard->temp.reason_player;
 				pcard->current.reason_effect = pcard->temp.reason_effect;
@@ -4036,6 +4038,7 @@ int32_t field::send_to(uint16_t step, group * targets, effect * reason_effect, u
 				if(pcard->current.position & POS_FACEUP) {
 					pcard->previous.code = pcard->get_code();
 					pcard->previous.code2 = pcard->get_another_code();
+					pcard->previous.card_type = pcard->get_card_type();
 					pcard->previous.type = pcard->get_type();
 					if(pcard->current.location & LOCATION_MZONE) {
 						pcard->previous.level = pcard->get_level();
@@ -4050,6 +4053,7 @@ int32_t field::send_to(uint16_t step, group * targets, effect * reason_effect, u
 					auto codes = pcard->get_original_code_rule();
 					pcard->previous.code = std::get<0>(codes);
 					pcard->previous.code2 = std::get<1>(codes);
+					pcard->previous.card_type = pcard->data.type;
 					pcard->previous.type = pcard->data.type;
 					pcard->previous.level = pcard->data.level;
 					pcard->previous.rank = pcard->data.level;
@@ -4595,7 +4599,7 @@ int32_t field::discard_deck(uint16_t step, uint8_t playerid, uint8_t count, uint
 // move a card from anywhere to field, including sp_summon, Duel.MoveToField(), Duel.ReturnToField()
 // ret: 0 = default, 1 = return after temporarily banished, 2 = trap_monster return to LOCATION_SZONE
 // call move_card() in step 2
-int32_t field::move_to_field(uint16_t step, card* target, uint32_t enable, uint32_t ret, uint32_t pzone, uint32_t zone) {
+int32_t field::move_to_field(uint16_t step, card* target, uint32_t enable, uint32_t ret, uint32_t pzone, uint32_t zone, uint32_t move_flag) {
 	uint32_t move_player = (target->to_field_param >> 24) & 0xff;
 	uint32_t playerid = (target->to_field_param >> 16) & 0xff;
 	uint32_t location = (target->to_field_param >> 8) & 0xff;
@@ -4676,11 +4680,43 @@ int32_t field::move_to_field(uint16_t step, card* target, uint32_t enable, uint3
 					flag = ((flag & 0xff) << 16) | 0xff00ffff;
 			}
 			flag |= 0xe080e080;
+			uint8_t select_player = (uint8_t)move_player;
+			if(location == LOCATION_MZONE && (move_flag & MOVETOFIELD_IS_SPSUMMON) && ret != RETURN_TEMP_REMOVE_TO_FIELD) {
+				effect_set eset;
+				filter_player_effect((uint8_t)move_player, EFFECT_OPPO_SELECT_SPSUMMON_ZONE, &eset);
+				for(effect_set::size_type i = 0; i < eset.size(); ++i) {
+					effect* peffect = eset[i];
+					int32_t apply = TRUE;
+					if(peffect->target) {
+						pduel->lua->add_param(peffect, PARAM_TYPE_EFFECT);
+						pduel->lua->add_param(target, PARAM_TYPE_CARD);
+						pduel->lua->add_param(move_player, PARAM_TYPE_INT);
+						pduel->lua->add_param(target->summon_info & DEFAULT_SUMMON_TYPE, PARAM_TYPE_INT);
+						pduel->lua->add_param(positions, PARAM_TYPE_INT);
+						pduel->lua->add_param(playerid, PARAM_TYPE_INT);
+						pduel->lua->add_param(target->current.reason_effect, PARAM_TYPE_EFFECT);
+						apply = pduel->lua->check_condition(peffect->target, 7);
+					}
+					if(apply) {
+						select_player = 1 - (uint8_t)move_player;
+						break;
+					}
+				}
+			}
+			int32_t code = target->data.code;
+			if(select_player != move_player) {
+				core.units.begin()->arg4 |= MOVETOFIELD_OPPO_SELECT_PLACE;
+				flag = (flag << 16) | (flag >> 16);
+				if((positions & POS_FACEUP) == 0) {
+					// TODO: The official ruling is not available, assuming the monster summoned face-down don't reveal its code.
+					code = -1;
+				}
+			}
 			pduel->write_buffer8(MSG_HINT);
 			pduel->write_buffer8(HINT_SELECTMSG);
-			pduel->write_buffer8(move_player);
-			pduel->write_buffer32(target->data.code);
-			add_process(PROCESSOR_SELECT_PLACE, 0, 0, 0, move_player, flag, 1);
+			pduel->write_buffer8(select_player);
+			pduel->write_buffer32((uint32_t)code);
+			add_process(PROCESSOR_SELECT_PLACE, 0, 0, 0, select_player, flag, 1);
 		}
 		return FALSE;
 	}
@@ -4688,6 +4724,17 @@ int32_t field::move_to_field(uint16_t step, card* target, uint32_t enable, uint3
 		uint32_t seq = returns.bvalue[2];
 		if(location == LOCATION_SZONE && zone == 0x1U << 5 && (target->data.type & TYPE_FIELD) && (target->data.type & TYPE_SPELL))
 			seq = 5;
+		if(move_flag & MOVETOFIELD_OPPO_SELECT_PLACE) {
+			uint32_t flag = 0x1U << seq;
+			if(location == LOCATION_SZONE)
+				flag <<= 8;
+			if(playerid != move_player)
+				flag <<= 16;
+			pduel->write_buffer8(MSG_HINT);
+			pduel->write_buffer8(HINT_ZONE);
+			pduel->write_buffer8(move_player);
+			pduel->write_buffer32(flag);
+		}
 		if(ret != RETURN_TEMP_REMOVE_TO_FIELD) {
 			if(location != target->current.location) {
 				uint32_t resetflag = 0;
@@ -4867,9 +4914,15 @@ int32_t field::change_position(uint16_t step, group * targets, effect * reason_e
 				|| (pcard->data.type & TYPE_LINK)
 				|| pcard->get_status(STATUS_SUMMONING | STATUS_SPSUMMON_STEP)
 				|| !pcard->is_affect_by_effect(reason_effect) || npos == opos
-				|| (!(pcard->data.type & TYPE_TOKEN) && (opos & POS_FACEUP) && (npos & POS_FACEDOWN) && !pcard->is_capable_turn_set(reason_player))
-				|| (reason_effect && pcard->is_affected_by_effect(EFFECT_CANNOT_CHANGE_POS_E))) {
+				|| ((opos & POS_FACEUP) && (npos & POS_FACEDOWN) && !pcard->is_capable_turn_set(reason_player))) {
 				cit = targets->container.erase(cit);
+			}
+			else if (reason_effect) {
+				uint8_t forbidden_pos = pcard->get_cannot_change_position_by_effect_mask(reason_effect, reason_player);
+				if (forbidden_pos == 0xff || (forbidden_pos & npos))
+					cit = targets->container.erase(cit);
+				else
+					++cit;
 			}
 			else
 				++cit;
@@ -4946,8 +4999,6 @@ int32_t field::change_position(uint16_t step, group * targets, effect * reason_e
 			uint8_t npos = pcard->position_param & 0xff;
 			uint8_t opos = pcard->current.position;
 			uint8_t flag = pcard->position_param >> 16;
-			if((pcard->data.type & TYPE_TOKEN) && (npos & POS_FACEDOWN))
-				npos = POS_FACEUP_DEFENSE;
 			pcard->previous.position = opos;
 			pcard->current.position = npos;
 			if((npos & POS_DEFENSE) && !pcard->is_affected_by_effect(EFFECT_DEFENSE_ATTACK))

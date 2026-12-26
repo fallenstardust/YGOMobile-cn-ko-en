@@ -33,8 +33,6 @@ namespace ygo {
 		static bool Deletefile(const path_string& source);
 		static bool ClearDirectory(const path_string& path);
 		static bool Deletedirectory(const path_string& source);
-		static void CreateResourceFolders();
-		static void takeScreenshot(irr::IrrlichtDevice* device);
 		static void ToggleFullscreen();
 		static void changeCursor(irr::gui::ECURSOR_ICON icon);
 		static void FindfolderFiles(const path_string& path, const std::function<void(path_string, bool, void*)>& cb, void* payload = nullptr);

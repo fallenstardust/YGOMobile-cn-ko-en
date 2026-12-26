@@ -41,6 +41,7 @@ LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/libevent/include
 LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/libsndfile/include
 LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/mpg123/include
 LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/openal/include
+LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/liblzma/api
 
 LOCAL_SRC_FILES := $(LOCAL_PATH)/android/android_tools.cpp \
 				$(LOCAL_PATH)/android/xstring.cpp \
@@ -62,6 +63,7 @@ LOCAL_SRC_FILES := $(LOCAL_PATH)/android/android_tools.cpp \
 				$(LOCAL_PATH)/../Classes/gframe/drawing.cpp \
 				$(LOCAL_PATH)/../Classes/gframe/duelclient.cpp \
 				$(LOCAL_PATH)/../Classes/gframe/event_handler.cpp \
+				$(LOCAL_PATH)/../Classes/gframe/file_system.cpp \
 				$(LOCAL_PATH)/../Classes/gframe/game.cpp \
 				$(LOCAL_PATH)/../Classes/gframe/gframe.cpp \
 				$(LOCAL_PATH)/../Classes/gframe/image_manager.cpp \
@@ -92,6 +94,7 @@ LOCAL_STATIC_LIBRARIES += libsndfile
 LOCAL_STATIC_LIBRARIES += libmpg123
 LOCAL_STATIC_LIBRARIES += openal
 LOCAL_STATIC_LIBRARIES += clzma
+LOCAL_STATIC_LIBRARIES += liblzma_xz
 LOCAL_STATIC_LIBRARIES += cspmemvfs
 LOCAL_STATIC_LIBRARIES += sqlite3
 LOCAL_STATIC_LIBRARIES += libft2
@@ -111,8 +114,57 @@ $(call import-module,mpg123)
 $(call import-module,openal)
 $(call import-module,freetype)
 $(call import-module,gframe/lzma)
+$(call import-module,liblzma)
 $(call import-module,gframe/spmemvfs)
 
 $(call import-module,android/native_app_glue)
+
+# ==========================================================================
+# 薄 JNI 决斗引擎 libygoengine.so —— 与 libYGOMobile.so 共用同一次 ndk-build 产出。
+# 仅链接 ocgcore + lua + sqlite3，不引入 irrlicht/渲染/音频/网络栈；
+# 录像 LZMA 压缩在 Java 侧（org.tukaani）完成，故本 .so 无需 lzma/spmemvfs。
+# 供局域网主机 / 残局 / 人机 复用，源码位于 jni/。
+# ==========================================================================
+include $(CLEAR_VARS)
+# 注意：不能再用 $(call my-dir)，因为前面多次 import-module 后 my-dir 已指向 NDK core 目录；
+# 复用文件顶部保存的工程根路径 IRRLICHT_PROJECT_PATH（= libcore）。
+LOCAL_PATH := $(IRRLICHT_PROJECT_PATH)
+
+LOCAL_MODULE := ygoengine
+
+LOCAL_LDFLAGS += -Wl,-z,max-page-size=16384
+
+# 与 ocgcore 保持一致的 C++ 标准与 RTTI（interpreter 依赖 std::type_info）
+LOCAL_CFLAGS := -D_IRR_ANDROID_PLATFORM_ -pipe -fexceptions -fPIC -DLUA_COMPAT_5_2
+LOCAL_CPPFLAGS := -frtti -std=gnu++14
+
+ifndef NDEBUG
+LOCAL_CFLAGS += -g -D_DEBUG
+else
+LOCAL_CFLAGS += -O3
+endif
+
+ifeq ($(TARGET_ARCH_ABI),x86)
+LOCAL_CFLAGS += -fno-stack-protector
+endif
+
+ifeq ($(TARGET_ARCH_ABI),armeabi-v7a)
+LOCAL_CFLAGS += -mno-unaligned-access
+endif
+
+LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/ocgcore
+LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/sqlite3
+
+# LOCAL_PATH 上方已重置为工程根 libcore（= $(call my-dir)/..），源文件实际在 jni/ 子目录，
+# 故须带 jni/ 前缀，否则会在 libcore/ 下找不到 ygo_engine_jni.cpp。
+LOCAL_SRC_FILES := jni/ygo_engine_jni.cpp
+
+# -lz：scripts.zip 直读索引需要 zlib 的 raw inflate（deflate 条目）；
+# -landroid：经 AAssetManager 直读 APK assets 内的 data/scripts.zip（AAsset 随机读 API）
+LOCAL_LDLIBS := -llog -lz -landroid
+
+LOCAL_STATIC_LIBRARIES := libocgcore_static liblua5.4 sqlite3
+
+include $(BUILD_SHARED_LIBRARY)
 
 

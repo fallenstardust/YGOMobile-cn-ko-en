@@ -73,6 +73,7 @@ output.json
 /mobile/assets/data/sound/chants/*.mp3
 
 /mobile/cn/release/baselineProfiles/
+/mobile/libs
 
 /mobile/assets/data/sound/BGM
 /mobile/assets/data/sound/chants

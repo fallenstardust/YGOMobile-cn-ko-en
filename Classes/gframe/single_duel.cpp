@@ -5,7 +5,9 @@
 #include "netserver.h"
 #include "game.h"
 #include "data_manager.h"
+#include "deck_manager.h"
 #include "../ocgcore/mtrandom.h"
+#include "../ocgcore/ocgapi.h"
 
 namespace ygo {
 
@@ -411,15 +413,19 @@ void SingleDuel::TPResult(DuelPlayer* dp, unsigned char tp) {
 		swapped = true;
 	}
 	dp->state = CTOS_RESPONSE;
-	std::random_device rd;
+	thread_local std::random_device rd;
 	ExtendedReplayHeader rh;
 	rh.base.id = REPLAY_ID_YRP2;
 	rh.base.version = PRO_VERSION;
 	rh.base.flag = REPLAY_UNIFORM;
 	rh.base.start_time = (uint32_t)std::time(nullptr);
+	rh.base.props[7] = host_info.no_shuffle_deck ? static_cast<uint8_t>(ShuffleVersion::None) : static_cast<uint8_t>(ShuffleVersion::MTRandomWithSalt);
 	for (auto& x : rh.seed_sequence)
 		x = rd();
-	mtrandom rnd(rh.seed_sequence, SEED_COUNT);
+	uint32_t shuffle_seed[SEED_COUNT + 1]{};
+	std::memcpy(shuffle_seed, rh.seed_sequence, sizeof rh.seed_sequence);
+	shuffle_seed[SEED_COUNT] = 1;
+	mtrandom rnd(shuffle_seed, SEED_COUNT + 1);
 	last_replay.BeginRecord();
 	last_replay.WriteHeader(rh);
 	last_replay.WriteData(players[0]->name, 40, false);
@@ -430,6 +436,7 @@ void SingleDuel::TPResult(DuelPlayer* dp, unsigned char tp) {
 	}
 	time_limit[0] = host_info.time_limit;
 	time_limit[1] = host_info.time_limit;
+	time_elapsed = 0;
 	set_script_reader(DataManager::ScriptReaderEx);
 	set_card_reader(DataManager::CardReader);
 	set_message_handler(SingleDuel::MessageHandler);
@@ -479,11 +486,8 @@ void SingleDuel::TPResult(DuelPlayer* dp, unsigned char tp) {
 	RefreshExtra(0);
 	RefreshExtra(1);
 	start_duel(pduel, opt);
-	if(host_info.time_limit) {
-		time_elapsed = 0;
-		timeval timeout = { 1, 0 };
-		event_add(etimer, &timeout);
-	}
+	if(host_info.time_limit)
+		NetServer::StartDuelTimer();
 	Process();
 }
 void SingleDuel::Process() {
@@ -571,7 +575,6 @@ void SingleDuel::Surrender(DuelPlayer* dp) {
 	}
 	EndDuel();
 	DuelEndProc();
-	event_del(etimer);
 }
 // Analyze ocgcore message
 int SingleDuel::Analyze(unsigned char* msgbuffer, unsigned int len) {
@@ -595,25 +598,25 @@ int SingleDuel::Analyze(unsigned char* msgbuffer, unsigned int len) {
 			player = BufferIO::Read<uint8_t>(pbuf);
 			BufferIO::Read<int32_t>(pbuf);
 			switch (type) {
-			case 1:
-			case 2:
-			case 3:
-			case 5: {
+			case HINT_EVENT:
+			case HINT_MESSAGE:
+			case HINT_SELECTMSG:
+			case HINT_EFFECT: {
 				NetServer::SendBufferToPlayer(players[player], STOC_GAME_MSG, offset, pbuf - offset);
 				break;
 			}
-			case 4:
-			case 6:
-			case 7:
-			case 8:
-			case 9:
-			case 11: {
+			case HINT_OPSELECTED:
+			case HINT_RACE:
+			case HINT_ATTRIB:
+			case HINT_CODE:
+			case HINT_NUMBER: {
 				NetServer::SendBufferToPlayer(players[1 - player], STOC_GAME_MSG, offset, pbuf - offset);
 				for(auto oit = observers.begin(); oit != observers.end(); ++oit)
 					NetServer::ReSendToPlayer(*oit);
 				break;
 			}
-			case 10: {
+			case HINT_CARD:
+			case HINT_ZONE: {
 				NetServer::SendBufferToPlayer(players[0], STOC_GAME_MSG, offset, pbuf - offset);
 				NetServer::SendBufferToPlayer(players[1], STOC_GAME_MSG, offset, pbuf - offset);
 				for(auto oit = observers.begin(); oit != observers.end(); ++oit)
@@ -1452,7 +1455,7 @@ void SingleDuel::EndDuel() {
 	for(auto oit = observers.begin(); oit != observers.end(); ++oit)
 		NetServer::ReSendToPlayer(*oit);
 	end_duel(pduel);
-	event_del(etimer);
+	NetServer::StopDuelTimer();
 	pduel = 0;
 }
 void SingleDuel::OnPlayerDisconnected(DuelPlayer* dp) {
@@ -1621,33 +1624,28 @@ uint32_t SingleDuel::MessageHandler(intptr_t fduel, uint32_t type) {
 	mainGame->AddDebugMsg(msgbuf);
 	return 0;
 }
-void SingleDuel::SingleTimer(evutil_socket_t fd, short events, void* arg) {
-	SingleDuel* sd = static_cast<SingleDuel*>(arg);
-	sd->time_elapsed++;
-	if(sd->time_elapsed >= sd->time_limit[sd->last_response] || sd->time_limit[sd->last_response] <= 0) {
+void SingleDuel::TimerTick() {
+	time_elapsed++;
+	if(time_elapsed >= time_limit[last_response]) {
 		unsigned char wbuf[3];
-		uint32_t player = sd->last_response;
+		uint32_t player = last_response;
 		wbuf[0] = MSG_WIN;
 		wbuf[1] = 1 - player;
 		wbuf[2] = 0x3;
-		NetServer::SendBufferToPlayer(sd->players[0], STOC_GAME_MSG, wbuf, 3);
-		NetServer::ReSendToPlayer(sd->players[1]);
-		for(auto oit = sd->observers.begin(); oit != sd->observers.end(); ++oit)
+		NetServer::SendBufferToPlayer(players[0], STOC_GAME_MSG, wbuf, 3);
+		NetServer::ReSendToPlayer(players[1]);
+		for(auto oit = observers.begin(); oit != observers.end(); ++oit)
 			NetServer::ReSendToPlayer(*oit);
-		if(sd->players[player] == sd->pplayer[player]) {
-			sd->match_result[sd->duel_count++] = 1 - player;
-			sd->tp_player = player;
+		if(players[player] == pplayer[player]) {
+			match_result[duel_count++] = 1 - player;
+			tp_player = player;
 		} else {
-			sd->match_result[sd->duel_count++] = player;
-			sd->tp_player = 1 - player;
+			match_result[duel_count++] = player;
+			tp_player = 1 - player;
 		}
-		sd->EndDuel();
-		sd->DuelEndProc();
-		event_del(sd->etimer);
-		return;
+		EndDuel();
+		DuelEndProc();
 	}
-	timeval timeout = { 1, 0 };
-	event_add(sd->etimer, &timeout);
 }
 
 }

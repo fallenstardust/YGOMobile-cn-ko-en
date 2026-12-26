@@ -4,6 +4,7 @@
 #include "duelclient.h"
 #include "game.h"
 #include "data_manager.h"
+#include "../ocgcore/ocgapi.h"
 
 namespace ygo {
 
@@ -41,6 +42,7 @@ void SingleMode::SinglePlayThread() {
 	rh.base.version = PRO_VERSION;
 	rh.base.flag = REPLAY_UNIFORM | REPLAY_SINGLE_MODE;
 	rh.base.start_time = (uint32_t)std::time(nullptr);
+	rh.base.props[7] = static_cast<uint8_t>(ShuffleVersion::None);
 	for (auto& x : rh.seed_sequence)
 		x = rd();
 	std::seed_seq seed(rh.seed_sequence, rh.seed_sequence + SEED_COUNT);
@@ -192,11 +194,33 @@ bool SingleMode::SinglePlayAnalyze(unsigned char* msg, unsigned int len) {
 			break;
 		}
 		case MSG_HINT: {
-			/*int type = */BufferIO::Read<uint8_t>(pbuf);
+			int type = BufferIO::Read<uint8_t>(pbuf);
 			player = BufferIO::Read<uint8_t>(pbuf);
 			/*int data = */BufferIO::Read<int32_t>(pbuf);
-			if(player == 0)
+			switch (type) {
+			case HINT_EVENT:
+			case HINT_MESSAGE:
+			case HINT_SELECTMSG:
+			case HINT_EFFECT: {
+				if(player == 0)
+					DuelClient::ClientAnalyze(offset, pbuf - offset);
+				break;
+			}
+			case HINT_OPSELECTED:
+			case HINT_NUMBER:
+			case HINT_RACE:
+			case HINT_ATTRIB:
+			case HINT_CODE: {
+				if(player == 1)
+					DuelClient::ClientAnalyze(offset, pbuf - offset);
+				break;
+			}
+			case HINT_CARD:
+			case HINT_ZONE: {
 				DuelClient::ClientAnalyze(offset, pbuf - offset);
+				break;
+			}
+			}
 			break;
 		}
 		case MSG_WIN: {

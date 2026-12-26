@@ -9,7 +9,8 @@
 #define SCRIPTLIB_H_
 
 #include "common.h"
-#include "interpreter.h"
+
+struct lua_State;
 
 constexpr bool match_all(uint32_t x, uint32_t y) {
 	return (x & y) == y;
@@ -47,6 +48,7 @@ public:
 	static int32_t card_is_fusion_set_card(lua_State *L);
 	static int32_t card_is_link_set_card(lua_State *L);
 	static int32_t card_is_special_summon_set_card(lua_State *L);
+	static int32_t card_get_card_type(lua_State *L);
 	static int32_t card_get_type(lua_State *L);
 	static int32_t card_get_origin_type(lua_State *L);
 	static int32_t card_get_fusion_type(lua_State *L);
@@ -95,6 +97,7 @@ public:
 	static int32_t card_get_origin_defense(lua_State *L);
 	static int32_t card_get_text_defense(lua_State *L);
 	static int32_t card_get_previous_code_onfield(lua_State *L);
+	static int32_t card_get_previous_card_type_onfield(lua_State *L);
 	static int32_t card_get_previous_type_onfield(lua_State *L);
 	static int32_t card_get_previous_level_onfield(lua_State *L);
 	static int32_t card_get_previous_rank_onfield(lua_State *L);
@@ -128,6 +131,9 @@ public:
 	static int32_t card_get_fieldidr(lua_State *L);
 	static int32_t card_is_origin_code_rule(lua_State *L);
 	static int32_t card_is_code(lua_State *L);
+	static int32_t card_is_card_type(lua_State *L);
+	static int32_t card_is_all_card_types(lua_State *L);
+	static int32_t card_is_previous_card_type_onfield(lua_State *L);
 	static int32_t card_is_type(lua_State *L);
 	static int32_t card_is_all_types(lua_State *L);
 	static int32_t card_is_fusion_type(lua_State *L);

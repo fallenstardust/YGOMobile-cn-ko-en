@@ -54,7 +54,7 @@ public class OYSelectBQAdapter extends BaseQuickAdapter<OYSelect, BaseViewHolder
         isShowArrow = showArrow;
     }
 
-    public void setOnItemClickListener(OnItemClickListener onItemClickListener) {
+    public void setOnOYSelectItemClickListener(OnItemClickListener onItemClickListener) {
         this.currentOnItemClickListener = onItemClickListener;
     }
 

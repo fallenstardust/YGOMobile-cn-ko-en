@@ -23,15 +23,17 @@ ndk编译环境(请用迅雷，旋风，或者翻墙vpn下载)
 1.准备数据
 --------------------------
     从官网发布的apk提取，或者自己提供，scripts.zip里面是script文件夹
+    （资源检查时原样拷到游戏目录 ygocore\scripts.zip，引擎直接按中央目录索引读取，不再解压落地）
     mobile\assets\data\cards.cdb
     mobile\assets\data\pics.zip
     mobile\assets\data\scripts.zip
     mobile\assets\data\fonts\ygo.ttf
-    mobile\libs\libWindbot.aar
-    最新Libwindbot.aar获取：
-    https://github.com/mercury233/libWindbot/releases
+    fonts获取：
+    https://github.com/fallenstardust/YGOMobile-cn-ko-en/releases/download/sounds/ygo.ttf
 
-2.编译ygo的so
+    （windbot 已不再需要 libWindBot.aar，见下一节直接编译源码）
+
+2.编译 ygo 与 windbot 的 so
 -------------------------
     方式一（推荐）：使用 Gradle 任务 buildYgoCore
     项目根目录运行命令行窗口
@@ -39,11 +41,22 @@ ndk编译环境(请用迅雷，旋风，或者翻墙vpn下载)
     或在 Android Studio 右侧 Gradle 面板：libcore -> ygo -> buildYgoCore 双击执行
     清理产物：./gradlew :libcore:cleanYgoCore
     该任务自动使用 build.gradle 中 ndkVersion 指定的 NDK，无需配置系统环境变量
+    同一次执行会先按 libcore/windbot/Makefile 编译 windbot 的 libwindbot.so、libsqlite3.so，
+    再执行 ndk-build 编译 libYGOMobile.so、libygoengine.so
+
+    windbot 简要说明（已移除 libWindBot.aar 依赖）：
+    - 源码：默认 ../windbot（与 YGOMobile 同级）；在 local.properties 写 windbot.dir=D:/windbot
+      自定义（本机文件，不提交，路径用正斜杠），也可 -Pwindbot.dir=路径 临时覆盖；
+      需要 .NET SDK 10；windbot 标准库保持零改动，Android 适配在 libcore/windbot/glue
+    - 产物：mobile/libs/arm64-v8a、mobile/libs/x86_64 下的 libwindbot.so、libsqlite3.so
+    - 单独编译：./gradlew :libcore:buildWindbotNative
+    - 直接 make：make -f libcore/windbot/Makefile（需设置 ANDROID_NDK_HOME）
     
-    方式二：命令行手动编译
+    方式二：命令行手动编译（仅引擎，不含 windbot）
     项目根目录运行命令行窗口
     cd libcore
     ndk-build -j4
+    windbot 需在项目根目录另执行：make -f libcore/windbot/Makefile
     
     成功：libcore\libs\armeabi-v7a\libYGOMobile.so
     大于8M

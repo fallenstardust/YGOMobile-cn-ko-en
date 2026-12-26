@@ -209,6 +209,18 @@ public class AppsSettings {
         options.mWorkPath = getResourcePath();
         makeCdbList(options.mDbList);
         makeZipList(options.mArchiveList);
+        // 主资料文件改为直读 APK assets（native 侧剥 asset: 前缀后经 IFileSystem 打开），
+        // 不再从 files/ygocore 读本地副本；不填会导致 strings.conf 加载失败、进游戏黑屏
+        options.mFontPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
+                + Constants.FONT_DIRECTORY + "/" + Constants.DEFAULT_FONT_NAME;
+        options.mStringsConfPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
+                + "conf/" + Constants.CORE_STRING_PATH;
+        options.mBotConfPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
+                + "conf/" + Constants.CORE_BOT_CONF_PATH;
+        options.mSingleAssetPrefix = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
+                + Constants.CORE_SINGLE_PATH;
+        options.mLflistConfPath = Constants.ASSET_ARCHIVE_PREFIX + Constants.ASSETS_PATH
+                + "conf/" + Constants.CORE_LIMIT_PATH;
         options.mCardQuality = getCardQuality();
         options.mIsFontAntiAliasEnabled = isFontAntiAlias();
         options.mIsPendulumScaleEnabled = isPendulumScale();

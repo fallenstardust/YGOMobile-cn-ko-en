@@ -1,8 +1,10 @@
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include "deck_manager.h"
 #include "data_manager.h"
 #include "game.h"
-#include "myfilesystem.h"
+#include "file_system.h"
 #include "network.h"
 
 namespace ygo {
@@ -25,19 +27,46 @@ std::vector<std::wstring> DeckManager::deckComments;
         return lowerStr.find(lowerSubstr) != std::wstring::npos;
     }
 
-void DeckManager::LoadLFListSingle(const char* path) {
-    // 初始化迭代器，指向_lfList容器的反向末尾位置
-    auto cur = _lfList.rend();
-    // 以只读模式打开指定路径的文件
-    FILE* fp = myfopen(path, "r");
+namespace {
+/**
+ * lflist.conf 的行来源：实体文件的 FILE* 与 assets 整读后的内存缓冲二选一（与 game.cpp::RefreshBot 同口径）。
+ * 行为与 std::fgets 一致保留行尾换行符，解析分支本来就按 \r\n 截断，两种来源等价。
+ */
+struct LFLineSource {
+	std::FILE* fp = nullptr;
+	std::vector<char> buf;
+	size_t pos = 0;
+	bool ReadLine(char* out, size_t cap) {
+		if(fp)
+			return std::fgets(out, static_cast<int>(cap), fp) != nullptr;
+		if(buf.empty() || pos >= buf.size())
+			return false;
+		size_t end = pos;
+		while(end < buf.size() && buf[end] != '\n')
+			end++;
+		size_t len = end - pos;
+		if(len > cap - 1)
+			len = cap - 1;
+		std::memcpy(out, buf.data() + pos, len);
+		out[len] = '\0';
+		pos = (end < buf.size()) ? end + 1 : buf.size();
+		return true;
+	}
+};
+}
+
+// 逐行解析 lflist.conf（!表名 / $积分上限 / 卡密 数量 / 卡密 $genesys 分值），文件与 asset 两个来源共用
+static void ParseLFListLines(LFLineSource& src, std::vector<LFList>& lfList, std::vector<LFList>& genesysList) {
+    // 初始化迭代器，指向lfList容器的反向末尾位置
+    auto cur = lfList.rend();
     // 定义字符缓冲区，用于存储从文件读取的单行内容
     char linebuf[1024]{};
     // 定义宽字符缓冲区，用于存储转换后的字符串
     wchar_t strBuffer[256]{};
-    // 检查文件是否成功打开
-    if(fp) {
+    // 下面的行循环沿用原文件读取分支的缩进层次，不再另套 if(fp)：打开失败时调用方不会走到这里
+    {
         // 循环读取文件中的每一行，直到文件结束
-        while(std::fgets(linebuf, sizeof linebuf, fp)) {
+        while(src.ReadLine(linebuf, sizeof linebuf)) {
             // 跳过以#开头的注释行
             if(linebuf[0] == '#')
                 continue;
@@ -57,18 +86,18 @@ void DeckManager::LoadLFListSingle(const char* path) {
                 newlist.hash = 0x7dfcee6a;
                 // 判断列表名称是否包含"genesys"（不区分大小写）
                 if(ContainsIgnoreCase(newlist.listName, L"Genesys")) {
-                    _genesys_lfList.push_back(newlist);
+                    genesysList.push_back(newlist);
                     // 更新cur迭代器，使其指向新添加的列表
-                    cur = _genesys_lfList.rbegin();
+                    cur = genesysList.rbegin();
                 } else {
-                    _lfList.push_back(newlist);
+                    lfList.push_back(newlist);
                     // 更新cur迭代器，使其指向新添加的列表
-                    cur = _lfList.rbegin();
+                    cur = lfList.rbegin();
                 }
                 continue;
             }
-            // 如果cur仍指向_lfList的反向末尾位置（即没有有效的列表），则跳过后续处理
-            if (cur == _lfList.rend() || cur == _genesys_lfList.rend())
+            // 如果cur仍指向lfList的反向末尾位置（即没有有效的列表），则跳过后续处理
+            if (cur == lfList.rend() || cur == genesysList.rend())
                 continue;
             // 处理以$开头的信用限制定义行
             if(linebuf[0] == '$') {
@@ -96,15 +125,18 @@ void DeckManager::LoadLFListSingle(const char* path) {
                 errno = 0;
                 // 记录数值开始位置
                 char* valuePos = keyPos;
-                // 将字符串转换为无符号长整型
-                auto limitValue = std::strtoul(keyPos, &keyPos, 10);
+                // 将字符串转换为浮点数（genesys上限为整数，extra_score可能为小数，统一按double解析）
+                double limitValue = std::strtod(keyPos, &keyPos);
                 // 如果转换出错或没有读取到数值，则跳过
                 if(errno || valuePos == keyPos)
                     continue;
                 // 将UTF-8编码的关键字转换为宽字符串
                 BufferIO::DecodeUTF8(keybuf, strBuffer);
-                // 在当前列表的信用限制映射中添加键值对
-                cur->credit_limits[strBuffer] = static_cast<uint32_t>(limitValue);
+                // "__extra_score__"行单独存储为double，其余（如genesys）按整数上限存储
+                if(std::wstring(strBuffer) == L"__extra_score__")
+                    cur->extra_score = limitValue;
+                else
+                    cur->credit_limits[strBuffer] = static_cast<uint32_t>(limitValue);
                 continue;
             }
             // 从行的开始位置解析卡牌代码
@@ -180,13 +212,55 @@ void DeckManager::LoadLFListSingle(const char* path) {
             // 更新当前列表的哈希值（用于验证）
             cur->hash = cur->hash ^ ((code << 18) | (code >> 14)) ^ ((code << (27 + count)) | (code >> (5 - count)));
         }
-		std::fclose(fp);
     }
 }
+
+void DeckManager::LoadLFListSingle(const char* path) {
+    // 以只读模式打开指定路径的文件，打不开直接返回（expansions 与旧版落地副本都走本入口）
+    FILE* fp = myfopen(path, "r");
+    if(!fp)
+        return;
+    LFLineSource src;
+    src.fp = fp;
+    ParseLFListLines(src, _lfList, _genesys_lfList);
+    std::fclose(fp);
+}
+
+void DeckManager::LoadLFListAsset(irr::io::IReadFile* reader) {
+    if(reader == nullptr)
+        return;
+    // asset 内容整块读进内存再按行解析；不接管 reader 生命周期，由调用方 drop
+    LFLineSource src;
+    const irr::s32 size = reader->getSize();
+    if(size > 0) {
+        src.buf.resize(static_cast<size_t>(size) + 1, 0);
+        reader->read(src.buf.data(), size);
+        src.buf[static_cast<size_t>(size)] = '\0';
+    }
+    ParseLFListLines(src, _lfList, _genesys_lfList);
+}
+
 void DeckManager::LoadLFList(irr::android::InitOptions *options) {
     irr::io::path workingDir = options->getWorkDir();
 	LoadLFListSingle((workingDir + path("/expansions/lflist.conf")).c_str());
-	LoadLFListSingle((workingDir + path("/lflist.conf")).c_str());
+	// 内置 lflist.conf 不再复制到 files/ygocore：优先直读 APK assets 的 data/conf/lflist.conf
+	//（Java NativeInitOptions.mLflistConfPath 传下带 "asset:" 前缀的路径，此处剥前缀后经
+	//  irrlicht IFileSystem 命中 AndroidAssetFileArchive）；assets 不可用时退回旧版落地副本
+	bool loadedFromAsset = false;
+	irr::io::path lp = options->getLflistConfPath();
+	const char* lpc = lp.c_str();
+	if(lpc && std::strncmp(lpc, "asset:", 6) == 0)
+		lpc += 6;
+	if(lpc && *lpc) {
+		irr::io::IReadFile* reader = dataManager.IrrFileSystem->createAndOpenFile(lpc);
+		if(reader != nullptr) {
+			LoadLFListAsset(reader);
+			reader->drop();
+			loadedFromAsset = true;
+		}
+	}
+	if(!loadedFromAsset)
+		LoadLFListSingle((workingDir + path("/lflist.conf")).c_str());
 	LFList nolimit;
 	nolimit.listName = L"N/A";
 	nolimit.hash = 0;
@@ -261,7 +335,8 @@ uint32_t DeckManager::CheckDeck(const Deck& deck, unsigned int lfhash, size_t ru
 			auto credit_limit_it = lflist->credit_limits.find(key);
 			if(credit_limit_it == lflist->credit_limits.end())
 				continue;
-			auto credit_limit = credit_limit_it->second;
+			// 根据当前主卡组数量即时计算实际生效上限（配合"$__extra_score__"）
+			auto credit_limit = lflist->GetEffectiveCreditLimit(credit_limit_it->second, deck.main.size());
 			if(credit_used.find(key) == credit_used.end())
 				credit_used[key] = 0;
 			auto credit_after = credit_used[key] + credit_it.second;
@@ -510,6 +585,21 @@ bool DeckManager::LoadCurrentDeck(const wchar_t* file, bool is_packlist) {
 		wchar_t zipfile[256];
 		myswprintf(zipfile, L"%ls", file + 2);
 		reader = OpenDeckReader(zipfile);
+	}
+	// 用户确认：卡包 ydk 不再拷贝到 files/ygocore/pack，已改为直读 APK assets:data/pack
+	// （与 Java 侧 DeckUtil.getPackDeckDir() 返回的 /assets/data/pack 同一事实源）。
+	// 上面的 archive 分支会先查 zip 档案里的 pack/xxx.ydk（旧卡包档案仍保留）；
+	// 两者都未命中时再试 asset 路径。
+	if(!reader && !mywcsncasecmp(file, L"./pack/", 7)) {
+		wchar_t assetfile[256];
+		myswprintf(assetfile, L"data/pack/%ls", file + 7);
+		reader = OpenDeckReader(assetfile);
+	}
+	// 用户确认：人机卡组 ydk 也不在本地下，已改为直读 APK assets:data/windbot/Decks
+	if(!reader && !mywcsncasecmp(file, L"./windbot/Decks/", 16)) {
+		wchar_t assetfile[256];
+		myswprintf(assetfile, L"data/windbot/Decks/%ls", file + 16);
+		reader = OpenDeckReader(assetfile);
 	}
 	if(!reader)
 		return false;

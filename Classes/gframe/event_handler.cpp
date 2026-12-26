@@ -1,5 +1,5 @@
 #include <algorithm>
-#include "event_handler.h"
+#include "client_card.h"
 #include "client_field.h"
 #include "network.h"
 #include "game.h"
@@ -33,46 +33,46 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 		case irr::gui::EGET_BUTTON_CLICKED: {
 			switch(id) {
 			// 处理猜拳选择的3个按钮的点击事件
-            case BUTTON_HAND1:
-            case BUTTON_HAND2:
-            case BUTTON_HAND3: {
+			case BUTTON_HAND1:
+			case BUTTON_HAND2:
+			case BUTTON_HAND3: {
                 // 隐藏手势选择窗口
-                mainGame->wHand->setVisible(false);
+				mainGame->wHand->setVisible(false);
                 // 判断当前消息是否为猜拳(MSG_ROCK_PAPER_SCISSORS)
-                if(mainGame->dInfo.curMsg == MSG_ROCK_PAPER_SCISSORS) {
+				if(mainGame->dInfo.curMsg == MSG_ROCK_PAPER_SCISSORS) {
                     // 设置响应值为按钮索引+1(1=石头,2=布,3=剪刀)
-                    DuelClient::SetResponseI(id - BUTTON_HAND1 + 1);
+					DuelClient::SetResponseI(id - BUTTON_HAND1 + 1);
                     // 发送响应给服务器
-                    DuelClient::SendResponse();
-                } else {
+					DuelClient::SendResponse();
+				} else {
                     // 清空提示信息文本
-                    mainGame->stHintMsg->setText(L"");
+					mainGame->stHintMsg->setText(L"");
                     // 显示提示信息窗口
-                    mainGame->stHintMsg->setVisible(true);
+					mainGame->stHintMsg->setVisible(true);
                     // 创建手势结果数据包
-                    CTOS_HandResult cshr;
+					CTOS_HandResult cshr;
                     // 设置手势结果为按钮索引+1
-                    cshr.res = id - BUTTON_HAND1 + 1;
+					cshr.res = id - BUTTON_HAND1 + 1;
                     // 发送手势结果数据包到服务器
-                    DuelClient::SendPacketToServer(CTOS_HAND_RESULT, cshr);
-                }
-                break;
-            }
+					DuelClient::SendPacketToServer(CTOS_HAND_RESULT, cshr);
+				}
+				break;
+			}
             // 处理先后攻选择按钮的点击事件
-            case BUTTON_FIRST:
-            case BUTTON_SECOND: {
+			case BUTTON_FIRST:
+			case BUTTON_SECOND: {
                 // 播放按钮点击音效
                 mainGame->soundManager->PlaySoundEffect(SoundManager::SFX::BUTTON);
                 // 隐藏先后手选择窗口
-                mainGame->HideElement(mainGame->wFTSelect);
+				mainGame->HideElement(mainGame->wFTSelect);
                 // 创建先后手选择结果数据包
-                CTOS_TPResult cstr;
+				CTOS_TPResult cstr;
                 // 设置选择结果(BUTTON_SECOND-BUTTON_FIRST=1表示先手，BUTTON_SECOND-BUTTON_SECOND=0表示后手)
-                cstr.res = BUTTON_SECOND - id;
+				cstr.res = BUTTON_SECOND - id;
                 // 发送先后手选择结果数据包到服务器
-                DuelClient::SendPacketToServer(CTOS_TP_RESULT, cstr);
-                break;
-            }
+				DuelClient::SendPacketToServer(CTOS_TP_RESULT, cstr);
+				break;
+			}
 			case BUTTON_REPLAY_START: {
 				if(!mainGame->dInfo.isReplay)
 					break;
@@ -852,18 +852,14 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 			    		command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
 				    	if (command_card->is_selected) {
 					    	command_card->is_selected = false;
-						    int i = 0;
-    						while(selected_cards[i] != command_card) i++;
-	    					selected_cards.erase(selected_cards.begin() + i);
-		    				if(command_card->controler)
-			    				mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0xff5a5a5a);
-				    		else mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0xff56649f);
+							auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
+							if(it != selected_cards.end())
+								selected_cards.erase(it);
 					    } else {
 						    command_card->is_selected = true;
-						    //todo ygocolor 可能是标题色
-    						mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0x60ffffff);
     						selected_cards.push_back(command_card);
     					}
+						SetCardListLabel(mainGame->stCardPos[id - BUTTON_CARD_0], command_card, true);
     					int sel = selected_cards.size();
     					if (sel >= select_max) {
     						SetResponseSelectedCards();
@@ -887,13 +883,10 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
     					command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
     					if (command_card->is_selected) {
     						command_card->is_selected = false;
-    						if(command_card->controler)
-    							mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0xff5a5a5a);
-    						else mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0xff56649f);
     					} else {
     						command_card->is_selected = true;
-	    					mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0x6011113d);
 		    			}
+						SetCardListLabel(mainGame->stCardPos[id - BUTTON_CARD_0], command_card, true);
 			    		selected_cards.push_back(command_card);
 				    	if (selected_cards.size() > 0) {
 					    	SetResponseSelectedCards();
@@ -906,17 +899,14 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					    command_card = selectable_cards[id - BUTTON_CARD_0 + mainGame->scrCardList->getPos() / 10];
 						if (command_card->is_selected) {
 							command_card->is_selected = false;
-							int i = 0;
-							while(selected_cards[i] != command_card) i++;
-							selected_cards.erase(selected_cards.begin() + i);
-							if(command_card->controler)
-								mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0xff5a5a5a);
-							else mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0xff56649f);
+							auto it = std::find(selected_cards.begin(), selected_cards.end(), command_card);
+							if(it != selected_cards.end())
+								selected_cards.erase(it);
 						} else {
 							command_card->is_selected = true;
-							mainGame->stCardPos[id - BUTTON_CARD_0]->setBackgroundColor(0x6011113d);
 							selected_cards.push_back(command_card);
 						}
+						SetCardListLabel(mainGame->stCardPos[id - BUTTON_CARD_0], command_card, true);
 	    				ShowSelectSum(true);
 		    			break;
 			    	}
@@ -1068,53 +1058,17 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 						mainGame->btnFacedownImgInfo[mainGame->btnCardSelect[i]] = {selectable_cards[i + pos]->controler, false};
 						mainGame->btnCardImgInfo.erase(mainGame->btnCardSelect[i]);
 					}
-					// text
-					wchar_t formatBuffer[2048];
 					if(mainGame->dInfo.curMsg == MSG_SORT_CARD) {
+						wchar_t formatBuffer[2048];
 						if(sort_list[pos + i])
 							myswprintf(formatBuffer, L"%d", sort_list[pos + i]);
 						else
 							myswprintf(formatBuffer, L"");
+						mainGame->stCardPos[i]->setText(formatBuffer);
+						mainGame->stCardPos[i]->enableOverrideColor(false);
+						mainGame->stCardPos[i]->setBackgroundColor(CARD_LIST_DEFAULT_BACKGROUND_COLOR);
 					} else {
-						if (select_continuous)
-							myswprintf(formatBuffer, L"%ls", dataManager.unknown_string);
-						else if (cant_check_grave && selectable_cards[i + pos]->location == LOCATION_GRAVE)
-							myswprintf(formatBuffer, L"%ls", dataManager.FormatLocation(selectable_cards[i + pos]->location, 0));
-						else if (selectable_cards[i + pos]->location == LOCATION_OVERLAY)
-							myswprintf(formatBuffer, L"%ls[%d](%d)",
-								dataManager.FormatLocation(selectable_cards[i + pos]->overlayTarget), selectable_cards[i + pos]->overlayTarget->sequence + 1, selectable_cards[i + pos]->sequence + 1);
-						else
-							myswprintf(formatBuffer, L"%ls[%d]", dataManager.FormatLocation(selectable_cards[i + pos]), selectable_cards[i + pos]->sequence + 1);
-					}
-					mainGame->stCardPos[i]->setText(formatBuffer);
-					// color
-					if(select_continuous)
-						mainGame->stCardPos[i]->setBackgroundColor(0xff56649f);
-					else if(selectable_cards[i + pos]->location == LOCATION_OVERLAY) {
-						if(selectable_cards[i + pos]->owner != selectable_cards[i + pos]->overlayTarget->controler)
-							mainGame->stCardPos[i]->setOverrideColor(0xff000099);
-						if(selectable_cards[i + pos]->is_selected)
-							mainGame->stCardPos[i]->setBackgroundColor(0x60ffffff);//todo ygocolor 卡片信息提示背景
-						else if(selectable_cards[i + pos]->overlayTarget->controler)
-							mainGame->stCardPos[i]->setBackgroundColor(0xff5a5a5a);
-						else
-							mainGame->stCardPos[i]->setBackgroundColor(0xff56649f);
-					} else if(selectable_cards[i + pos]->location == LOCATION_DECK || selectable_cards[i + pos]->location == LOCATION_EXTRA || selectable_cards[i + pos]->location == LOCATION_REMOVED) {
-						if(selectable_cards[i + pos]->position & POS_FACEDOWN)
-							mainGame->stCardPos[i]->setOverrideColor(0xff000099);
-						if(selectable_cards[i + pos]->is_selected)
-							mainGame->stCardPos[i]->setBackgroundColor(0x60ffffff);//todo ygocolor 卡片信息提示背景
-						else if(selectable_cards[i + pos]->controler)
-							mainGame->stCardPos[i]->setBackgroundColor(0xff5a5a5a);
-						else
-							mainGame->stCardPos[i]->setBackgroundColor(0xff56649f);
-					} else {
-						if(selectable_cards[i + pos]->is_selected)
-							mainGame->stCardPos[i]->setBackgroundColor(0x60ffffff);//todo ygocolor 卡片信息提示背景
-						else if(selectable_cards[i + pos]->controler)
-							mainGame->stCardPos[i]->setBackgroundColor(0xff5a5a5a);
-						else
-							mainGame->stCardPos[i]->setBackgroundColor(0xff56649f);
+						SetCardListLabel(mainGame->stCardPos[i], selectable_cards[i + pos], true);
 					}
 				}
 				break;
@@ -1123,8 +1077,6 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 				int pos = mainGame->scrDisplayList->getPos() / 10;
 				for(int i = 0; i < 5; ++i) {
 					// draw display_cards[i + pos] in btnCardDisplay[i]
-					mainGame->stDisplayPos[i]->enableOverrideColor(false);
-					// image
 					if(display_cards[i + pos]->code) {
 						mainGame->btnCardDisplay[i]->setImage(imageManager.GetTextureButton(display_cards[i + pos]->code));
 						mainGame->btnCardImgInfo[mainGame->btnCardDisplay[i]] = {display_cards[i + pos]->code, false};
@@ -1134,35 +1086,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 						mainGame->btnFacedownImgInfo[mainGame->btnCardDisplay[i]] = {display_cards[i + pos]->controler, false};
 						mainGame->btnCardImgInfo.erase(mainGame->btnCardDisplay[i]);
 					}
-					// text
-					wchar_t formatBuffer[2048];
-					if(display_cards[i + pos]->location == LOCATION_OVERLAY)
-						myswprintf(formatBuffer, L"%ls[%d](%d)",
-							dataManager.FormatLocation(display_cards[i + pos]->overlayTarget), display_cards[i + pos]->overlayTarget->sequence + 1, display_cards[i + pos]->sequence + 1);
-					else
-						myswprintf(formatBuffer, L"%ls[%d]", dataManager.FormatLocation(display_cards[i + pos]), display_cards[i + pos]->sequence + 1);
-					mainGame->stDisplayPos[i]->setText(formatBuffer);
-					if(display_cards[i + pos]->location == LOCATION_OVERLAY) {
-						if(display_cards[i + pos]->owner != display_cards[i + pos]->overlayTarget->controler)
-							mainGame->stDisplayPos[i]->setOverrideColor(0xff000099);
-						// BackgroundColor: controller of the xyz monster
-						if(display_cards[i + pos]->overlayTarget->controler)
-							mainGame->stDisplayPos[i]->setBackgroundColor(0xff5a5a5a);
-						else
-							mainGame->stDisplayPos[i]->setBackgroundColor(0xff56649f);
-					} else if(display_cards[i + pos]->location == LOCATION_EXTRA || display_cards[i + pos]->location == LOCATION_REMOVED) {
-						if(display_cards[i + pos]->position & POS_FACEDOWN)
-							mainGame->stDisplayPos[i]->setOverrideColor(0xff000099);
-						if(display_cards[i + pos]->controler)
-							mainGame->stDisplayPos[i]->setBackgroundColor(0xff5a5a5a);
-						else
-							mainGame->stDisplayPos[i]->setBackgroundColor(0xff56649f);
-					} else {
-						if(display_cards[i + pos]->controler)
-							mainGame->stDisplayPos[i]->setBackgroundColor(0xff5a5a5a);
-						else
-							mainGame->stDisplayPos[i]->setBackgroundColor(0xff56649f);
-					}
+					SetCardListLabel(mainGame->stDisplayPos[i], display_cards[i + pos], false);
 				}
 				break;
 			}
@@ -1677,7 +1601,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 					should_show_tip = true;
 					myswprintf(formatBuffer, dataManager.GetSysString(1700), mainGame->btnCancelOrFinish->getText());
 					mainGame->stTip->setText(formatBuffer);
-					irr::core::dimension2d<unsigned int> dtip = mainGame->guiFont->getDimension(formatBuffer) + irr::core::dimension2d<unsigned int>(10, 10);
+					irr::core::dimension2d<unsigned int> dtip = mainGame->GetGUIFontDimension(formatBuffer) + irr::core::dimension2d<unsigned int>(10 * mainGame->xScale, 10 * mainGame->yScale);
 					mainGame->stTip->setRelativePosition(irr::core::recti(x - 10 * mainGame->xScale - dtip.Width, y - 10 * mainGame->yScale - dtip.Height, x - 10 * mainGame->xScale, y - 10 * mainGame->yScale));
 				}
 				mainGame->stTip->setVisible(should_show_tip);
@@ -1812,7 +1736,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 								str.append(formatBuffer);
 							}
 							should_show_tip = true;
-							irr::core::dimension2d<unsigned int> dtip = mainGame->guiFont->getDimension(str.c_str()) + irr::core::dimension2d<unsigned int>(10 * mainGame->xScale, 10 * mainGame->yScale);
+							irr::core::dimension2d<unsigned int> dtip = mainGame->GetGUIFontDimension(str.c_str()) + irr::core::dimension2d<unsigned int>(10 * mainGame->xScale, 10 * mainGame->yScale);
 							mainGame->stTip->setRelativePosition(irr::core::recti(x - 10 * mainGame->xScale - dtip.Width, y - 10 * mainGame->yScale - dtip.Height, x - 10 * mainGame->xScale, y - 10 * mainGame->yScale));
 							mainGame->stTip->setText(str.c_str());
 						}
@@ -1851,7 +1775,7 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 						str.append(formatBuffer);
 					}
 					should_show_tip = true;
-					irr::core::dimension2d<unsigned int> dtip = mainGame->guiFont->getDimension(str.c_str()) + irr::core::dimension2d<unsigned int>(10 * mainGame->xScale, 10 * mainGame->yScale);
+					irr::core::dimension2d<unsigned int> dtip = mainGame->GetGUIFontDimension(str.c_str()) + irr::core::dimension2d<unsigned int>(10 * mainGame->xScale, 10 * mainGame->yScale);
 					mainGame->stTip->setRelativePosition(irr::core::recti(x - 10 * mainGame->xScale - dtip.Width, y + 10 * mainGame->yScale, x - 10 * mainGame->xScale, y + 10 * mainGame->yScale + dtip.Height));
 					mainGame->stTip->setText(str.c_str());
 				}
@@ -2328,8 +2252,7 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 		case irr::KEY_KEY_R: {
 			if(mainGame->gameConf.control_mode == 0
 				&& !event.KeyInput.PressedDown && !mainGame->HasFocus(irr::gui::EGUIET_EDIT_BOX)) {
-				mainGame->textFont->setTransparency(true);
-				mainGame->guiFont->setTransparency(true);
+				mainGame->FixFontGlitch();
 			}
 			return true;
 			break;
@@ -2337,8 +2260,7 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 		case irr::KEY_F9: {
 			if(mainGame->gameConf.control_mode == 1
 				&& !event.KeyInput.PressedDown && !mainGame->HasFocus(irr::gui::EGUIET_EDIT_BOX)) {
-				mainGame->textFont->setTransparency(true);
-				mainGame->guiFont->setTransparency(true);
+				mainGame->FixFontGlitch();
 			}
 			return true;
 			break;
@@ -2347,6 +2269,14 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 			if(!mainGame->HasFocus(irr::gui::EGUIET_EDIT_BOX))
 				mainGame->device->minimizeWindow();
 			return true;
+			break;
+		}
+		case irr::KEY_KEY_V: {
+			irr::gui::IGUIElement* focus = mainGame->env->getFocus();
+			if(focus && focus->hasType(irr::gui::EGUIET_EDIT_BOX)
+				&& !event.KeyInput.PressedDown && event.KeyInput.Control) {
+				mainGame->TrimText(focus);
+			}
 			break;
 		}
 		default: break;
@@ -2435,8 +2365,7 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
                     eventElement == mainGame->wSinglePlay ||
                     eventElement == mainGame->wLanWindow) {
                     if (mainGame->wEmoticon->isVisible()) mainGame->HideElement(mainGame->wEmoticon);
-                    mainGame->textFont->setTransparency(true);
-					mainGame->guiFont->setTransparency(true);
+                    mainGame->FixFontGlitch();
                     mainGame->ClearChatMsg();
 
                     break;
@@ -2463,7 +2392,7 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 	                    is_dragging_cardtext = false;
 	                    break;
 	                }
-	                int step = mainGame->guiFont->getDimension(L"A").Height + mainGame->guiFont->getKerningHeight();
+	                int step = mainGame->GetGUIFontDimension(L"A").Height + mainGame->GetGUIFontKerningHeight();
 	                int pos = dragging_tab_start_pos + (dragging_tab_start_y - event.MouseInput.Y) / step;
 	                int max = mainGame->scrCardText->getMax();
 	                if(pos < 0) pos = 0;
@@ -3023,7 +2952,7 @@ void ClientField::ShowCardInfoInList(ClientCard* pcard, irr::gui::IGUIElement* e
 		irr::s32 x = (ePos.UpperLeftCorner.X + ePos.LowerRightCorner.X) / 2;
 		irr::s32 y = ePos.LowerRightCorner.Y;
 		mainGame->SetStaticText(mainGame->stCardListTip, 320 * mainGame->xScale, mainGame->guiFont, str.c_str());
-		irr::core::dimension2d<unsigned int> dTip = mainGame->guiFont->getDimension(mainGame->stCardListTip->getText()) + irr::core::dimension2d<unsigned int>(10, 10);
+		irr::core::dimension2d<unsigned int> dTip = mainGame->GetGUIFontDimension(mainGame->stCardListTip->getText()) + irr::core::dimension2d<unsigned int>(10 * mainGame->xScale, 10 * mainGame->yScale);
 		irr::s32 w = dTip.Width / 2;
 		if(x - w < 10 * mainGame->xScale)
 			x = w + 10 * mainGame->xScale;

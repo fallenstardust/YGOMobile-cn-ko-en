@@ -1,13 +1,12 @@
 #include "config.h"
 #include "menu_handler.h"
 #include "data_manager.h"
-#include "myfilesystem.h"
+#include "file_system.h"
 #include "netserver.h"
 #include "duelclient.h"
 #include "deck_manager.h"
 #include "replay_mode.h"
 #include "single_mode.h"
-#include "image_manager.h"
 #include "sound_manager.h"
 #include "game.h"
 
@@ -147,26 +146,13 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				char port[6];
 				BufferIO::EncodeUTF8(hoststr, hostname);
 				BufferIO::EncodeUTF8(portstr, port);
-				unsigned int remote_addr = htonl(inet_addr(hostname));
-				if(remote_addr == INADDR_NONE) {
-					evutil_addrinfo hints{};
-					hints.ai_family = AF_INET;
-					hints.ai_socktype = SOCK_STREAM;
-					hints.ai_protocol = IPPROTO_TCP;
-					hints.ai_flags = EVUTIL_AI_ADDRCONFIG;
-					evutil_addrinfo* answer = nullptr;
-					if(evutil_getaddrinfo(hostname, port, &hints, &answer) != 0) {
-						mainGame->gMutex.lock();
-						mainGame->soundManager->PlaySoundEffect(SoundManager::SFX::INFO);
-						mainGame->addMessageBox(L"", dataManager.GetSysString(1412));
-						mainGame->gMutex.unlock();
-						break;
-					}
-					char ip[20];
-					auto* sin = reinterpret_cast<sockaddr_in*>(answer->ai_addr);
-					evutil_inet_ntop(AF_INET, &sin->sin_addr, ip, sizeof(ip));
-					remote_addr = htonl(inet_addr(ip));
-					evutil_freeaddrinfo(answer);
+				unsigned int remote_addr = DuelClient::ResolveHostName(hostname, port);
+				if(remote_addr == 0) {
+					mainGame->gMutex.lock();
+					mainGame->soundManager->PlaySoundEffect(SoundManager::SFX::INFO);
+					mainGame->env->addMessageBox(L"", dataManager.GetSysString(1412));
+					mainGame->gMutex.unlock();
+					break;
 				}
 				unsigned int remote_port = std::wcstol(portstr, nullptr, 10);
 				BufferIO::CopyWideString(hoststr, mainGame->gameConf.lasthost);
@@ -430,25 +416,28 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 					break;
                 mainGame->bot_mode = true;
 #ifdef _IRR_ANDROID_PLATFORM_
-				char args[512];
-				wchar_t warg1[512];
-				if(mainGame->botInfo[sel].select_deckfile) {
+				const auto& bot = mainGame->botInfo[sel];
+				const wchar_t* hand = mainGame->chkBotHand->isChecked() ? L" Hand=1" : L"";
+				wchar_t wargs[576];
+				if(bot.select_deckfile) {
 					wchar_t botdeck[256];
 					DeckManager::GetDeckFile(botdeck, mainGame->cbBotDeckCategory, mainGame->cbBotDeck);
-					myswprintf(warg1, L"%ls DeckFile='%ls'", mainGame->botInfo[sel].command, botdeck);
+					// 人机卡组仅存于 APK assets（data/windbot/Decks），WindBot 侧带路径 DeckFile 默认按本地资源目录
+					// 解析会找不到文件，须改传 /assets/ 虚拟路径由 AssetManager 直读（与 Java 侧人机自选卡组一致）
+					const wchar_t* deckarg = botdeck;
+					wchar_t assetdeck[256];
+					if(!mywcsncasecmp(botdeck, L"./windbot/Decks/", 16)) {
+						myswprintf(assetdeck, L"/assets/data/windbot/Decks/%ls", botdeck + 16);
+						deckarg = assetdeck;
+					}
+					// 卡组文件名中的单引号未转义，DeckFile 须放在最后，供 AndroidEntry 识别结束引号。
+					myswprintf(wargs, L"%ls%ls Port=%d DeckFile='%ls'", bot.command, hand, mainGame->gameConf.serverport, deckarg);
+				} else {
+					myswprintf(wargs, L"%ls%ls Port=%d", bot.command, hand, mainGame->gameConf.serverport);
 				}
-				else
-					myswprintf(warg1, L"%ls", mainGame->botInfo[sel].command);
-				char arg1[512];
-				BufferIO::EncodeUTF8(warg1, arg1);
-				char arg2[32];
-				arg2[0]=0;
-				if(mainGame->chkBotHand->isChecked())
-					mysnprintf(arg2, " Hand=1");
-				char arg3[32];
-				mysnprintf(arg3, " Port=%d", mainGame->gameConf.serverport);
-				mysnprintf(args, "%s%s%s", arg1, arg2, arg3);
-                irr::android::runWindbot(mainGame->appMain, args);
+				char args[4 * 576];
+				BufferIO::EncodeUTF8(wargs, args);
+				irr::android::runWindbot(mainGame->appMain, args);
 				if(!NetServer::StartServer(mainGame->gameConf.serverport)) {
 					mainGame->soundManager->PlaySoundEffect(SoundManager::SFX::INFO);
 					mainGame->env->addMessageBox(L"", dataManager.GetSysString(1402));	

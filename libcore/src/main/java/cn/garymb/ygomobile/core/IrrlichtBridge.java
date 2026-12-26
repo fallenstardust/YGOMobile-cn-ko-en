@@ -34,6 +34,8 @@ public final class IrrlichtBridge {
     public static final String ACTION_SHARE_FILE = "cn.garymb.ygomobile.game.shared.file";
     public static final String EXTRA_SHARE_FILE = Intent.EXTRA_STREAM;
     public static final String EXTRA_SHARE_TYPE = Intent.EXTRA_TITLE;
+    /** 多文件分享：与 EXTRA_SHARE_TYPE 配合，值为文件名（不含目录）的字符串列表 */
+    public static final String EXTRA_SHARE_FILE_LIST = "extras.share_file_list";
     //
     public static final String EXTRA_PID = "extras.mypid";
     public static final String EXTRA_ARGV = "extras.argv";
@@ -79,11 +81,17 @@ public final class IrrlichtBridge {
 
     private static native void nativeSetInputFix(long handle, int x, int y);
 
+    private static native boolean nativeStartGameServer(int port);
+
+    private static native void nativeStopGameServer();
+
     private static final boolean DEBUG = false;
 
     public static void setArgs(Intent intent, String[] args) {
         intent.putExtra(EXTRA_ARGV, args);
-        intent.putExtra(EXTRA_ARGV_TIME_OUT, (System.currentTimeMillis() + 15 * 1000));
+        // 超时窗口 15s→60s：外部打开录像时引擎预热/首帧初始化可能超过 15s，
+        // 超时后 getArgs 返回 null，-r 参数被静默丢弃→停在主菜单（用户感知“没反应”）
+        intent.putExtra(EXTRA_ARGV_TIME_OUT, (System.currentTimeMillis() + 60 * 1000));
     }
 
     public static String[] getArgs(Intent intent){
@@ -128,6 +136,14 @@ public final class IrrlichtBridge {
 
     public static void joinGame(ByteBuffer options, int length) {
         nativeJoinGame(sNativeHandle, options, length);
+    }
+
+    public static boolean startGameServer(int port) {
+        return nativeStartGameServer(port);
+    }
+
+    public static void stopGameServer() {
+        nativeStopGameServer();
     }
 
     public interface IrrlichtApplication {

@@ -68,3 +68,9 @@
 -keep class com.tencent.tbs.** {
     *;
 }
+
+# WindBot JNI 入口：native 方法名必须与 libwindbot.so 中的导出符号一致
+-keep class cn.garymb.ygomobile.windbot.WindBotNative { *; }
+-keepclasseswithmembernames class cn.garymb.ygomobile.windbot.WindBotNative {
+    native <methods>;
+}

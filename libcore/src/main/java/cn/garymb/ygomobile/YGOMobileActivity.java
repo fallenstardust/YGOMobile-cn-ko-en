@@ -33,6 +33,7 @@ import cn.garymb.ygomobile.core.GameActivity;
 import cn.garymb.ygomobile.core.IrrlichtBridge;
 import cn.garymb.ygomobile.lib.R;
 import cn.garymb.ygomobile.utils.FullScreenUtils;
+import cn.garymb.ygomobile.utils.SafeToast;
 import cn.garymb.ygomobile.utils.SignUtils;
 import cn.garymb.ygomobile.widget.ComboBoxCompat;
 import cn.garymb.ygomobile.widget.EditWindowCompat;
@@ -108,6 +109,9 @@ public class YGOMobileActivity extends GameActivity implements
 //        if (sChainControlXPostion < 0) {
 //            initPostion();
 //        }
+        // 旧游戏 UI（本活动）只有横屏排版：gframe 原生按 1024×640 绘制、changeGameSize 也把屏幕高当作
+        // 游戏宽，manifest 里更是 sensorLandscape。“游戏竖屏锁定”只服务于新游戏 UI（YGOProActivity），
+        // 这里绝不能把方向覆写成竖屏，否则关掉实验室“新游戏 UI”时旧 UI 会被强扭成竖屏
         if (app().isLockSreenOrientation()) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         }
@@ -148,7 +152,7 @@ public class YGOMobileActivity extends GameActivity implements
     private void refreshTextures() {
         if (System.currentTimeMillis() - lastRefresh >= MAX_REFRESH) {
             lastRefresh = System.currentTimeMillis();
-            Toast.makeText(this, R.string.refresh_textures, Toast.LENGTH_SHORT).show();
+            SafeToast.show(this, R.string.refresh_textures, Toast.LENGTH_SHORT);
             IrrlichtBridge.refreshTexture();
         }
     }
@@ -431,7 +435,7 @@ public class YGOMobileActivity extends GameActivity implements
                     startActivity(intent);
                 } catch (Throwable e) {
                     //ignore
-                    Toast.makeText(YGOMobileActivity.this, "dev error:not found activity.", Toast.LENGTH_SHORT).show();
+                    SafeToast.show(YGOMobileActivity.this, "dev error:not found activity.", Toast.LENGTH_SHORT);
                 }
             }
         });

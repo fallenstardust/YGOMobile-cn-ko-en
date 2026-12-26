@@ -2,7 +2,6 @@
 #define GAME_H
 
 #include "config.h"
-#include "CGUITTFont.h"
 #include "mysignal.h"
 #include "client_field.h"
 #include "deck_con.h"
@@ -13,7 +12,14 @@
 #include <list>
 #include <mutex>
 #include <functional>
+#include <irrlicht.h>
 #include "sound_manager.h"
+
+namespace irr {
+	namespace gui {
+		class CGUITTFont;
+	}
+}
 
 namespace ygo {
 
@@ -88,9 +94,11 @@ struct Config {
 	int chkIgnoreDeckChanges{ 0 };
 	int defaultOT{ 1 };
 	int enable_bot_mode{ 0 };
+	int bot_room_public{ 0 };
 	int quick_animation{ 0 };
 	int auto_save_replay{ 0 };
 	int draw_single_chain{ 0 };
+	int solid_selection_line{ 0 };
 	int hide_player_name{ 0 };
 	int prefer_expansion_script{ 1 };
 	int enable_genesys_mode{ 0 };
@@ -172,6 +180,9 @@ public:
 	bool Initialize(ANDROID_APP app, irr::android::InitOptions *options);
 	void MainLoop();
 	void BuildProjectionMatrix(irr::core::matrix4& mProjection, irr::f32 left, irr::f32 right, irr::f32 bottom, irr::f32 top, irr::f32 znear, irr::f32 zfar);
+	void FixFontGlitch();
+	irr::core::dimension2d<irr::u32> GetGUIFontDimension(const wchar_t* text) const;
+	irr::s32 GetGUIFontKerningHeight() const;
 	void InitStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cWidth, irr::u32 cHeight, irr::gui::CGUITTFont* font, const wchar_t* text);
 	std::wstring SetStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cWidth, irr::gui::CGUITTFont* font, const wchar_t* text, irr::u32 pos = 0);
 	void LoadExpansions();
@@ -231,7 +242,7 @@ public:
     void DrawBubbleHeptagonBorder(const irr::core::recti& rect, irr::video::SColor color, int borderWidth) const;
     virtual std::wstring OnReceiveChatMessage(const std::wstring& msg, bool isFromMe);
     virtual std::wstring AppendCardNames(const std::wstring& msg);
-	
+
 	int LocalPlayer(int player) const;
 	int OppositePlayer(int player);
 	int ChatLocalPlayer(int player);
@@ -266,6 +277,8 @@ public:
     irr::core::recti Resize_Y(irr::s32 x, irr::s32 y, irr::s32 x2, irr::s32 y2);
     irr::core::recti Resize_X_Y(irr::s32 x, irr::s32 y, irr::s32 x2, irr::s32 y2);
     irr::core::vector2di Resize_Y(irr::s32 x, irr::s32 y);
+
+	static bool SpawnAsync(const std::wstring& exePath, const std::vector<std::wstring>& args);
     template<typename T>
     static std::vector<T> TokenizeString(T input, const T& token);
 	template<typename T>
@@ -324,6 +337,8 @@ public:
 	bool is_siding{};
 	bool exit_on_return{ false };
 	bool bot_mode{ false };
+	std::wstring pending_bot_executable;
+	std::vector<std::wstring> pending_bot_args;
 
 	irr::core::dimension2d<irr::u32> window_size;
 	float xScale{ 1.0f };
@@ -747,6 +762,14 @@ public:
 	irr::s32 ogles2BlendTexture;
 	irr::android::CustomShaderConstantSetCallBack customShadersCallback;
 	Signal externalSignal;
+	// 主资料文件 asset 直读路径（已剥去 "asset:" 前缀， irrlicht IFileSystem::createAndOpenFile
+	// 命中 AndroidAssetFileArchive 即可拿到）：Initialize 时从 InitOptions 写入，
+	// LoadConfig / RefreshBot 等处直接取用，不再从 files/ygocore 读本地副本
+	irr::io::path fontAssetPath;
+	irr::io::path botConfAssetPath;
+	// 当前资料语言残局目录在 assets 内的前缀（已剥 asset:，中文 data/single、其他 en/data/single）：
+	// RefreshSingleplay 列目录与 ScriptReaderEx 中 ./single/* 回退一律取该前缀
+	irr::io::path singleAssetPrefix;
 	static void onHandleAndroidCommand(ANDROID_APP app, int32_t cmd);
 #endif
 	void setPositionFix(irr::core::position2di fix){

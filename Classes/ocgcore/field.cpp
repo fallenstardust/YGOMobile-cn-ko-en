@@ -11,8 +11,8 @@
 #include "group.h"
 #include "effect.h"
 #include "interpreter.h"
-#include <cstring>
 #include <algorithm>
+#include <functional>
 
 int32_t field::field_used_count[32] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5};
 
@@ -48,7 +48,19 @@ void chain::set_triggering_state(card* pcard) {
 	triggering_state.defense = atk_def.second;
 }
 bool tevent::operator< (const tevent& v) const {
-	return std::memcmp(this, &v, sizeof(tevent)) < 0;
+	if(trigger_card != v.trigger_card) return std::less<card*>{}(trigger_card, v.trigger_card);
+	if(event_cards != v.event_cards) return std::less<group*>{}(event_cards, v.event_cards);
+	if(reason_effect != v.reason_effect) return std::less<effect*>{}(reason_effect, v.reason_effect);
+	if(event_code != v.event_code) return event_code < v.event_code;
+	if(event_value != v.event_value) return event_value < v.event_value;
+	if(reason != v.reason) return reason < v.reason;
+	if(event_player != v.event_player) return event_player < v.event_player;
+	return reason_player < v.reason_player;
+}
+bool delayed_effect_sort::operator()(const std::pair<effect*, tevent>& lhs, const std::pair<effect*, tevent>& rhs) const {
+	if(lhs.first != rhs.first)
+		return std::less<effect*>{}(lhs.first, rhs.first);
+	return lhs.second < rhs.second;
 }
 field::field(duel* pd)
 	: pduel(pd) {
@@ -992,6 +1004,16 @@ void field::shuffle(uint8_t playerid, uint8_t location) {
 				else
 					pduel->write_buffer32(ptop->data.code | 0x80000000);
 			}
+		}
+	}
+}
+void field::refresh_hand_public_status() {
+	for(int32_t p = 0; p < 2; ++p) {
+		for(auto& pcard : player[p].list_hand) {
+			effect* pub = pcard->is_affected_by_effect(EFFECT_PUBLIC);
+			if(!pub && pcard->is_position(POS_FACEUP))
+				core.shuffle_hand_check[p] = TRUE;
+			pcard->current.position = pub ? POS_FACEUP : POS_FACEDOWN;
 		}
 	}
 }
@@ -3412,7 +3434,7 @@ int32_t field::is_player_can_remove(uint8_t playerid, card* pcard, uint32_t reas
 }
 int32_t field::is_chain_negatable(uint8_t chaincount) {
 	effect_set eset;
-	if(chaincount < 0 || chaincount > core.current_chain.size())
+	if(chaincount > core.current_chain.size())
 		return FALSE;
 	effect* peffect;
 	if(chaincount == 0)
@@ -3431,7 +3453,7 @@ int32_t field::is_chain_negatable(uint8_t chaincount) {
 }
 int32_t field::is_chain_disablable(uint8_t chaincount) {
 	effect_set eset;
-	if(chaincount < 0 || chaincount > core.current_chain.size())
+	if(chaincount > core.current_chain.size())
 		return FALSE;
 	effect* peffect;
 	if(chaincount == 0)
@@ -3451,7 +3473,7 @@ int32_t field::is_chain_disablable(uint8_t chaincount) {
 	return TRUE;
 }
 int32_t field::is_chain_disabled(uint8_t chaincount) {
-	if(chaincount < 0 || chaincount > core.current_chain.size())
+	if(chaincount > core.current_chain.size())
 		return FALSE;
 	chain* pchain;
 	if(chaincount == 0)
@@ -3472,7 +3494,7 @@ int32_t field::is_chain_disabled(uint8_t chaincount) {
 	return FALSE;
 }
 int32_t field::check_chain_target(uint8_t chaincount, card * pcard) {
-	if(chaincount < 0 || chaincount > core.current_chain.size())
+	if(chaincount > core.current_chain.size())
 		return FALSE;
 	chain* pchain;
 	if(chaincount == 0)

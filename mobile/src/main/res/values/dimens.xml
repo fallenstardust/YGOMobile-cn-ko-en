@@ -35,6 +35,8 @@
     <dimen name="card_padding">1dp</dimen>
     <dimen name="padding">4dp</dimen>
     <dimen name="padding2">8dp</dimen>
+    <dimen name="dp_10">10dp</dimen>
+    <dimen name="dp_40">40dp</dimen>
     <dimen name="list_height">240dp</dimen>
     <dimen name="nav_head_height">150dp</dimen>
     <dimen name="nav_icon_width">100dp</dimen>

@@ -4,6 +4,7 @@
 #include <event2/thread.h>
 #include <clocale>
 #include <memory>
+#include <signal.h>
 
 unsigned int enable_log = 0x3;
 bool exit_on_return = false;

@@ -72,7 +72,7 @@ public class NewServerActivity extends BaseActivity implements OnItemClickListen
                     linearLayoutManager.setOrientation(LinearLayoutManager.HORIZONTAL);
                     rv_lflist.setAdapter(lflistAdp);
                     rv_lflist.setLayoutManager(linearLayoutManager);
-                    lflistAdp.setOnItemClickListener(NewServerActivity.this);
+                    lflistAdp.setOnOYSelectItemClickListener(NewServerActivity.this);
                     break;
                 case TYPE_QUERY_LFLIST_EXCEPTION:
                     pb_lflist_loading.setVisibility(View.GONE);
