@@ -8,7 +8,7 @@ import java.util.concurrent.Executors;
 import cn.garymb.ygomobile.game.p2p.P2pException;
 import cn.garymb.ygomobile.game.p2p.P2pManager;
 
-/** P2P 隧道门面（纯 Java 实现位于 cn.garymb.ygomobile.game.p2p）。房间码内含房间口令，不要公开传播。 */
+/** P2P 隧道门面（底层为 ygo-p2p 的纯 Java iroh 1.4.1 实现）。房间码内含房间口令，不要公开传播。 */
 public final class P2pBridge {
 	private static final Handler MAIN = new Handler(Looper.getMainLooper());
 	private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
@@ -31,16 +31,28 @@ public final class P2pBridge {
 	private static synchronized void start(String code, boolean host, Callback callback) {
 		final long attempt = ++generation;
 		WORKER.execute(() -> {
+			synchronized (P2pBridge.class) {
+				if (attempt != generation) return;
+			}
 			String value = null;
 			String error = null;
 			try {
-				if (host && roomCode != null) {
-					value = roomCode;
-				} else {
+				synchronized (P2pBridge.class) {
+					if (host && roomCode != null) {
+						value = roomCode;
+					} else {
+						roomCode = null;
+					}
+				}
+				if (value == null) {
 					P2pManager.stop();
-					roomCode = null;
 					value = host ? P2pManager.host(7911) : P2pManager.join(code);
-					if (host) roomCode = value;
+					synchronized (P2pBridge.class) {
+						if (attempt != generation) {
+							P2pManager.stop();
+							return;
+						}
+					}
 				}
 			} catch (P2pException | RuntimeException e) {
 				error = e.getMessage();
@@ -51,6 +63,7 @@ public final class P2pBridge {
 			MAIN.post(() -> {
 				synchronized (P2pBridge.class) {
 					if (attempt != generation) return;
+					if (host && result != null) roomCode = result;
 				}
 				callback.complete(result, failure);
 			});
