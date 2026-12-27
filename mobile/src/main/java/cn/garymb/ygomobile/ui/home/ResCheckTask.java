@@ -204,7 +204,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             IOUtils.createNoMedia(resPath);
             //检查文件夹
             checkDirs();
-            //复制游戏配置文件
+            //复制游戏配置文件（仅 system.conf 需要首次落地；其余配置均直读 assets）
             copyCoreConfig(resPath, needsUpdate);
             if (AppsSettings.get().isUseExtraCards()) {
                 //自定义数据库无效，则用默认的
@@ -221,14 +221,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                     IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_DECK_PATH),
                             mSettings.getDeckDir(), needsUpdate);
                 }
-                //复制卡包
-                IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_PACK_PATH),
-                        mSettings.get().getPackDeckDir(), needsUpdate);
-                //复制残局
-                setMessage(mContext.getString(R.string.check_things, mContext.getString(R.string.single_lua)));
-                File single = new File(mSettings.getSingleDir());
-                IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_SINGLE_PATH),
-                        mSettings.getSingleDir(), needsUpdate);
             }
             String[] sound1 = mContext.getAssets().list(getDatapath(Constants.CORE_SOUND_PATH));
             String[] sound2 = new File(mSettings.getSoundPath()).list();
@@ -249,30 +241,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_SKIN_PATH),
                         mSettings.getCoreSkinPath(), needsUpdate);
             }
-            if (new File(AppsSettings.get().getFontPath()).length() < 4625768 || needsUpdate) {
-                LogUtil.e("ResCheckTask", "复制字体");
-                //复制字体
-                setMessage(mContext.getString(R.string.check_things, mContext.getString(R.string.font_files)));
-                IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.FONT_DIRECTORY),
-                        mSettings.getFontDirPath(), needsUpdate);
-            }
-            //复制脚本压缩包
-            if ((new File(AppsSettings.get().getScriptZipPath()).length() < 27254784 || needsUpdate) && IOUtils.hasAssets(mContext, getDatapath(Constants.CORE_SCRIPTS_ZIP))) {
-                LogUtil.e("ResCheckTask", "复制脚本");
-                setMessage(mContext.getString(R.string.check_things, mContext.getString(R.string.scripts)));
-                IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_SCRIPTS_ZIP),
-                        resPath, needsUpdate);
-            }
-            //复制数据库
-            copyCdbFile(needsUpdate);
-
-            //复制卡图压缩包
-            if ((new File(AppsSettings.get().getPicsZipPath()).length() < 94457856 || needsUpdate) && IOUtils.hasAssets(mContext, getDatapath(Constants.CORE_PICS_ZIP))) {
-                LogUtil.e("ResCheckTask", "复制卡图");
-                setMessage(mContext.getString(R.string.check_things, mContext.getString(R.string.images)));
-                IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_PICS_ZIP),
-                        resPath, needsUpdate);
-            }
+            // 字体、脚本压缩包、数据库、卡图压缩包均已改为直读 APK assets，不再复制到资源目录
             // 人机资源（Decks/Dialogs）由 libwindbot.so 与内核直读 APK assets（data/windbot），
             // 不再复制到 files/ygocore/windbot；回收旧版本地副本
             File legacyWindbotDir = new File(resPath, Constants.WINDBOT_PATH);
@@ -296,20 +265,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     private void loadData() {
         setMessage(mContext.getString(R.string.loading));
         DataManager.get().load(false);
-    }
-
-    void copyCdbFile(boolean needsUpdate) throws IOException {
-        File dbFile = new File(mSettings.getDataBasePath(), DATABASE_NAME);
-        //如果数据库存在
-        if (dbFile.exists()) {
-            //如果是更新或者数据库大小小于1m
-            if (needsUpdate || dbFile.length() < 1024 * 1024)
-                dbFile.delete();
-            else
-                return;
-        }
-        setMessage(mContext.getString(R.string.check_things, mContext.getString(R.string.cards_cdb)));
-        IOUtils.copyFilesFromAssets(mContext, getDatapath(DATABASE_NAME), mSettings.getDataBasePath(), needsUpdate);
     }
 
     private void checkDirs() {
@@ -366,38 +321,17 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
 
     private int copyCoreConfig(String toPath, boolean needsUpdate) {
         try {
-          /*  String path = getDatapath("conf");
-            int count = IOUtils.copyFilesFromAssets(mContext, path, toPath, needsUpdate);
-            if (count < 3) {
-                return ERROR_CORE_CONFIG_LOST;
-            }*/
+            // 仅 system.conf 需要在首次安装时落地到资源目录（用户可编辑）；lflist/strings/bot 均直读 assets
             File systemfile = new File(AppsSettings.get().getResourcePath(), CORE_SYSTEM_PATH);
-            File stringfile = new File(AppsSettings.get().getResourcePath(), CORE_STRING_PATH);
-            File botfile = new File(AppsSettings.get().getResourcePath(), BOT_CONF);
             if (!systemfile.exists()) {
                 IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_SYSTEM_PATH, toPath, false);
             }
-            IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_LIMIT_PATH, toPath, needsUpdate);
-            IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_STRING_PATH, toPath, needsUpdate);
-            IOUtils.copyFilesFromAssets(mContext, getDatapath("conf") + "/" + CORE_BOT_CONF_PATH, toPath, needsUpdate);
-            //替换换行符
-            fixString(stringfile.getAbsolutePath());
-            fixString(botfile.getAbsolutePath());
             return ERROR_NONE;
         } catch (IOException e) {
             if (Constants.DEBUG)
                 Log.e(TAG, "copy", e);
             mError = ERROR_COPY;
             return ERROR_COPY;
-        }
-    }
-
-    private void fixString(String stringfile) {
-        List<String> lines = FileUtils.readLines(stringfile, Constants.DEF_ENCODING);
-        if (!lines.isEmpty()) {
-            FileUtils.writeLines(stringfile, lines, Constants.DEF_ENCODING, "\n");
-        } else {
-            Log.e(TAG, "fixString lines is null");
         }
     }
 

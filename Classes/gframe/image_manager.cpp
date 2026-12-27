@@ -1,11 +1,134 @@
 #include "image_manager.h"
 #include "image_utility.h"
 #include "game.h"
+#include "data_manager.h"
+#include <cstring>
 #include <thread>
 
 namespace ygo {
 
 ImageManager imageManager;
+
+namespace {
+// 主资源 zip（game.cpp 以 APK asset 相对路径 "data/pics.zip" / "data/scripts.zip" 挂载）
+bool isMainAssetArchive(irr::io::IFileArchive* archive) {
+	if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP)
+		return false;
+	return std::strncmp(archive->getArchiveName().c_str(), "data/", 5) == 0;
+}
+
+// 按资源根目录绝对路径直读物理文件：绝对路径不会命中档案条目，绕过 irrlicht 的档案优先搜索
+irr::video::IImage* createImageFromPhysical(irr::video::IVideoDriver* drv, const char* rel) {
+	if (dataManager.IrrFileSystem == nullptr)
+		return nullptr;
+	irr::io::path abs = dataManager.IrrFileSystem->getWorkingDirectory();
+	if (abs.size() > 0 && abs.lastChar() != '/' && abs.lastChar() != '\\')
+		abs += "/";
+	abs += rel;
+	return drv->createImageFromFile(abs.c_str());
+}
+
+irr::video::IImage* createImageFromArchive(irr::io::IFileArchive* archive, irr::video::IVideoDriver* drv, const char* entry) {
+	if (archive == nullptr)
+		return nullptr;
+	irr::io::IReadFile* rf = archive->createAndOpenFile(entry);
+	if (rf == nullptr)
+		return nullptr;
+	irr::video::IImage* img = drv->createImageFromFile(rf);
+	rf->drop();
+	return img;
+}
+
+// EZ：卡包 zip/ypk 档案（倒序挂载，先挂载者优先）；跳过主资源 asset 档案
+irr::video::IImage* createImageFromPackArchives(irr::video::IVideoDriver* drv, const char* entry) {
+	if (dataManager.IrrFileSystem == nullptr)
+		return nullptr;
+	for (irr::u32 i = 0; i < dataManager.IrrFileSystem->getFileArchiveCount(); ++i) {
+		auto* archive = dataManager.IrrFileSystem->getFileArchive(i);
+		if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP || isMainAssetArchive(archive))
+			continue;
+		irr::video::IImage* img = createImageFromArchive(archive, drv, entry);
+		if (img != nullptr)
+			return img;
+	}
+	return nullptr;
+}
+
+// A：APK assets 内的主资源 pics.zip（挂载名为 "data/pics.zip"）
+irr::video::IImage* createImageFromMainPicsArchive(irr::video::IVideoDriver* drv, const char* entry) {
+	if (dataManager.IrrFileSystem == nullptr)
+		return nullptr;
+	for (irr::u32 i = 0; i < dataManager.IrrFileSystem->getFileArchiveCount(); ++i) {
+		auto* archive = dataManager.IrrFileSystem->getFileArchive(i);
+		if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP)
+			continue;
+		if (std::strcmp(archive->getArchiveName().c_str(), "data/pics.zip") != 0)
+			continue;
+		return createImageFromArchive(archive, drv, entry);
+	}
+	return nullptr;
+}
+
+// ===== 卡图各来源层（GetImage 按统一优先级顺序调用，改顺序只改调用） =====
+irr::video::IImage* LoadCardImageFromExpansionsLoose(irr::video::IVideoDriver* drv, int code) { // ES
+	char file[256];
+	mysnprintf(file, "expansions/pics/%d.jpg", code);
+	return createImageFromPhysical(drv, file);
+}
+irr::video::IImage* LoadCardImageFromPackArchives(irr::video::IVideoDriver* drv, int code) { // EZ
+	char file[256];
+	mysnprintf(file, "pics/%d.jpg", code);
+	return createImageFromPackArchives(drv, file);
+}
+irr::video::IImage* LoadCardImageFromMainLoose(irr::video::IVideoDriver* drv, int code) { // RS
+	char file[256];
+	mysnprintf(file, "pics/%d.jpg", code);
+	return createImageFromPhysical(drv, file);
+}
+irr::video::IImage* LoadCardImageFromAssetsPicsZip(irr::video::IVideoDriver* drv, int code) { // A
+	char file[256];
+	mysnprintf(file, "pics/%d.jpg", code);
+	return createImageFromMainPicsArchive(drv, file);
+}
+
+// ===== 场地卡图各来源层（GetTextureField 按统一优先级顺序调用） =====
+irr::video::IImage* LoadFieldImageFromLoose(irr::video::IVideoDriver* drv, const char* prefix, int code) {
+	char file[256];
+	mysnprintf(file, "%s/%d.png", prefix, code);
+	irr::video::IImage* img = createImageFromPhysical(drv, file);
+	if (img == nullptr) {
+		mysnprintf(file, "%s/%d.jpg", prefix, code);
+		img = createImageFromPhysical(drv, file);
+	}
+	return img;
+}
+irr::video::IImage* LoadFieldImageFromExpansionsLoose(irr::video::IVideoDriver* drv, int code) { // ES
+	return LoadFieldImageFromLoose(drv, "expansions/pics/field", code);
+}
+irr::video::IImage* LoadFieldImageFromPackArchives(irr::video::IVideoDriver* drv, int code) { // EZ
+	char file[256];
+	mysnprintf(file, "pics/field/%d.png", code);
+	irr::video::IImage* img = createImageFromPackArchives(drv, file);
+	if (img == nullptr) {
+		mysnprintf(file, "pics/field/%d.jpg", code);
+		img = createImageFromPackArchives(drv, file);
+	}
+	return img;
+}
+irr::video::IImage* LoadFieldImageFromMainLoose(irr::video::IVideoDriver* drv, int code) { // RS
+	return LoadFieldImageFromLoose(drv, "pics/field", code);
+}
+irr::video::IImage* LoadFieldImageFromAssetsPicsZip(irr::video::IVideoDriver* drv, int code) { // A
+	char file[256];
+	mysnprintf(file, "pics/field/%d.png", code);
+	irr::video::IImage* img = createImageFromMainPicsArchive(drv, file);
+	if (img == nullptr) {
+		mysnprintf(file, "pics/field/%d.jpg", code);
+		img = createImageFromMainPicsArchive(drv, file);
+	}
+	return img;
+}
+} // namespace
 
 bool ImageManager::Initial(const path dir) {
 	for(int i = 0; i < 2; ++i) {
@@ -318,19 +441,22 @@ irr::video::ITexture* ImageManager::GetTextureFromFile(const char* file, irr::s3
 	return addTexture(name, img, width, height);
 }
 /**
- * Load card picture from `expansions` or `pics` folder.
- * Files in the expansions directory have priority, allowing custom pictures to be loaded without modifying the original files.
+ * Load card picture following the unified priority (ES > EZ > RS > A):
+ * expansions/pics loose > expansion zip/ypk > main pics loose > assets pics.zip.
  * @return Image pointer. Must be dropped after use.
  */
 irr::video::IImage* ImageManager::GetImage(int code) {
-	char file[256];
-	mysnprintf(file, "expansions/pics/%d.jpg", code);
-	irr::video::IImage* img = driver->createImageFromFile(file);
-	if(img == nullptr) {
-		mysnprintf(file, "pics/%d.jpg", code);
-		img = driver->createImageFromFile(file);
-	}
-	return img;
+	// 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A）
+	irr::video::IImage* img = LoadCardImageFromExpansionsLoose(driver, code);
+	if(img != nullptr)
+		return img;
+	img = LoadCardImageFromPackArchives(driver, code);
+	if(img != nullptr)
+		return img;
+	img = LoadCardImageFromMainLoose(driver, code);
+	if(img != nullptr)
+		return img;
+	return LoadCardImageFromAssetsPicsZip(driver, code);
 }
 /**
  * Load card picture.
@@ -496,31 +622,23 @@ irr::video::ITexture* ImageManager::GetTextureField(int code) {
 	if(tit == tFields.end()) {
 		irr::s32 width = 512 * mainGame->xScale;
 		irr::s32 height = 512 * mainGame->yScale;
-		char file[256];
-		mysnprintf(file, "expansions/pics/field/%d.png", code);
-		irr::video::ITexture* img = GetTextureFromFile(file, width, height);
+		// 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A）
+		irr::video::IImage* img = LoadFieldImageFromExpansionsLoose(driver, code);
+		if(img == nullptr)
+			img = LoadFieldImageFromPackArchives(driver, code);
+		if(img == nullptr)
+			img = LoadFieldImageFromMainLoose(driver, code);
+		if(img == nullptr)
+			img = LoadFieldImageFromAssetsPicsZip(driver, code);
 		if(img == nullptr) {
-			mysnprintf(file, "expansions/pics/field/%d.jpg", code);
-			img = GetTextureFromFile(file, width, height);
+			tFields[code] = nullptr;
+			return nullptr;
 		}
-		if(img == nullptr) {
-			mysnprintf(file, "pics/field/%d.png", code);
-			img = GetTextureFromFile(file, width, height);
-		}
-		if(img == nullptr) {
-			mysnprintf(file, "pics/field/%d.jpg", code);
-			img = GetTextureFromFile(file, width, height);
-			if(img == nullptr) {
-				tFields[code] = nullptr;
-				return nullptr;
-			} else {
-				tFields[code] = img;
-				return img;
-			}
-		} else {
-			tFields[code] = img;
-			return img;
-		}
+		char name[256];
+		mysnprintf(name, "pics/field/%d/%d_%d", code, width, height);
+		irr::video::ITexture* tex = addTexture(name, img, width, height);
+		tFields[code] = tex;
+		return tex;
 	}
 	if(tit->second)
 		return tit->second;

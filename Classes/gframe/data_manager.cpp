@@ -256,13 +256,14 @@ void DataManager::ReadStringConfLine(const char* linebuf) {
 			return;
 		trim_cr(strbuf);
 		BufferIO::DecodeUTF8(strbuf, strBuffer);
-		_sysStrings.emplace(value, strBuffer);
+		// 统一“高优先级后加载覆盖低优先级”：同名条目直接覆盖
+		_sysStrings[value] = strBuffer;
 	} else if(!std::strcmp(strbuf, "victory")) {
 		if (std::sscanf(&linebuf[8], "%x %240[^\n]", &value, strbuf) != 2)
 			return;
 		trim_cr(strbuf);
 		BufferIO::DecodeUTF8(strbuf, strBuffer);
-		_victoryStrings.emplace(value, strBuffer);
+		_victoryStrings[value] = strBuffer;
 	} else if(!std::strcmp(strbuf, "counter")) {
 		if (std::sscanf(&linebuf[8], "%x %240[^\n]", &value, strbuf) != 2)
 			return;
@@ -554,44 +555,102 @@ uint32_t DataManager::CardReader(uint32_t code, card_data* pData) {
 		pData->clear();
 	return 0;
 }
+// 判断档案是否为主资源 zip（game.cpp 以 APK asset 相对路径 "data/pics.zip" / "data/scripts.zip" 挂载）
+static bool isMainAssetArchive(irr::io::IFileArchive* archive) {
+	if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP)
+		return false;
+	return std::strncmp(archive->getArchiveName().c_str(), "data/", 5) == 0;
+}
+static unsigned char* ReadScriptFromArchiveEntry(irr::io::IFileArchive* archive, const char* script_name, int* slen) {
+	if (archive == nullptr)
+		return nullptr;
+	irr::io::IReadFile* reader = archive->createAndOpenFile(script_name);
+	if (reader == nullptr)
+		return nullptr;
+	const int size = reader->read(scriptBuffer, sizeof scriptBuffer);
+	reader->drop();
+	if (size < 0 || size >= (int)sizeof scriptBuffer)
+		return nullptr;
+	*slen = size;
+	return scriptBuffer;
+}
+// ES：expansions/script 散文件
+static unsigned char* ReadCardScriptFromExpansionLoose(const char* script_name, int* slen) {
+	char path[1024]{};
+	mysnprintf(path, "./expansions/%s", script_name);
+	return DataManager::ReadScriptFromFile(path, slen);
+}
+// EZ：卡包 zip/ypk 档案（倒序挂载，先挂载者优先），跳过主资源 asset 档案
+static unsigned char* ReadCardScriptFromPackArchives(const char* script_name, int* slen) {
+	if (dataManager.IrrFileSystem == nullptr)
+		return nullptr;
+	const irr::u32 count = dataManager.IrrFileSystem->getFileArchiveCount();
+	for (irr::u32 i = 0; i < count; ++i) {
+		auto* archive = dataManager.IrrFileSystem->getFileArchive(i);
+		if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP || isMainAssetArchive(archive))
+			continue;
+		unsigned char* data = ReadScriptFromArchiveEntry(archive, script_name, slen);
+		if (data != nullptr)
+			return data;
+	}
+	return nullptr;
+}
+// RS：主 script 散目录
+static unsigned char* ReadCardScriptFromMainLoose(const char* script_path, int* slen) {
+	return DataManager::ReadScriptFromFile(script_path, slen);
+}
+// A：assets 主资源 scripts.zip
+static unsigned char* ReadCardScriptFromAssetsArchive(const char* script_name, int* slen) {
+	if (dataManager.IrrFileSystem == nullptr)
+		return nullptr;
+	const irr::u32 count = dataManager.IrrFileSystem->getFileArchiveCount();
+	for (irr::u32 i = 0; i < count; ++i) {
+		auto* archive = dataManager.IrrFileSystem->getFileArchive(i);
+		if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP)
+			continue;
+		if (std::strcmp(archive->getArchiveName().c_str(), "data/scripts.zip") != 0)
+			continue;
+		return ReadScriptFromArchiveEntry(archive, script_name, slen);
+	}
+	return nullptr;
+}
+// 残局：RS 主散目录 ./single/
+static unsigned char* ReadSingleScriptFromMainLoose(const char* script_path, int* slen) {
+	return DataManager::ReadScriptFromFile(script_path, slen);
+}
+// 残局：A assets 当前资料语言目录
+static unsigned char* ReadSingleScriptFromAssets(const char* script_path, int* slen) {
+	const irr::io::path& prefix = mainGame->singleAssetPrefix;
+	if (prefix.size() == 0)
+		return nullptr;
+	irr::io::path asset_name = prefix;
+	asset_name += "/";
+	asset_name.append(script_path + 9); // 接上 xxx.lua
+	return DataManager::ReadScriptFromIrrFS(asset_name.c_str(), slen);
+}
 unsigned char* DataManager::ScriptReaderEx(const char* script_path, int* slen) {
 	// default script name: ./script/c%d.lua
 	if (std::strncmp(script_path, "./script", 8) != 0) { // not a card script file
-		// 用户确认：files/ygocore/single 不再从 assets 拷贝，./single/xxx.lua 优先看
-		// 当前资料语言的 asset 目录（中文 data/single、其他 en/data/single），
-		// 主目录与 expansions 实体目录仍作为回退。Game::singleAssetPrefix 在 Initialize 中写入，
-		// 早期入口（未进 Game）时 prefix 为空，自然走旧行为
 		if (std::strncmp(script_path, "./single/", 9) == 0) {
-			const irr::io::path& prefix = mainGame->singleAssetPrefix;
-			if (prefix.size() > 0) {
-				irr::io::path asset_name = prefix;
-				asset_name += "/";
-				asset_name.append(script_path + 9); // 接上 xxx.lua
-				if (ReadScriptFromIrrFS(asset_name.c_str(), slen))
-					return scriptBuffer;
-			}
+			// 统一优先级顺序：改以下调用顺序即可（当前 RS ＞ A）
+			if (unsigned char* data = ReadSingleScriptFromMainLoose(script_path, slen))
+				return data;
+			if (unsigned char* data = ReadSingleScriptFromAssets(script_path, slen))
+				return data;
+			return nullptr;
 		}
 		return ReadScriptFromFile(script_path, slen);
 	}
 	const char* script_name = script_path + 2;
-	char expansions_path[1024]{};
-	mysnprintf(expansions_path, "./expansions/%s", script_name);
-	if (mainGame->gameConf.prefer_expansion_script) { // debug script with raw file in expansions
-		if (ReadScriptFromFile(expansions_path, slen))
-			return scriptBuffer;
-		if (ReadScriptFromIrrFS(script_name, slen))
-			return scriptBuffer;
-		if (ReadScriptFromFile(script_path, slen))
-			return scriptBuffer;
-	} else {
-		if (ReadScriptFromIrrFS(script_name, slen))
-			return scriptBuffer;
-		if (ReadScriptFromFile(script_path, slen))
-			return scriptBuffer;
-		if (ReadScriptFromFile(expansions_path, slen))
-			return scriptBuffer;
-	}
-
+	// 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A）
+	if (unsigned char* data = ReadCardScriptFromExpansionLoose(script_name, slen))
+		return data;
+	if (unsigned char* data = ReadCardScriptFromPackArchives(script_name, slen))
+		return data;
+	if (unsigned char* data = ReadCardScriptFromMainLoose(script_path, slen))
+		return data;
+	if (unsigned char* data = ReadCardScriptFromAssetsArchive(script_name, slen))
+		return data;
 	return nullptr;
 }
 unsigned char* DataManager::ReadScriptFromIrrFS(const char* script_name, int* slen) {

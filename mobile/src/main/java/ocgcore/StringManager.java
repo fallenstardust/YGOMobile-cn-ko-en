@@ -57,55 +57,28 @@ public class StringManager implements Closeable {
         mCardSets.clear();
     }
 
+    /**
+     * 统一优先级：ES(expansions 散 strings.conf) > EZ(expansions 卡包内 strings conf)
+     * > RS(资源目录 strings.conf) > A(assets 内置)。
+     * 逐条 put 后写覆盖，因此按 低→高 顺序调用各来源；调整优先级只需调整下面的调用顺序。
+     */
     public boolean load() {
         mSystem.clear();
         mCounter.clear();
         mVictory.clear();
         mCardSets.clear();
-        // 用户规格：新游戏UI 的 strings.conf 直接读 assets 中对应资料语言的内置版本
-        //（files/ygocore/strings.conf 被删/过期也不影响）；assets 打不开时回退本地文件
-        boolean rs1 = loadMainFromAssets();
-        if (!rs1) {
-            File stringFile = new File(AppsSettings.get().getResourcePath(), Constants.CORE_STRING_PATH);
-            rs1 = loadFile(stringFile.getAbsolutePath());
-        }
-        boolean rs2 = true;
-        boolean res3 = true;
+        boolean assetOk = loadMainFromAssets();          // A
+        boolean localOk = loadMainFromLocal();           // RS
+        boolean packOk = true;
+        boolean expansionOk = true;
         if (AppsSettings.get().isReadExpansions()) {
-            File stringFile2 = new File(AppsSettings.get().getExpansionsPath(), Constants.CORE_STRING_PATH);
-            rs2 = loadFile(stringFile2.getAbsolutePath());
-            File[] files = AppsSettings.get().getExpansionsPath().listFiles();
-            if (files != null) {
-                for (File file : files) {
-                    if (file.isFile() && (file.getName().endsWith(".zip") || file.getName().endsWith(Constants.YPK_FILE_EX))) {
-                        Log.e("StringManager", "读取压缩包");
-                        ZipFile zipFile = null;
-                        try {
-                            zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
-                            Enumeration<ZipEntry> entris = zipFile.getEntries();
-                            ZipEntry entry;
-                            while (entris.hasMoreElements()) {
-                                entry = entris.nextElement();
-                                if (!entry.isDirectory()) {
-                                    if (entry.getName().contains("string") && entry.getName().endsWith(".conf")) {
-                                        res3 &= loadFile(zipFile.getInputStream(entry));
-                                    }
-                                }
-                            }
-                        } catch (IOException e) {
-                            e.printStackTrace();
-                            res3 = false;
-                        } finally {
-                            IOUtils.closeZip(zipFile);
-                        }
-                    }
-                }
-            }
+            packOk = loadExpansionsArchivesStrings();    // EZ
+            expansionOk = loadExpansionsLooseStrings();  // ES
         }
-        return rs1 && rs2 && res3;
+        return (assetOk || localOk) && packOk && expansionOk;
     }
 
-    /** 从 assets 读当前资料语言的 strings.conf（"data/conf/strings.conf" 或 "en/data/conf/strings.conf"） */
+    /** A：assets 里当前资料语言的 strings.conf */
     private boolean loadMainFromAssets() {
         try {
             App app = App.get();
@@ -118,6 +91,44 @@ public class StringManager implements Closeable {
             Log.w("StringManager", "load asset strings.conf failed", e);
             return false;
         }
+    }
+
+    /** RS：资源目录下的 strings.conf */
+    private boolean loadMainFromLocal() {
+        File stringFile = new File(AppsSettings.get().getResourcePath(), Constants.CORE_STRING_PATH);
+        return loadFile(stringFile.getAbsolutePath());
+    }
+
+    /** EZ：expansions 下卡包内名字含 string 的 conf（按文件名升序，靠后名包后加载覆盖） */
+    private boolean loadExpansionsArchivesStrings() {
+        boolean result = true;
+        File[] files = AppsSettings.get().getExpansionFiles();
+        if (files == null) return true;
+        for (File file : files) {
+            ZipFile zipFile = null;
+            try {
+                zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
+                Enumeration<ZipEntry> entries = zipFile.getEntries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    if (!entry.isDirectory() && entry.getName().contains("string") && entry.getName().endsWith(".conf")) {
+                        result &= loadFile(zipFile.getInputStream(entry));
+                    }
+                }
+            } catch (IOException e) {
+                e.printStackTrace();
+                result = false;
+            } finally {
+                IOUtils.closeZip(zipFile);
+            }
+        }
+        return result;
+    }
+
+    /** ES：expansions 根目录的 strings.conf */
+    private boolean loadExpansionsLooseStrings() {
+        File stringFile = new File(AppsSettings.get().getExpansionsPath(), Constants.CORE_STRING_PATH);
+        return loadFile(stringFile.getAbsolutePath());
     }
 
     public boolean loadFile(InputStream inputStream) {

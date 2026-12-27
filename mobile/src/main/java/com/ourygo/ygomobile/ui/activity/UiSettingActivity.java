@@ -494,30 +494,13 @@ public class UiSettingActivity extends BaseActivity implements View.OnClickListe
 
                 FileUtils.delFile(AppsSettings.get().getResourcePath() + "/" + Constants.CORE_SCRIPT_PATH);
 
-                if (IOUtils.hasAssets(this, getDatapath(Constants.CORE_PICS_ZIP))) {
-                    IOUtils.copyFilesFromAssets(this, getDatapath(Constants.CORE_PICS_ZIP),
-                            AppsSettings.get().getResourcePath(), true);
-                }
-                if (IOUtils.hasAssets(this, getDatapath(Constants.CORE_SCRIPTS_ZIP))) {
-                    IOUtils.copyFilesFromAssets(this, getDatapath(Constants.CORE_SCRIPTS_ZIP),
-                            AppsSettings.get().getResourcePath(), true);
-                }
-                IOUtils.copyFilesFromAssets(this, getDatapath(Constants.DATABASE_NAME),
-                        AppsSettings.get().getResourcePath(), true);
-
-                IOUtils.copyFilesFromAssets(this, getDatapath(Constants.CORE_STRING_PATH),
-                        AppsSettings.get().getResourcePath(), true);
-
+                // 主资源（pics.zip/scripts.zip/cards.cdb/strings.conf/lflist.conf）、字体、pack、single
+                // 内置副本、人机资源均已直读 APK assets，不再复制
                 // 人机资源已改为直读 APK assets（data/windbot），不再复制到本地资源目录
                 FileUtils.deleteDir(new File(AppsSettings.get().getResourcePath(), Constants.WINDBOT_PATH));
 
                 IOUtils.copyFilesFromAssets(this, getDatapath(Constants.CORE_SKIN_PATH),
                         AppsSettings.get().getCoreSkinPath(), true);
-                String fonts = AppsSettings.get().getResourcePath() + "/" + Constants.FONT_DIRECTORY;
-                if (new File(fonts).list() != null)
-                    FileUtils.delFile(fonts);
-                IOUtils.copyFilesFromAssets(this, getDatapath(Constants.FONT_DIRECTORY),
-                        AppsSettings.get().getFontDirPath(), true);
                 /*
                 IOUtils.copyFilesFromAssets(this, getDatapath(Constants.CORE_SOUND_PATH),
                         AppsSettings.get().getSoundPath(), false);*/
