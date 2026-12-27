@@ -208,29 +208,27 @@ public class PuzzleUtil {
     }
 
     /**
-     * 合并残局列表：APK assets 内置残局（assetDir）+ 本地 files/ygocore/single 中玩家自行放入的 lua。
-     * 同名项仅保留 asset 条目（与 native scriptReader asset 优先、本地兜底的加载顺序一致），避免列表重复。
+     * 合并残局列表：本地 files/ygocore/single 散文件（资源目录散文件，优先）+ APK assets 内置残局。
+     * 同名项保留本地条目（与统一优先级 资源目录散文件 ＞ assets 一致），避免列表重复。
      */
     public static List<PuzzleInfo> loadAllPuzzleFiles(String assetDir, File singleDir) {
-        List<PuzzleInfo> puzzleList = loadPuzzleFilesFromAssets(assetDir);
         List<PuzzleInfo> localList = loadPuzzleFiles(singleDir);
-        if (localList.isEmpty()) {
-            return puzzleList;
-        }
-        for (PuzzleInfo local : localList) {
+        List<PuzzleInfo> assetList = loadPuzzleFilesFromAssets(assetDir);
+        List<PuzzleInfo> puzzleList = new ArrayList<>(localList);
+        for (PuzzleInfo asset : assetList) {
             boolean duplicate = false;
             for (PuzzleInfo existing : puzzleList) {
-                if (existing.fileName.equals(local.fileName)) {
+                if (existing.fileName.equals(asset.fileName)) {
                     duplicate = true;
                     break;
                 }
             }
             if (!duplicate) {
-                puzzleList.add(local);
+                puzzleList.add(asset);
             }
         }
         Collections.sort(puzzleList, (a, b) -> a.fileName.compareToIgnoreCase(b.fileName));
-        Log.i(TAG, "Loaded " + puzzleList.size() + " puzzle files (assets + local)");
+        Log.i(TAG, "Loaded " + puzzleList.size() + " puzzle files (local first + assets)");
         return puzzleList;
     }
 

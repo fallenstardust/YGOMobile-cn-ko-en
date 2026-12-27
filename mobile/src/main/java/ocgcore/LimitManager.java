@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.List;
@@ -279,56 +280,27 @@ public class LimitManager implements Closeable {
      *
      * @return boolean 加载成功返回true，否则返回false
      */
+    /**
+     * 统一优先级：ES(expansions 散 *lflist*.conf) > EZ(expansions 卡包内 lflist.conf)
+     * > RS(资源目录 lflist.conf) > A(assets 内置)。
+     * 同名表后写覆盖（map put），因此按 低→高 顺序调用各来源；调整优先级只需调整下面的调用顺序。
+     */
     public boolean load() {
         // 清理旧数据，不让缓存干扰读取结果
         mLimitLists.clear();
         mLimitNames.clear();
         mGenesys_LimitLists.clear();
         mGenesys_LimitNames.clear();
-        boolean expansion_rs2 = true;
-        boolean expansion_zip_rs1 = true;
-        boolean default_res3 = true;
-        // 如果需要读取扩展包数据，则加载扩展包中的限制文件
+        boolean assetOk = loadMainLimitFromAssets();     // A
+        boolean localOk = loadMainLimitFromLocal();      // RS
+        boolean packOk = true;
+        boolean looseOk = true;
         if (AppsSettings.get().isReadExpansions()) {
-
-            File[] files = AppsSettings.get().getExpansionsPath().listFiles();
-            if (files != null) {
-                for (File file : files) {
-                    // 1.读取expansions文件夹中压缩包中的名字包含lflist、.conf文件
-                    if (file.isFile() && (file.getName().endsWith(".zip") || file.getName().endsWith(Constants.YPK_FILE_EX))) {
-                        Log.e("LimitManager", "读取压缩包");
-                        ZipFile zipFile = null;
-                        try {
-                            zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
-                            Enumeration<ZipEntry> entris = zipFile.getEntries();
-                            ZipEntry entry;
-                            while (entris.hasMoreElements()) {
-                                entry = entris.nextElement();
-                                if (!entry.isDirectory()) {
-                                    if (entry.getName().contains("lflist") && entry.getName().endsWith(".conf")) {
-                                        expansion_zip_rs1 &= loadFile(zipFile.getInputStream(entry));
-                                    }
-                                }
-                            }
-                        } catch (IOException e) {
-                            LogUtil.e("LimitManager", "读取压缩包失败", e);
-                            default_res3 = false;
-                        } finally {
-                            IOUtils.closeZip(zipFile);
-                        }
-                    }
-                    // 2.读取扩展卡文件夹中所有文件名包含lflist且以.conf结尾的文件（与压缩包内的匹配规则保持一致，
-                    //    以便像C++一样加载如 genesys_official_lflist.conf、lflist_tcg.conf 等其他禁卡表文件）
-                    if (file.isFile() && file.getName().contains("lflist") && file.getName().endsWith(".conf")) {
-                        expansion_rs2 &= loadFile(file);
-                    }
-                }
-            }
+            packOk = loadExpansionLimitArchives();       // EZ
+            looseOk = loadExpansionLimitLooseFiles();    // ES
         }
-        // 3.加载内置禁限卡表：不再从 assets 复制到 files/ygocore，直读 APK assets
-        default_res3 = loadBuiltInLimitFile();
-        
-        // 4.添加一个空卡表N/A（为了和ygopro显示一致才这么写） 无禁限
+
+        // 添加一个空卡表N/A（为了和ygopro显示一致才这么写） 无禁限
         mLimitLists.put(LIMIT_NAME_NA, newNaLimit(false));
         mGenesys_LimitLists.put(LIMIT_NAME_NA, newNaLimit(true));
         // N/A作为"无禁限"选项追加到名称列表末尾（供下拉菜单选择，不影响getTopLimit默认禁卡表）
@@ -341,21 +313,67 @@ public class LimitManager implements Closeable {
         // 计数与名称列表保持一致，避免数量与列表长度不一致导致越界
         mCount = mLimitNames.size();
         mGenesys_Count = mGenesys_LimitNames.size();
-        return expansion_zip_rs1 && expansion_rs2 && default_res3;
+        return (assetOk || localOk) && packOk && looseOk;
     }
 
-    /**
-     * 载入内置禁限卡表：直读 APK assets 的 data/conf/lflist.conf（与 gframe 侧同一个源，
-     * 不再依赖 files/ygocore 下的副本）；assets 读不到时（无 App 实例等异常）回退旧版
-     * 落地的副本，保证升级过渡期仍能用上内置表。loadFile 内部负责关流。
-     */
-    private boolean loadBuiltInLimitFile() {
+    /** A：直读 APK assets 的内置 lflist.conf */
+    private boolean loadMainLimitFromAssets() {
         try {
             return loadFile(DeckUtil.openAssetStream(MultiLangData.assetLflistConfPath()));
         } catch (IOException | RuntimeException assetFailed) {
-            LogUtil.w("LimitManager", "assets 内置禁限卡表不可读，回退旧版副本: " + assetFailed.getMessage());
-            return loadFile(new File(AppsSettings.get().getResourcePath(), Constants.CORE_LIMIT_PATH));
+            LogUtil.w("LimitManager", "assets 内置禁限卡表不可读: " + assetFailed.getMessage());
+            return false;
         }
+    }
+
+    /** RS：资源目录下的 lflist.conf */
+    private boolean loadMainLimitFromLocal() {
+        return loadFile(new File(AppsSettings.get().getResourcePath(), Constants.CORE_LIMIT_PATH));
+    }
+
+    /** EZ：expansions 下卡包内名字含 lflist 且以 .conf 结尾的文件（按文件名升序，靠后名包后加载覆盖） */
+    private boolean loadExpansionLimitArchives() {
+        boolean result = true;
+        File[] archives = AppsSettings.get().getExpansionFiles();
+        if (archives == null) return true;
+        for (File file : archives) {
+            ZipFile zipFile = null;
+            try {
+                zipFile = new ZipFile(file.getAbsoluteFile(), "GBK");
+                Enumeration<ZipEntry> entries = zipFile.getEntries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    if (!entry.isDirectory() && entry.getName().contains("lflist") && entry.getName().endsWith(".conf")) {
+                        result &= loadFile(zipFile.getInputStream(entry));
+                    }
+                }
+            } catch (IOException e) {
+                LogUtil.e("LimitManager", "读取压缩包失败", e);
+                result = false;
+            } finally {
+                IOUtils.closeZip(zipFile);
+            }
+        }
+        return result;
+    }
+
+    /** ES：expansions 根目录下文件名含 lflist 且以 .conf 结尾的散文件 */
+    private boolean loadExpansionLimitLooseFiles() {
+        boolean result = true;
+        for (File file : sortedExpansionFiles()) {
+            if (file.isFile() && file.getName().contains("lflist") && file.getName().endsWith(".conf")) {
+                result &= loadFile(file);
+            }
+        }
+        return result;
+    }
+
+    /** expansions 根目录文件按名称升序，保证同名覆盖顺序稳定（靠后名优先） */
+    private File[] sortedExpansionFiles() {
+        File[] files = AppsSettings.get().getExpansionsPath().listFiles();
+        if (files == null) return new File[0];
+        Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        return files;
     }
 
     /**
@@ -387,10 +405,10 @@ public class LimitManager implements Closeable {
                     tmp = new LimitList(name);
                     if (name.toLowerCase().contains("genesys")) {
                         mGenesys_LimitLists.put(name, tmp);
-                        mGenesys_LimitNames.add(name);
+                        if (!mGenesys_LimitNames.contains(name)) mGenesys_LimitNames.add(name);
                     } else {
                         mLimitLists.put(name, tmp);
-                        mLimitNames.add(name);
+                        if (!mLimitNames.contains(name)) mLimitNames.add(name);
                     }
                 } else if (line.startsWith("$")) {
                     // 去掉$前缀并按空格分割
@@ -475,10 +493,10 @@ public class LimitManager implements Closeable {
                     tmp = new LimitList(name);
                     if (name.toLowerCase().contains("genesys")) {
                         mGenesys_LimitLists.put(name, tmp);
-                        mGenesys_LimitNames.add(name);
+                        if (!mGenesys_LimitNames.contains(name)) mGenesys_LimitNames.add(name);
                     } else {
                         mLimitLists.put(name, tmp);
-                        mLimitNames.add(name);
+                        if (!mLimitNames.contains(name)) mLimitNames.add(name);
                     }
                 } else if (line.startsWith("$")) {
                     // 去掉$前缀并按空格分割

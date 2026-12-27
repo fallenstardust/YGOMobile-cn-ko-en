@@ -8,14 +8,14 @@
  *     从低到高、后加载覆盖：Java 传入的主库等“主资源 cdb” → <root>/expansions 卡包
  *     zip/ypk 内 *.cdb（按包名字典序升序，靠后的包覆盖靠前的包；根目录旧包不再识别）→
  *     <root>/expansions 散 cdb（最高），净效果对齐 game.cpp 先 LoadDB(mDbList) 后 LoadExpansions()）
- *   - Lua 脚本读取（优先级对齐 data_manager.cpp::ScriptReaderEx 在
- *     prefer_expansion_script=1 时的“expansions 散文件 ＞ 卡包档案 ＞ 主脚本档案 ＞
- *     主散目录”语义）：卡片脚本先查 <root>/expansions/script/（手工调试散文件），再按
- *     包名字典序**降序**就地查各卡包 zip/ypk 里 script 目录下的 lua（靠后的包优先），再查
- *     主脚本档案（主源改为 APK assets/data/scripts.zip，经 JNI 传入的 AssetManager
- *     直读；asset 不可用时回落 <root>/scripts.zip），最后回落 <root>/script/；非卡片
- *     脚本（single/ 等）保持主目录优先、expansions 兜底。所有档案都只扫中央目录建索引 +
- *     pread/AAsset/inflate 就地取，不需要任何落地解压。
+ *   - Lua 脚本读取（统一优先级高→低：ES expansions 散文件 ＞ EZ 卡包档案 ＞ RS 资源目录
+ *     散文件 ＞ A assets 主资源 ＞ RZ 资源目录 zip）：卡片脚本先查
+ *     <root>/expansions/script/，再按包名字典序**降序**就地查各卡包 zip/ypk 里 script
+ *     目录下的 lua（靠后的包优先），再查 <root>/script/ 主散目录，再查 APK
+ *     assets/data/scripts.zip（经 JNI 传入的 AssetManager 直读），最后回落本地
+ *     <root>/scripts.zip；非卡片脚本（single/ 等）按 expansions 散文件 ＞ 资源目录散文件
+ *     ＞ assets 顺序。所有档案都只扫中央目录建索引 + pread/AAsset/inflate 就地取，
+ *     不需要任何落地解压。
  * 决斗消息循环由 Java 侧（ServerDuel）驱动，本层只做无状态转发。
  */
 #include <jni.h>
@@ -593,6 +593,8 @@ private:
 };
 
 ZipArchive g_scriptsZip;
+// 本地 <root>/scripts.zip（最低优先级 RZ）：仅当 assets 主脚本档案不可用或未收录该脚本时兜底
+ZipArchive g_scriptsZipLocal;
 std::string g_scriptsZipPath;
 // g_scriptBuffer 与档案索引是共享资源：多个决斗/回放线程同时读脚本时整体串行
 std::mutex g_scriptMutex;
@@ -830,76 +832,114 @@ bool readAssetFileInto(const char* assetPath, int* slen) {
     return true;
 }
 
+// ===== 各脚本来源层封装（engineScriptReader 按统一优先级顺序调用，改顺序只改调用） =====
+// ES：卡片脚本 expansions/script 散文件
+bool readCardScriptFromExpansionLoose(const std::string& rel, int* slen) {
+    char full[1024];
+    std::snprintf(full, sizeof full, "%s/expansions/%s", g_rootPath.c_str(), rel.c_str());
+    return readFileInto(full, slen);
+}
+// EZ：卡包 zip/ypk 档案内 script/*.lua（包名字典序降序，靠后的包优先）
+uint8_t* readCardScriptFromPackArchives(const std::string& bare, int* slen) {
+    ensurePacksScanned(false);
+    ZipArchive* owner = nullptr;
+    const ZipEntryRef* ref = findPackScript(bare, &owner);
+    if (ref == nullptr)
+        return nullptr;
+    const int n = owner->read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
+    if (n < 0)
+        return nullptr;
+    *slen = n;
+    return g_scriptBuffer;
+}
+// RS：卡片脚本主散目录 <root>/script/
+bool readCardScriptFromMainLoose(const std::string& rel, int* slen) {
+    char full[1024];
+    std::snprintf(full, sizeof full, "%s/%s", g_rootPath.c_str(), rel.c_str());
+    return readFileInto(full, slen);
+}
+// A：assets 主脚本档案 data/scripts.zip
+uint8_t* readCardScriptFromAssetsZip(const std::string& bare, int* slen) {
+    g_scriptsZip.ensureOpenAsset(SCRIPTS_ZIP_ASSET);
+    const ZipEntryRef* ref = g_scriptsZip.findScript(bare);
+    if (ref == nullptr)
+        return nullptr;
+    const int n = g_scriptsZip.read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
+    if (n < 0)
+        return nullptr;
+    *slen = n;
+    return g_scriptBuffer;
+}
+// RZ：本地 <root>/scripts.zip
+uint8_t* readCardScriptFromLocalZip(const std::string& bare, int* slen) {
+    g_scriptsZipLocal.ensureOpen(g_scriptsZipPath);
+    const ZipEntryRef* ref = g_scriptsZipLocal.findScript(bare);
+    if (ref == nullptr)
+        return nullptr;
+    const int n = g_scriptsZipLocal.read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
+    if (n < 0)
+        return nullptr;
+    *slen = n;
+    return g_scriptBuffer;
+}
+// ES：非卡片脚本 expansions 散文件
+bool readNonCardScriptFromExpansionLoose(const std::string& rel, int* slen) {
+    char full[1024];
+    std::snprintf(full, sizeof full, "%s/expansions/%s", g_rootPath.c_str(), rel.c_str());
+    return readFileInto(full, slen);
+}
+// RS：非卡片脚本主散目录 <root>/<rel>
+bool readNonCardScriptFromMainLoose(const std::string& rel, int* slen) {
+    char full[1024];
+    std::snprintf(full, sizeof full, "%s/%s", g_rootPath.c_str(), rel.c_str());
+    return readFileInto(full, slen);
+}
+// A：残局脚本 assets 当前资料语言目录（g_singleAssetPrefix + xxx.lua）
+bool readSingleScriptFromAssets(const std::string& rel, int* slen) {
+    if (g_singleAssetPrefix.empty() || g_assetManager == nullptr)
+        return false;
+    std::string assetPath = g_singleAssetPrefix;
+    assetPath += '/';
+    assetPath.append(rel, 7, std::string::npos); // 接上 xxx.lua
+    return readAssetFileInto(assetPath.c_str(), slen);
+}
+
 // 把 "./script/c1.lua" / "./single/x.lua" 解析为可读来源。
-// 优先级对齐 data_manager.cpp::ScriptReaderEx 在 prefer_expansion_script=1 时的
-// “expansions 散文件 ＞ irrlicht 档案区（卡包倒序→pics.zip→scripts.zip）＞ 主散目录”：
-// 卡片脚本：① <root>/expansions/script/（手工调试散文件）② 卡包 zip/ypk 档案内
-// script/*.lua（包名字典序降序=靠后的包优先）③ <root>/scripts.zip（主脚本档案）
-// ④ <root>/script/ 实体目录（老安装残留/手工放置）；非卡片脚本（single/ 等）
-// 先试 asset 目录（g_singleAssetPrefix 命中当前资料语言的 data/single 或 en/data/single），
-// 再回落实体目录与 expansions，保持“asset 优先、本地兼容”的语义
+// 各来源已封装为独立方法，统一优先级由下方调用顺序决定（高→低）：
+// 卡片脚本 ES ＞ EZ ＞ RS ＞ A ＞ RZ；非卡片脚本 ES ＞ RS ＞ A。
 uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
     if (!scriptPath || g_rootPath.empty())
         return nullptr;
-    const char* rel = scriptPath;
-    if (rel[0] == '.' && rel[1] == '/')
-        rel += 2;
-    const bool cardScript = std::strncmp(rel, "script/", 7) == 0;
-    const bool singleScript = !cardScript && std::strncmp(rel, "single/", 7) == 0;
-    char full[1024];
+    const char* relPtr = scriptPath;
+    if (relPtr[0] == '.' && relPtr[1] == '/')
+        relPtr += 2;
+    const std::string rel(relPtr);
+    const bool cardScript = rel.compare(0, 7, "script/") == 0;
+    const bool singleScript = !cardScript && rel.compare(0, 7, "single/") == 0;
     // g_scriptBuffer 与各档案索引都是共享资源，多个决斗/回放线程同时读时整体串行
     std::lock_guard<std::mutex> guard(g_scriptMutex);
     if (cardScript) {
-        const std::string bare(rel + 7);
-        // ① expansions 散调试文件（实体，最高）
-        std::snprintf(full, sizeof full, "%s/expansions/%s", g_rootPath.c_str(), rel);
-        if (readFileInto(full, slen))
+        const std::string bare(rel.substr(7));
+        // 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A ＞ RZ）
+        if (readCardScriptFromExpansionLoose(rel, slen))
             return g_scriptBuffer;
-        ensurePacksScanned(false);
-        // ② 卡包档案：包名字典序降序就地取 script/*.lua（靠后的包优先，无需解压物化）
-        ZipArchive* owner = nullptr;
-        const ZipEntryRef* ref = findPackScript(bare, &owner);
-        if (ref != nullptr) {
-            const int n = owner->read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
-            if (n >= 0) {
-                *slen = n;
-                return g_scriptBuffer;
-            }
-        }
-        // ③ 主脚本档案 scripts.zip：主源改为 APK assets/data/scripts.zip（经 AssetManager
-        // 直读，顺序仍在卡包之后、主散目录之前）；asset 不可用时回落本地 <root>/scripts.zip
-        g_scriptsZip.ensureOpenAsset(SCRIPTS_ZIP_ASSET);
-        // asset 已打开时 ensureOpen 开头直接返回；asset 不可用时走本地旧档（保持原有
-        // size+mtime 变化自查，与原 scripts.zip 读取行为一致）
-        g_scriptsZip.ensureOpen(g_scriptsZipPath);
-        ref = g_scriptsZip.findScript(bare);
-        if (ref != nullptr) {
-            const int n = g_scriptsZip.read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
-            if (n >= 0) {
-                *slen = n;
-                return g_scriptBuffer;
-            }
-        }
-    }
-    // ④ 卡片脚本回落实体目录；非卡片脚本保持主目录优先、expansions 兜底
-    // 残局脚本额外一层：先试 asset 目录（g_singleAssetPrefix + rel），命中时直接返回，
-    // 未命中则继续按旧逻辑看实体目录
-    if (singleScript && !g_singleAssetPrefix.empty() && g_assetManager != nullptr) {
-        std::string assetPath = g_singleAssetPrefix;
-        assetPath += '/';
-        assetPath.append(rel + 7); // 接上 xxx.lua
-        if (readAssetFileInto(assetPath.c_str(), slen))
+        if (uint8_t* data = readCardScriptFromPackArchives(bare, slen))
+            return data;
+        if (readCardScriptFromMainLoose(rel, slen))
             return g_scriptBuffer;
+        if (uint8_t* data = readCardScriptFromAssetsZip(bare, slen))
+            return data;
+        if (uint8_t* data = readCardScriptFromLocalZip(bare, slen))
+            return data;
+        return nullptr;
     }
-    for (int pass = 0; pass < 2; ++pass) {
-        const bool useExpansions = cardScript ? (pass == 1) : (pass == 0);
-        if (useExpansions)
-            std::snprintf(full, sizeof full, "%s/expansions/%s", g_rootPath.c_str(), rel);
-        else
-            std::snprintf(full, sizeof full, "%s/%s", g_rootPath.c_str(), rel);
-        if (readFileInto(full, slen))
-            return g_scriptBuffer;
-    }
+    // 非卡片脚本（残局 ./single/ 等）：统一优先级顺序，改以下调用顺序即可
+    if (readNonCardScriptFromExpansionLoose(rel, slen))
+        return g_scriptBuffer;
+    if (readNonCardScriptFromMainLoose(rel, slen))
+        return g_scriptBuffer;
+    if (singleScript && readSingleScriptFromAssets(rel, slen))
+        return g_scriptBuffer;
     return nullptr;
 }
 

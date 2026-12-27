@@ -412,9 +412,8 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
         }
     }
 	// 加载字符串配置文件
-	if(!dataManager.LoadStrings((workingDir + path("/expansions/strings.conf")).c_str())){
-		ALOGD("cc game: Failed to loadStrings expansions/strings.conf");
-	}
+	// 统一优先级：ES(expansions 散 conf) > EZ(expansions 卡包内 conf) > A(assets 内置)，
+	// 后加载覆盖同名 key；先读 A，紧随其后的 LoadExpansions() 会依次加载 EZ、ES
 	// 主 strings.conf 不再落地到 files/ygocore，按当前资料语言直读 APK assets：
 	// options->getStringsConfPath() 形如 "asset:<lang>data/conf/strings.conf"，剥前缀后
 	// 走 IrrFileSystem 命中 AndroidAssetFileArchive；LoadStrings(IReadFile*) 内部会 drop
@@ -437,10 +436,12 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
 	}
     // 加载配置文件
     LoadConfig();
-    // 加载扩展卡包
+    // 禁限卡表：低→高加载（同名后加载覆盖），A(assets) → RS(资源目录散) → ES(expansions 散，随 LoadExpansions 加载)
+    deckManager.LoadLFListFromAssets(options);
+    deckManager.LoadLFListFromLocal(options);
+    // 加载扩展卡包（其散文件中的 strings/lflist 为最高优先级）
     LoadExpansions();
-    // 加载禁限卡表
-    deckManager.LoadLFList(options);
+    deckManager.FinishLFListLoad();
 	if(gameConf.default_lflist >= (int)deckManager._lfList.size() || gameConf.default_lflist < 0)
 		gameConf.default_lflist = 0;
 	if(gameConf.default_genesys_lflist >= (int)deckManager._genesys_lfList.size() || gameConf.default_genesys_lflist < 0)
@@ -2081,27 +2082,29 @@ void Game::RefreshReplay() {
 void Game::RefreshSingleplay() {
 	lstSinglePlayList->clear();
 	stSinglePlayInfo->setText(L"");
-	// 残局列表合并两处来源：先列当前资料语言的 asset 目录（中文 data/single、其他 en/data/single，
-	// 通过 AndroidAssetFileArchive 的 FileList 列 *.lua），再追加 <workingDir>/single 实体目录中
-	// 玩家自行放入的 lua；同名项以 asset 为准（与脚本读取 asset 优先、本地兜底一致），避免列表重复
+	// 残局列表合并两处来源：资源目录散文件 <workingDir>/single 优先，再追加当前资料语言的
+	// asset 目录（中文 data/single、其他 en/data/single）；同名项以本地为准（与统一优先级
+	// 资源目录散文件 ＞ assets 一致），避免列表重复
 	std::vector<std::wstring> names;
+	FileSystem::TraversalDir(L"./single", [&names](const wchar_t* name, bool isdir) {
+		if(isdir || !IsExtension(name, L".lua"))
+			return;
+		names.emplace_back(name);
+	});
 	if (singleAssetPrefix.size() > 0) {
 		auto assetLua = listAndroidAssetDirFiles(singleAssetPrefix.c_str(), ".lua");
 		for (const auto& f : assetLua) {
 			wchar_t wname[512]{};
 			BufferIO::DecodeUTF8(f.c_str(), wname);
-			names.emplace_back(wname);
+			bool duplicate = false;
+			for (const auto& existing : names) {
+				if(!std::wcscmp(existing.c_str(), wname))
+					duplicate = true;
+			}
+			if(!duplicate)
+				names.emplace_back(wname);
 		}
 	}
-	FileSystem::TraversalDir(L"./single", [&names](const wchar_t* name, bool isdir) {
-		if(isdir || !IsExtension(name, L".lua"))
-			return;
-		for (const auto& existing : names) {
-			if(!std::wcscmp(existing.c_str(), name))
-				return;
-		}
-		names.emplace_back(name);
-	});
 	for (const auto& name : names)
 		lstSinglePlayList->addItem(name.c_str());
 }

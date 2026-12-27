@@ -70,7 +70,11 @@ public:
 	// 内置禁限卡表改为直读 APK assets：本入口解析 IReadFile 读出的内容，不接管 reader 生命周期
 	//（由调用方 drop），与 LoadLFListSingle 共用同一套行解析逻辑
 	void LoadLFListAsset(irr::io::IReadFile* reader);
-	void LoadLFList(irr::android::InitOptions *options);
+	// 禁限卡表按统一优先级低→高加载：assets(A) → 资源目录散(RS) → expansions 散(ES，由 LoadExpansions 加载)，
+	// 同名表后加载覆盖先加载；FinishLFListLoad 负责追加 N/A 无禁限项
+	void LoadLFListFromAssets(irr::android::InitOptions *options);
+	void LoadLFListFromLocal(irr::android::InitOptions *options);
+	void FinishLFListLoad();
 	const wchar_t* GetLFListName(unsigned int lfhash);
 	const LFList* GetLFList(unsigned int lfhash);
 	uint32_t CheckDeck(const Deck& deck, unsigned int lfhash, size_t rule);

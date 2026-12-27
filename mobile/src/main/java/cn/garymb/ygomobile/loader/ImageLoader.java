@@ -118,26 +118,57 @@ public class ImageLoader implements Closeable {
      * 按卡号查找并读取卡图数据。
      * 该方法由CardImageFetcher在Glide后台线程调用，请勿在主线程调用；
      * 亦供TextureLoader后台解码线程复用，保证GL卡图与bindImage同源同字节。
-     * <p>查找顺序与 cdb/script 统一优先级一致（见 NativeScriptBootstrap、
-     * AppsSettings#makeCdbList/#makeZipList）：expansions/pics 散文件 ＞ 卡包
-     * zip/ypk（按文件名字典序倒序，靠后名包优先）＞ pics.zip ＞ 主 pics/ 散文件
-     *（参考 image_manager.cpp GetImage 的 expansions 散文件优先、game.cpp 档案
-     * 先挂载者优先且后接物理目录）。主资源 pics.zip 现改为直读 APK assets 内的
-     * {@code data/pics.zip}（不再依赖 files/ygocore/pics.zip），顺序不变。
+     * <p>统一优先级（高→低，ES ＞ EZ ＞ RS ＞ A ＞ RZ）：expansions/pics 散文件 ＞ 卡包
+     * zip/ypk（按文件名字典序倒序，靠后名包优先）＞ 主 pics/ 散文件 ＞ assets
+     * {@code data/pics.zip} ＞ 本地 pics.zip。与 image_manager.cpp / 两套 C++ 内核统一。
      */
     @Nullable
     public static byte[] findCardImageData(long code) {
-        String name = Constants.CORE_IMAGE_PATH + "/" + code;
-        String name_ex = Constants.CORE_EXPANSIONS_IMAGE_PATH + "/" + code;
+        return findImageData(Constants.CORE_IMAGE_PATH + "/" + code,
+                Constants.CORE_EXPANSIONS_IMAGE_PATH + "/" + code);
+    }
+
+    /**
+     * 卡图/场地卡图统一查找入口：各来源已封装成独立方法，
+     * 调整优先级只需改这里的方法调用顺序（当前 ES ＞ EZ ＞ RS ＞ A ＞ RZ）。
+     */
+    @Nullable
+    private static byte[] findImageData(String name, String expansionName) {
         String resourcePath = AppsSettings.get().getResourcePath();
-        //1.expansions/pics散文件（最高优先级）
+        byte[] data = readExpansionLooseImage(resourcePath, expansionName);      // ES
+        if (data != null) {
+            return data;
+        }
+        data = readExpansionPackImage(name);                                    // EZ
+        if (data != null) {
+            return data;
+        }
+        data = readLocalLooseImage(resourcePath, name);                         // RS
+        if (data != null) {
+            return data;
+        }
+        data = readAssetPicsZipImage(name);                                     // A
+        if (data != null) {
+            return data;
+        }
+        return readLocalPicsZipImage(resourcePath, name);                       // RZ
+    }
+
+    /** ES：expansions/pics 散文件 */
+    @Nullable
+    private static byte[] readExpansionLooseImage(String resourcePath, String expansionName) {
         for (String ex : Constants.IMAGE_EX) {
-            byte[] data = readFile(new File(resourcePath, name_ex + ex));
+            byte[] data = readFile(new File(resourcePath, expansionName + ex));
             if (data != null) {
                 return data;
             }
         }
-        //2.卡包档案（zip/ypk）倒序遍历：字典序靠后的包优先
+        return null;
+    }
+
+    /** EZ：卡包档案（zip/ypk）倒序遍历，字典序靠后的包优先 */
+    @Nullable
+    private static byte[] readExpansionPackImage(String name) {
         File[] files = AppsSettings.get().getExpansionFiles();
         if (files != null) {
             for (int i = files.length - 1; i >= 0; i--) {
@@ -151,26 +182,32 @@ public class ImageLoader implements Closeable {
                 }
             }
         }
-        //3.pics.zip（主资源：直读 APK assets/data/pics.zip；asset 不可用时回落本地旧副本）
-        byte[] data = readAssetZipEntry(Constants.ASSETS_PATH + Constants.CORE_PICS_ZIP, name);
-        if (data != null) {
-            return data;
-        }
-        ZipFile pics = openZip(new File(resourcePath, Constants.CORE_PICS_ZIP));
-        if (pics != null) {
-            data = readZipEntry(pics, name);
-            if (data != null) {
-                return data;
-            }
-        }
-        //4.主 pics/ 散文件（最低优先级）
+        return null;
+    }
+
+    /** RS：资源目录 pics/ 散文件 */
+    @Nullable
+    private static byte[] readLocalLooseImage(String resourcePath, String name) {
         for (String ex : Constants.IMAGE_EX) {
-            data = readFile(new File(resourcePath, name + ex));
+            byte[] data = readFile(new File(resourcePath, name + ex));
             if (data != null) {
                 return data;
             }
         }
         return null;
+    }
+
+    /** A：assets 内主资源 data/pics.zip */
+    @Nullable
+    private static byte[] readAssetPicsZipImage(String name) {
+        return readAssetZipEntry(Constants.ASSETS_PATH + Constants.CORE_PICS_ZIP, name);
+    }
+
+    /** RZ：资源目录 pics.zip */
+    @Nullable
+    private static byte[] readLocalPicsZipImage(String resourcePath, String name) {
+        ZipFile pics = openZip(new File(resourcePath, Constants.CORE_PICS_ZIP));
+        return pics == null ? null : readZipEntry(pics, name);
     }
 
     @Nullable
@@ -236,51 +273,14 @@ public class ImageLoader implements Closeable {
     /**
      * 按场地魔法卡号查找场地背景图数据（image_manager.cpp GetTextureField 同源路径）：
      * 与 {@link #findCardImageData} 同一统一优先级——expansions/pics/field 散文件 ＞
-     * 卡包 zip/ypk（倒序，靠后名包优先）＞ pics.zip（assets 直读，失败回落本地旧副本）＞
-     * 主 pics/field 散文件。
+     * 卡包 zip/ypk（倒序，靠后名包优先）＞ 主 pics/field 散文件 ＞ pics.zip（assets 直读，
+     * 失败回落本地旧副本）。
      */
     @Nullable
     public static byte[] findFieldImageData(long code) {
-        String name = Constants.CORE_IMAGE_PATH + "/" + Constants.CORE_IMAGE_FIELD_PATH + "/" + code;
-        String name_ex = Constants.CORE_EXPANSIONS_IMAGE_PATH + "/" + Constants.CORE_IMAGE_FIELD_PATH + "/" + code;
-        String resourcePath = AppsSettings.get().getResourcePath();
-        for (String ex : Constants.IMAGE_EX) {
-            byte[] data = readFile(new File(resourcePath, name_ex + ex));
-            if (data != null) {
-                return data;
-            }
-        }
-        File[] files = AppsSettings.get().getExpansionFiles();
-        if (files != null) {
-            for (int i = files.length - 1; i >= 0; i--) {
-                ZipFile zipFile = openZip(files[i]);
-                if (zipFile == null) {
-                    continue;
-                }
-                byte[] data = readZipEntry(zipFile, name);
-                if (data != null) {
-                    return data;
-                }
-            }
-        }
-        byte[] data = readAssetZipEntry(Constants.ASSETS_PATH + Constants.CORE_PICS_ZIP, name);
-        if (data != null) {
-            return data;
-        }
-        ZipFile pics = openZip(new File(resourcePath, Constants.CORE_PICS_ZIP));
-        if (pics != null) {
-            data = readZipEntry(pics, name);
-            if (data != null) {
-                return data;
-            }
-        }
-        for (String ex : Constants.IMAGE_EX) {
-            data = readFile(new File(resourcePath, name + ex));
-            if (data != null) {
-                return data;
-            }
-        }
-        return null;
+        String suffix = "/" + Constants.CORE_IMAGE_FIELD_PATH + "/" + code;
+        return findImageData(Constants.CORE_IMAGE_PATH + suffix,
+                Constants.CORE_EXPANSIONS_IMAGE_PATH + suffix);
     }
 
     @Nullable

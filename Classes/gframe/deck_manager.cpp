@@ -63,6 +63,18 @@ static void ParseLFListLines(LFLineSource& src, std::vector<LFList>& lfList, std
     char linebuf[1024]{};
     // 定义宽字符缓冲区，用于存储转换后的字符串
     wchar_t strBuffer[256]{};
+    // 同名禁限表后加载覆盖先加载（高优先级覆盖低优先级），避免同名表重复并存
+    auto reset_or_append = [&](std::vector<LFList>& list, const LFList& nl) {
+        for (size_t idx = 0; idx < list.size(); ++idx) {
+            if (list[idx].listName == nl.listName) {
+                list[idx] = nl;
+                cur = std::reverse_iterator<std::vector<LFList>::iterator>(list.begin() + idx + 1);
+                return;
+            }
+        }
+        list.push_back(nl);
+        cur = std::reverse_iterator<std::vector<LFList>::iterator>(list.end());
+    };
     // 下面的行循环沿用原文件读取分支的缩进层次，不再另套 if(fp)：打开失败时调用方不会走到这里
     {
         // 循环读取文件中的每一行，直到文件结束
@@ -86,13 +98,9 @@ static void ParseLFListLines(LFLineSource& src, std::vector<LFList>& lfList, std
                 newlist.hash = 0x7dfcee6a;
                 // 判断列表名称是否包含"genesys"（不区分大小写）
                 if(ContainsIgnoreCase(newlist.listName, L"Genesys")) {
-                    genesysList.push_back(newlist);
-                    // 更新cur迭代器，使其指向新添加的列表
-                    cur = genesysList.rbegin();
+                    reset_or_append(genesysList, newlist);
                 } else {
-                    lfList.push_back(newlist);
-                    // 更新cur迭代器，使其指向新添加的列表
-                    cur = lfList.rbegin();
+                    reset_or_append(lfList, newlist);
                 }
                 continue;
             }
@@ -240,13 +248,10 @@ void DeckManager::LoadLFListAsset(irr::io::IReadFile* reader) {
     ParseLFListLines(src, _lfList, _genesys_lfList);
 }
 
-void DeckManager::LoadLFList(irr::android::InitOptions *options) {
-    irr::io::path workingDir = options->getWorkDir();
-	LoadLFListSingle((workingDir + path("/expansions/lflist.conf")).c_str());
-	// 内置 lflist.conf 不再复制到 files/ygocore：优先直读 APK assets 的 data/conf/lflist.conf
-	//（Java NativeInitOptions.mLflistConfPath 传下带 "asset:" 前缀的路径，此处剥前缀后经
-	//  irrlicht IFileSystem 命中 AndroidAssetFileArchive）；assets 不可用时退回旧版落地副本
-	bool loadedFromAsset = false;
+// A：内置 lflist.conf 直读 APK assets 的 data/conf/lflist.conf
+//（Java NativeInitOptions.mLflistConfPath 传下带 "asset:" 前缀的路径，此处剥前缀后经
+//  irrlicht IFileSystem 命中 AndroidAssetFileArchive）
+void DeckManager::LoadLFListFromAssets(irr::android::InitOptions *options) {
 	irr::io::path lp = options->getLflistConfPath();
 	const char* lpc = lp.c_str();
 	if(lpc && std::strncmp(lpc, "asset:", 6) == 0)
@@ -256,11 +261,17 @@ void DeckManager::LoadLFList(irr::android::InitOptions *options) {
 		if(reader != nullptr) {
 			LoadLFListAsset(reader);
 			reader->drop();
-			loadedFromAsset = true;
 		}
 	}
-	if(!loadedFromAsset)
-		LoadLFListSingle((workingDir + path("/lflist.conf")).c_str());
+}
+
+// RS：资源目录根下的 lflist.conf（后于 A 加载，同名覆盖内置）
+void DeckManager::LoadLFListFromLocal(irr::android::InitOptions *options) {
+	irr::io::path workingDir = options->getWorkDir();
+	LoadLFListSingle((workingDir + path("/lflist.conf")).c_str());
+}
+
+void DeckManager::FinishLFListLoad() {
 	LFList nolimit;
 	nolimit.listName = L"N/A";
 	nolimit.hash = 0;
