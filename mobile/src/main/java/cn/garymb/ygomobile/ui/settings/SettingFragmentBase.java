@@ -93,6 +93,7 @@ import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.SystemUtils;
@@ -700,7 +701,7 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         } catch (Exception e) {
             Log.e(Constants.TAG, e + "");
         } finally {
-
+            PreReleaseCodes.setOnline(HomeActivity.pre_code_list, HomeActivity.released_code_list);
         }
     }
     // 添加隐私政策回调接口

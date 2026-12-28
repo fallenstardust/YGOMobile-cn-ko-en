@@ -2,9 +2,13 @@ package cn.garymb.ygomobile.game.engine;
 
 import android.util.Log;
 
+import java.util.ArrayList;
 import java.util.List;
 
+import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.render.field.TextureLoader;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
+import cn.garymb.ygomobile.utils.ServerCodes;
 
 /**
  * === Game Actions ===
@@ -26,8 +30,47 @@ public class GameActions {
         engine.client.sendTPResult(chooseFirst);
     }
 
+    private static final String PREF_SERVER_CARD_CODES = "server_card_codes";
+    /** 服务器认识的卡号（先行号/正式号），见 {@link ServerCodes} */
+    private ServerCodes serverCodes;
+    /** 最近提交的卡组，卡号为玩家卡组里的原样 */
+    private List<Integer> deckMain, deckExtra, deckSide;
+
+    private synchronized void sendDeck(List<Integer> main, List<Integer> extra, List<Integer> side) {
+        if (serverCodes == null) {
+            serverCodes = new ServerCodes(PreReleaseCodes.get(), AppsSettings.get().getSettings(PREF_SERVER_CARD_CODES));
+        }
+        serverCodes.begin(engine.connection.serverAddress());
+        deckMain = new ArrayList<>(main);
+        deckExtra = new ArrayList<>(extra);
+        deckSide = new ArrayList<>(side);
+        engine.client.sendUpdateDeck(serverCodes.toSend(deckMain), serverCodes.toSend(deckExtra), serverCodes.toSend(deckSide));
+    }
+
+    /**
+     * 服务器不认识卡组中的 code 而拒绝了卡组：有同一张卡的另一个卡号可换时，换号重发并重新准备。
+     *
+     * @return 是否已重发；否则照常提示玩家
+     */
+    public synchronized boolean resendRefusedDeck(int code) {
+        // 单人双开的几份卡组共用一条连接，且主机就是本机，卡库相同
+        if (deckMain == null || serverCodes == null || engine.soloMode) {
+            return false;
+        }
+        boolean again = serverCodes.refused(code);
+        // 重启应用后回到对局时，发出的卡组须与服务器保存的一致
+        AppsSettings.get().saveSettings(PREF_SERVER_CARD_CODES, serverCodes.toString());
+        if (!again) {
+            return false;
+        }
+        Log.i("GameActions", "server does not know " + code + ": deck sent again with the card's other code");
+        engine.client.sendUpdateDeck(serverCodes.toSend(deckMain), serverCodes.toSend(deckExtra), serverCodes.toSend(deckSide));
+        engine.client.sendReady();
+        return true;
+    }
+
     public void sendDeckUpdate(List<Integer> main, List<Integer> extra, List<Integer> side) {
-        engine.client.sendUpdateDeck(main, extra, side);
+        sendDeck(main, extra, side);
         // 预读本方卡组全部卡图（TextureLoader 后台解码 + LRU 缓存、内部去重），
         // 对局开始后我方抽卡/召唤直接带图，消除灰色占位闪现
         try {

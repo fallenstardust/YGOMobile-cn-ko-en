@@ -9,6 +9,7 @@ import java.util.List;
 
 import cn.garymb.ygomobile.engine.NativeScriptBootstrap;
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
 /**
  * 旧格式来源：录像文件里只有玩家响应记录、没有引擎消息流，于是按 gframe
@@ -20,8 +21,9 @@ import cn.garymb.ygomobile.engine.OcgDuelEngine;
  * 来源一样交给 {@link ReplayPlayer} 投喂 GameEngine 实况管线，因此回放（含旧格式录像）的
  * 动画队列、音效、大图、LP 浮字与联机/观战完全同路。
  *
- * <p>卡组仍以<b>原始卡码</b>喂引擎（seed 复现依赖原码，先行号录像亦然），显示侧的号段归一
- * 由 {@link ReplayPlayer} 在回填卡面与投喂消息时完成，两条路径互不污染。
+ * <p>卡组仍以<b>原始卡码</b>喂引擎（先行号录像亦然），显示侧的号段归一由 {@link ReplayPlayer}
+ * 在回填卡面与投喂消息时完成，两条路径互不污染。只有本机已没有的卡才换成它的另一个卡号
+ * （洗牌只取决于张数与顺序，与卡号无关）；宣言的卡号被引擎拒绝时亦然，见 {@link #redeclare()}。
  *
  * <p>ocgcore 原始消息流几乎不产 MSG_UPDATE_DATA（实况里由本仓库服务器 DuelAnalyzer 合成），
  * 而 gframe 重跑时在 ReplayAnalyze 各 case 后主动 query_field_card/query_card 合成卡片数据
@@ -50,7 +52,7 @@ final class EngineReplaySource extends ReplaySource {
             MSG_SHUFFLE_DECK = 32, MSG_SWAP_GRAVE_DECK = 35, MSG_REVERSE_DECK = 37,
             MSG_NEW_PHASE = 41, MSG_MOVE = 50, MSG_SUMMONED = 61, MSG_SPSUMMONED = 63,
             MSG_FLIPSUMMONED = 65, MSG_CHAINED = 71, MSG_CHAIN_SOLVED = 73, MSG_CHAIN_END = 74,
-            MSG_DAMAGE_STEP_START = 113, MSG_DAMAGE_STEP_END = 114,
+            MSG_DAMAGE_STEP_START = 113, MSG_DAMAGE_STEP_END = 114, MSG_ANNOUNCE_CARD = 142,
             MSG_TAG_SWAP = 161, MSG_RELOAD_FIELD = 162;
 
     // ==== 查询掩码（replay_mode.h 默认参 / replay_mode.cpp::ReplayReload） ====
@@ -70,6 +72,8 @@ final class EngineReplaySource extends ReplaySource {
     private final Object duelLock = new Object();
     /** 响应记录流游标（uniform 模式消息区全部为 [uint8 len][response] 记录） */
     private ByteBuffer responses;
+    /** 正在等待应答的宣言（MSG_ANNOUNCE_CARD）已喂回的卡号；没有或已换过号时为 0 */
+    private int declared;
     /** 响应记录区快照，rewind（undo/restart 重跑）时回到起点 */
     private byte[] originalResponses;
     // 停止重跑标志（refill 不再推进引擎）：响应耗尽/停滞或重跑遇 MSG_RETRY 置位，均不置 lastError 而落入正常收尾
@@ -126,6 +130,7 @@ final class EngineReplaySource extends ReplaySource {
         capturedFrames.clear();
         capturedBytes = 0;
         captureAbandoned = false;
+        declared = 0;
         responses = originalResponses == null ? null
                 : ByteBuffer.wrap(originalResponses).order(ByteOrder.LITTLE_ENDIAN);
         ReplayReader.ExtendedReplayHeader eh = data.header;
@@ -200,19 +205,19 @@ final class EngineReplaySource extends ReplaySource {
         if (deck == null) return;
         if (tagMate) {
             for (int code : deck.main) {
-                OcgDuelEngine.newTagCard(pduel, code, player, OcgDuelEngine.LOCATION_DECK);
+                OcgDuelEngine.newTagCard(pduel, PreReleaseCodes.known(code), player, OcgDuelEngine.LOCATION_DECK);
             }
             for (int code : deck.extra) {
-                OcgDuelEngine.newTagCard(pduel, code, player, OcgDuelEngine.LOCATION_EXTRA);
+                OcgDuelEngine.newTagCard(pduel, PreReleaseCodes.known(code), player, OcgDuelEngine.LOCATION_EXTRA);
             }
             return;
         }
         for (int code : deck.main) {
-            OcgDuelEngine.newCard(pduel, code, player, player, OcgDuelEngine.LOCATION_DECK, 0,
+            OcgDuelEngine.newCard(pduel, PreReleaseCodes.known(code), player, player, OcgDuelEngine.LOCATION_DECK, 0,
                     OcgDuelEngine.POS_FACEDOWN_DEFENSE);
         }
         for (int code : deck.extra) {
-            OcgDuelEngine.newCard(pduel, code, player, player, OcgDuelEngine.LOCATION_EXTRA, 0,
+            OcgDuelEngine.newCard(pduel, PreReleaseCodes.known(code), player, player, OcgDuelEngine.LOCATION_EXTRA, 0,
                     OcgDuelEngine.POS_FACEDOWN_DEFENSE);
         }
     }
@@ -270,6 +275,7 @@ final class EngineReplaySource extends ReplaySource {
         captureFrame(msgType, body);       // 先于任何卡码映射/响应喂回：采集引擎原码帧
         switch (msgType) {
             case MSG_RETRY:
+                if (redeclare()) return;
                 // 录制端遇 RETRY 已回滚非法响应（removeData/RemoveData），重跑至此说明失步：不喂下一条响应并停止重跑；本帧仍交 pump 跳过计数（不置 lastError）
                 Log.i(TAG, "MSG_RETRY at step=" + player.getCurrentStep()
                         + ", stop rerun without consuming extra response");
@@ -277,6 +283,7 @@ final class EngineReplaySource extends ReplaySource {
                 return;
             case MSG_SELECT_BATTLECMD:
             case MSG_SELECT_IDLECMD:
+                declared = 0;
                 refreshFieldZones();      // C++：ReplayRefresh() 后 ReadReplayResponse()
                 feedRecordedResponse();
                 return;
@@ -315,9 +322,28 @@ final class EngineReplaySource extends ReplaySource {
                 return;
             default:
                 if (ReplayMessageSlicer.isSelectable(msgType)) {
-                    feedRecordedResponse();
+                    byte[] resb = feedRecordedResponse();
+                    declared = msgType != MSG_ANNOUNCE_CARD || resb == null ? 0
+                            : ByteBuffer.wrap(resb).order(ByteOrder.LITTLE_ENDIAN).getInt();
                 }
         }
+    }
+
+    /**
+     * 引擎拒绝了录像中宣言的卡号：本机已没有这个卡号，或卡库中正式卡已在、先行卡成了它的同名卡
+     * （playerop.cpp 的 is_declarable 不收同名卡）。同一张卡有另一个卡号时换它再答，每次宣言只换一次。
+     */
+    private boolean redeclare() {
+        int other = declared == 0 ? 0 : PreReleaseCodes.get().other(declared);
+        declared = 0;
+        if (other == 0) return false;
+        byte[] resb = new byte[RESPONSE_BUF_LEN];
+        ByteBuffer.wrap(resb).order(ByteOrder.LITTLE_ENDIAN).putInt(other);
+        synchronized (duelLock) {
+            if (pduel == 0L) return false;
+            OcgDuelEngine.setResponseB(pduel, resb);
+        }
+        return true;
     }
 
     private static int playerAt(byte[] body) {
@@ -400,8 +426,8 @@ final class EngineReplaySource extends ReplaySource {
         enqueueSynthetic(new Msg(7, body, true));
     }
 
-    /** 从响应记录流读一条 [uint8 len][data] 并 set_responseb */
-    private void feedRecordedResponse() {
+    /** 从响应记录流读一条 [uint8 len][data] 并 set_responseb，返回这条响应；没有喂回时为 null */
+    private byte[] feedRecordedResponse() {
         ByteBuffer rp = responses;
         if (rp == null || pduel == 0L || !rp.hasRemaining()) {
             // 响应记录耗尽（投降/中断等提前终止的对局，录制者后续操作不再产生响应记录，
@@ -411,16 +437,17 @@ final class EngineReplaySource extends ReplaySource {
             Log.i(TAG, "recorded responses exhausted at step=" + player.getCurrentStep()
                     + ", treat as normal end (align C++ EndDuel)");
             fatal = true;
-            return;
+            return null;
         }
         int len = rp.get() & 0xFF;
         if (len > rp.remaining()) len = rp.remaining();
         byte[] resb = new byte[RESPONSE_BUF_LEN];
         rp.get(resb, 0, len);
         synchronized (duelLock) {
-            if (pduel == 0L) return;
+            if (pduel == 0L) return null;
             OcgDuelEngine.setResponseB(pduel, resb);
         }
+        return resb;
     }
 
     /** 追加一条转码帧：[消息号][体副本]，与 LAN 录制 YrpWriter.writeMessage 的单帧一消息同构 */

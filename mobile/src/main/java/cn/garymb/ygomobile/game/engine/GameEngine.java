@@ -837,6 +837,10 @@ public class GameEngine {
         gameActions.sendDeckUpdate(main, extra, side);
     }
 
+    public boolean resendRefusedDeck(int code) {
+        return gameActions.resendRefusedDeck(code);
+    }
+
     public void sendResponse(byte[] responseData) {
         gameActions.sendResponse(responseData);
     }

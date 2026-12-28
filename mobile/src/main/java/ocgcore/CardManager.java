@@ -27,6 +27,7 @@ import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import ocgcore.data.Card;
 
 
@@ -263,6 +264,8 @@ public class CardManager {
         attachMultiLangCardTexts(map);
         // 在 buildAliasCards 前编码快照，避免 getCard 把 Unknown 空壳塞入后污染引擎/AI 卡表
         CardSnapshot snapshot = CardSnapshot.fromCards(map);
+        // 须在快照之后：先行卡与正式卡同名只用于界面与组卡，引擎/AI 用卡库原样的数据
+        PreReleaseCodes.nameCards(map);
         synchronized (this) {
             cardDataHashMap = map;   // volatile 整表发布（与 getCard 同一把锁，发布后别名计算期间无并发写）
             cardSnapshot = snapshot;

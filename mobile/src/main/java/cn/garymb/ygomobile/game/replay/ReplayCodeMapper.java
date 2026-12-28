@@ -11,7 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
-import cn.garymb.ygomobile.utils.ComparisonTableUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 
@@ -55,7 +55,7 @@ public final class ReplayCodeMapper {
     /** 默认解析器：ocgcore.DataManager 卡表（含 expansions 扩展库）；未加载完视为全未知 */
     private static volatile CardResolver resolver = ReplayCodeMapper::cardTableHas;
 
-    /** 先行→正式 / 正式→先行 双向索引，首次使用时按对照表建一次 */
+    /** 先行→正式 / 正式→先行 双向索引，每次播放按对照表建一次 */
     private static volatile Map<Integer, Integer> toNew;
     private static volatile Map<Integer, Integer> toOld;
 
@@ -79,6 +79,9 @@ public final class ReplayCodeMapper {
         keptCount = 0;
         unresolved.clear();
         mappedSamples.clear();
+        // 在线对照表可能已更新：重建索引
+        toNew = null;
+        toOld = null;
     }
 
     /**
@@ -254,12 +257,8 @@ public final class ReplayCodeMapper {
 
     private static Map<Integer, Integer> buildTable(boolean oldToNew) {
         Map<Integer, Integer> m = new HashMap<>();
-        int[] oldIds = ComparisonTableUtil.oldIDsArray;
-        int[] newIds = ComparisonTableUtil.newIDsArray;
-        int n = Math.min(oldIds.length, newIds.length);
-        for (int i = 0; i < n; i++) {
-            if (oldIds[i] == 0 || newIds[i] == 0) continue;
-            m.put(oldToNew ? oldIds[i] : newIds[i], oldToNew ? newIds[i] : oldIds[i]);
+        for (Map.Entry<Integer, Integer> e : PreReleaseCodes.table().entrySet()) {
+            m.put(oldToNew ? e.getKey() : e.getValue(), oldToNew ? e.getValue() : e.getKey());
         }
         return m;
     }

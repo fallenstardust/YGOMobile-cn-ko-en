@@ -1,10 +1,6 @@
 package cn.garymb.ygomobile.ui.home;
 
 import static cn.garymb.ygomobile.Constants.ASSET_SERVER_LIST;
-import static cn.garymb.ygomobile.ui.home.HomeActivity.pre_code_list;
-import static cn.garymb.ygomobile.ui.home.HomeActivity.released_code_list;
-import static cn.garymb.ygomobile.utils.ComparisonTableUtil.newIDsArray;
-import static cn.garymb.ygomobile.utils.ComparisonTableUtil.oldIDsArray;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
@@ -82,10 +78,10 @@ import cn.garymb.ygomobile.ui.widget.Shimmer;
 import cn.garymb.ygomobile.ui.widget.ShimmerTextView;
 import cn.garymb.ygomobile.utils.FileLogUtil;
 import cn.garymb.ygomobile.utils.LogUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
-import cn.hutool.core.util.ArrayUtil;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
@@ -576,31 +572,9 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
             YGOUtil.show("卡组解析失败，原因为：" + exception);
             return;
         }
-        for (Integer id : mainList) {
-            if (released_code_list.contains(id)) {//先查看id对应的卡片密码是否在正式数组中存在
-                mainList.set(mainList.indexOf(id), pre_code_list.get(released_code_list.indexOf(id)));//使用set而不是用remove和add为了避免Arraylist的ConcurrentModificationException异常
-            }
-            //执行完后变成先行密码，如果constants对照表里存在该密码，则如下又转换一次，确保正式更新后不会出错，最好发布app后必须及时更新在线对照表
-            if (ArrayUtil.contains(oldIDsArray, id)) {
-                mainList.set(mainList.indexOf(id), ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, id)));
-            }
-        }
-        for (Integer id : exList) {
-            if (released_code_list.contains(id)) {
-                exList.set(exList.indexOf(id), pre_code_list.get(released_code_list.indexOf(id)));
-            }
-            if (ArrayUtil.contains(oldIDsArray, id)) {
-                exList.set(exList.indexOf(id), ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, id)));
-            }
-        }
-        for (Integer id : sideList) {
-            if (released_code_list.contains(id)) {
-                sideList.set(sideList.indexOf(id), pre_code_list.get(released_code_list.indexOf(id)));
-            }
-            if (ArrayUtil.contains(oldIDsArray, id)) {
-                sideList.set(sideList.indexOf(id), ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, id)));
-            }
-        }
+        PreReleaseCodes.knownAll(mainList);
+        PreReleaseCodes.knownAll(exList);
+        PreReleaseCodes.knownAll(sideList);
 
         if (isShowDialog) {
             DialogPlus dialog = new DialogPlus(getContext());

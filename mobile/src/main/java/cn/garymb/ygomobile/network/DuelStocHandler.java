@@ -382,6 +382,9 @@ public class DuelStocHandler implements DuelClient.ClientListener {
             case YGOProtocol.ERRMSG_DECKERROR: {
                 int errorType = (code >> 28) & 0xF;
                 int cardCode = code & 0x0FFFFFFF;
+                if (errorType == YGOProtocol.DECKERROR_UNKNOWNCARD && engine.resendRefusedDeck(cardCode)) {
+                    return;
+                }
                 engine.mainHandler.post(() -> {
                     if (engine.listener != null) engine.listener.onDeckError(errorType, cardCode);
                 });

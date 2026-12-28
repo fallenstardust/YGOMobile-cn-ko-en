@@ -64,6 +64,7 @@ import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.DownloadUtil;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.ScreenUtil;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
@@ -604,6 +605,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
         } catch (Exception e) {
             Log.e(Constants.TAG, e + "");
         } finally {
+            PreReleaseCodes.setOnline(pre_code_list, released_code_list);
         }
     }
 
