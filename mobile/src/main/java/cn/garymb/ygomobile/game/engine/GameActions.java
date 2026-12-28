@@ -40,11 +40,17 @@ public class GameActions {
         if (serverCodes == null) {
             serverCodes = new ServerCodes(PreReleaseCodes.get(), AppsSettings.get().getSettings(PREF_SERVER_CARD_CODES));
         }
-        serverCodes.begin(engine.connection.serverAddress());
+        serverCodes.begin(engine.connection.serverAddress(), System.currentTimeMillis() / 1000);
+        saveServerCodes();
         deckMain = new ArrayList<>(main);
         deckExtra = new ArrayList<>(extra);
         deckSide = new ArrayList<>(side);
         engine.client.sendUpdateDeck(serverCodes.toSend(deckMain), serverCodes.toSend(deckExtra), serverCodes.toSend(deckSide));
+    }
+
+    /** 重启应用后回到对局时，发出的卡组须与服务器保存的一致；下次提交卡组也用得上 */
+    private void saveServerCodes() {
+        AppsSettings.get().saveSettings(PREF_SERVER_CARD_CODES, serverCodes.toString());
     }
 
     /**
@@ -58,8 +64,7 @@ public class GameActions {
             return false;
         }
         boolean again = serverCodes.refused(code);
-        // 重启应用后回到对局时，发出的卡组须与服务器保存的一致
-        AppsSettings.get().saveSettings(PREF_SERVER_CARD_CODES, serverCodes.toString());
+        saveServerCodes();
         if (!again) {
             return false;
         }

@@ -3,8 +3,11 @@ package cn.garymb.ygomobile.utils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.IntPredicate;
 
 /**
@@ -65,6 +68,29 @@ public final class CardCodes {
     /** 卡号 code 能否改用 to：同一张卡，且本机有 to */
     public boolean canBe(int code, int to) {
         return code != to && has.test(to) && officialOf(code) == officialOf(to);
+    }
+
+    /** 这张卡所属的卡包：先行号的前六位（101307001 与 101307080 同属一个卡包）。从未有过先行号时为空 */
+    public Set<Integer> packs(int code) {
+        Set<Integer> result = new LinkedHashSet<>();
+        List<Integer> codes = temporary.get(officialOf(code));
+        if (codes != null) {
+            for (int t : codes) {
+                result.add(t / 1000);
+            }
+        }
+        return result;
+    }
+
+    /** 卡包中本机两个卡号都有的卡：先行号 -> 正式号，toOfficial 为 false 时反过来 */
+    public Map<Integer, Integer> inPack(int pack, boolean toOfficial) {
+        Map<Integer, Integer> result = new TreeMap<>();
+        for (Map.Entry<Integer, Integer> e : new TreeMap<>(both()).entrySet()) {
+            if (e.getKey() / 1000 == pack) {
+                result.put(toOfficial ? e.getKey() : e.getValue(), toOfficial ? e.getValue() : e.getKey());
+            }
+        }
+        return result;
     }
 
     /** 本机认识的卡号：本机有这张卡就原样保留，没有才换成它的另一个卡号 */
