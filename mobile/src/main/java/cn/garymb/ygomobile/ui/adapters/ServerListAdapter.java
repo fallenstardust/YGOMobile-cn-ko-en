@@ -5,6 +5,7 @@ import static cn.garymb.ygomobile.utils.BitmapUtil.getPaint;
 import android.content.Context;
 import android.graphics.Paint;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 
@@ -17,12 +18,48 @@ import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.bean.ServerInfo;
 import cn.garymb.ygomobile.bean.events.ServerInfoEvent;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.network.P2pSettings;
 import cn.garymb.ygomobile.utils.ServerUtil;
 
 public class ServerListAdapter extends BaseRecyclerAdapterPlus<ServerInfo, BaseViewHolder> {
+    private static final int VIEW_TYPE_SERVER = 0;
+    private static final int VIEW_TYPE_P2P = 1;
+
+    public interface OnP2pActionListener {
+        void onP2pJoinClick();
+
+        void onP2pEditClick();
+    }
+
+    private OnP2pActionListener p2pActionListener;
+
     public ServerListAdapter(Context context) {
         super(context, R.layout.item_home_server_info_swipe);
         bindMenu();
+    }
+
+    public void setOnP2pActionListener(OnP2pActionListener listener) {
+        p2pActionListener = listener;
+    }
+
+    @Override
+    protected int getDefItemViewType(int position) {
+        if (position >= 0 && position < getData().size()) {
+            ServerInfo info = getData().get(position);
+            if (info != null && info.isP2pEntry()) {
+                return VIEW_TYPE_P2P;
+            }
+        }
+        return VIEW_TYPE_SERVER;
+    }
+
+    @Override
+    protected com.chad.library.adapter.base.viewholder.BaseViewHolder onCreateDefViewHolder(
+            ViewGroup parent, int viewType) {
+        int layoutResId = viewType == VIEW_TYPE_P2P
+                ? R.layout.item_home_p2p
+                : R.layout.item_home_server_info_swipe;
+        return createBaseViewHolder(parent, layoutResId);
     }
 
 //    @Override
@@ -112,6 +149,10 @@ public class ServerListAdapter extends BaseRecyclerAdapterPlus<ServerInfo, BaseV
     // 注：本类继承 BaseRecyclerAdapterPlus，其嵌套类型 BaseViewHolder（RecyclerView.ViewHolder 子类）
     // 在类体作用域内遮蔽了 import 的 chad BaseViewHolder，所以此处必须写全限定名
     protected void convert(@NonNull com.chad.library.adapter.base.viewholder.BaseViewHolder baseViewHolder, ServerInfo serverInfo) {
+        if (serverInfo.isP2pEntry()) {
+            bindP2pEntry(baseViewHolder);
+            return;
+        }
         int position = baseViewHolder.getAdapterPosition()
                 - getHeaderLayoutCount();
         baseViewHolder.setText(R.id.server_name, serverInfo.getName());
@@ -120,7 +161,7 @@ public class ServerListAdapter extends BaseRecyclerAdapterPlus<ServerInfo, BaseV
         baseViewHolder.setText(R.id.text_player, serverInfo.getPlayerName());
         baseViewHolder.setText(R.id.text_port, String.valueOf(serverInfo.getPort()));
 
-        if (position == 0) {
+        if (isFirstServerAt(position)) {
             baseViewHolder.findView(R.id.iv_fond).setVisibility(View.VISIBLE);
         } else {
             baseViewHolder.findView(R.id.iv_fond).setVisibility(View.GONE);
@@ -138,6 +179,34 @@ public class ServerListAdapter extends BaseRecyclerAdapterPlus<ServerInfo, BaseV
             Paint paint = getPaint(1);
             baseViewHolder.getView(R.id.swipe_layout).setLayerType(View.LAYER_TYPE_HARDWARE, paint);
         }
+    }
+
+    private void bindP2pEntry(com.chad.library.adapter.base.viewholder.BaseViewHolder baseViewHolder) {
+        baseViewHolder.setText(R.id.p2p_player_name, P2pSettings.nickname());
+        baseViewHolder.getView(R.id.action_p2p).setOnClickListener(v -> {
+            if (p2pActionListener != null) {
+                p2pActionListener.onP2pJoinClick();
+            }
+        });
+        baseViewHolder.getView(R.id.p2p_edit).setOnClickListener(v -> {
+            if (p2pActionListener != null) {
+                p2pActionListener.onP2pEditClick();
+            }
+        });
+    }
+
+    /** 只给列表中的第一个真实服务器条目显示置顶标记（P2P 邀请码约战入口不计入） */
+    private boolean isFirstServerAt(int position) {
+        if (position < 0 || position >= getData().size()) {
+            return false;
+        }
+        for (int i = 0; i < getData().size(); i++) {
+            ServerInfo info = getData().get(i);
+            if (info != null && !info.isP2pEntry()) {
+                return i == position;
+            }
+        }
+        return false;
     }
 }
 

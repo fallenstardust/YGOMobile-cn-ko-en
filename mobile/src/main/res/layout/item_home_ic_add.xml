@@ -4,8 +4,6 @@
 	android:layout_height="wrap_content"
 	android:orientation="vertical">
 
-	<include layout="@layout/item_home_p2p" />
-
 	<TextView
 		android:id="@+id/add_server"
 		android:layout_width="wrap_content"

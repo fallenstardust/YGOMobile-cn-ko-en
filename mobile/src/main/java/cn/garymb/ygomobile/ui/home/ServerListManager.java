@@ -14,7 +14,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.bean.ServerInfo;
@@ -62,10 +64,33 @@ public class ServerListManager {
             return fileList;
         }).done((list) -> {
             if (list != null) {
-                mAdapter.set(list.getServerInfoList());
+                mAdapter.set(buildDisplayList(list.getServerInfoList()));
                 mAdapter.notifyDataSetChanged();
             }
         });
+    }
+
+    /**
+     * 整理要展示的服务器列表：保证 P2P 邀请码约战入口始终存在于列表中；
+     * 未保存过位置时默认放在第一位，已由用户拖拽调整过则保持原位置。
+     */
+    private static List<ServerInfo> buildDisplayList(List<ServerInfo> source) {
+        List<ServerInfo> items = new ArrayList<>();
+        int p2pIndex = -1;
+        if (source != null) {
+            for (ServerInfo info : source) {
+                if (info == null) continue;
+                if (info.isP2pEntry()) {
+                    if (p2pIndex < 0) p2pIndex = items.size();
+                    continue;
+                }
+                items.add(info);
+            }
+        }
+        if (p2pIndex < 0) p2pIndex = 0;
+        if (p2pIndex > items.size()) p2pIndex = items.size();
+        items.add(p2pIndex, ServerInfo.createP2pEntry());
+        return items;
     }
 
     public static ServerList readList(InputStream in) {

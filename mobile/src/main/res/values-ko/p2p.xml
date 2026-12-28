@@ -1,0 +1,11 @@
+<resources>
+	<string name="p2p_entry">초대 코드 대전</string>
+	<string name="p2p_entry_desc">p2p://로 시작하는 초대 코드로 기기 간 직접 연결하여 대전</string>
+	<string name="p2p_room_code">방 코드</string>
+	<string name="p2p_invalid_code">전체 p2p:// 방 코드를 입력하세요</string>
+	<string name="p2p_create_host">호스트 생성</string>
+	<string name="p2p_enable">P2P 활성화</string>
+	<string name="p2p_code_copied">P2P 방 코드가 복사되었습니다</string>
+	<string name="p2p_enable_failed">P2P를 활성화할 수 없습니다.</string>
+	<string name="p2p_copy_failed">방 코드를 복사할 수 없습니다.</string>
+</resources>

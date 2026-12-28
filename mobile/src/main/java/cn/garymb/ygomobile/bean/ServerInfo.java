@@ -4,6 +4,9 @@ import net.kk.xml.annotations.XmlElement;
 
 @XmlElement("server")
 public class ServerInfo {
+    /** P2P 邀请码约战入口在服务器列表中的固定标记地址（仅用于识别入口，不用于真实连接） */
+    public static final String P2P_SERVER_ADDR = "p2p://";
+
     @XmlElement("name")
     private String name;
 
@@ -31,6 +34,22 @@ public class ServerInfo {
         this.desc = desc;
         this.serverAddr = serverAddr;
         this.port = port;
+    }
+
+    /** 创建列表中的 P2P 邀请码约战入口条目（仅作为列表占位项，实际展示文案取自资源） */
+    public static ServerInfo createP2pEntry() {
+        ServerInfo info = new ServerInfo();
+        info.setName(P2P_SERVER_ADDR);
+        info.setDesc("");
+        info.setServerAddr(P2P_SERVER_ADDR);
+        info.setPort(0);
+        info.setPlayerName("");
+        info.setKeep(true);
+        return info;
+    }
+
+    public boolean isP2pEntry() {
+        return P2P_SERVER_ADDR.equals(serverAddr);
     }
 
     public boolean isKeep() {

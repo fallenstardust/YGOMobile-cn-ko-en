@@ -632,7 +632,7 @@
     <string name="redraw">Nueva mano</string>
     <string name="bot_test">Test bot</string>
     <string name="opening_hand_too_few">El Deck Principal necesita al menos 5 cartas para simular una mano inicial.</string>
-    <string name="opening_hand_enable_new_ui">La Prueba de bot requiere \"Laboratorio: Nueva UI de juego\". ¿Activarla?</string>
+    <string name="function_needs_enable_new_ui">Esta función requiere \"Laboratorio: Nueva UI de juego\". ¿Activarla?</string>
     <string name="enable">Activar</string>
     <!-- Selección múltiple de la lista de repeticiones (mantener pulsado) -->
     <string name="replay_select_all">Seleccionar todo</string>

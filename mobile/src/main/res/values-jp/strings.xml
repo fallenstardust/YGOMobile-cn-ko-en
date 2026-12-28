@@ -635,7 +635,7 @@
     <string name="redraw">引き直し</string>
     <string name="bot_test">BOTテスト</string>
     <string name="opening_hand_too_few">メインデッキのカードが5枚未満のため、初手をシミュレートできません。</string>
-    <string name="opening_hand_enable_new_ui">BOTテストには「実験室：新ゲームUI」が必要です。有効にしますか？</string>
+    <string name="function_needs_enable_new_ui">この機能には「実験室：新ゲームUI」が必要です。有効にしますか？</string>
     <string name="enable">有効にする</string>
     <!-- リプレイ一覧の複数選択（長押しで開始） -->
     <string name="replay_select_all">すべて選択</string>

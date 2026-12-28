@@ -637,7 +637,7 @@
     <string name="redraw">重抽</string>
     <string name="bot_test">人機測試</string>
     <string name="opening_hand_too_few">主牌組卡片不足5張，無法模擬起手</string>
-    <string name="opening_hand_enable_new_ui">人機測試需要開啟「實驗室：新遊戲UI」，是否開啟？</string>
+    <string name="function_needs_enable_new_ui">使用此功能需要開啟「實驗室：新遊戲UI」，是否開啟？</string>
     <string name="enable">開啟</string>
     <!-- 錄像列表多選（長按進入） -->
     <string name="replay_select_all">全選</string>

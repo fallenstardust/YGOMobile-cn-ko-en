@@ -1,5 +1,6 @@
 <resources>
-	<string name="p2p_entry">P2P 联机</string>
+	<string name="p2p_entry">邀请码约战</string>
+	<string name="p2p_entry_desc">以p2p://开头的邀请码方式直接进行设备互联对战</string>
 	<string name="p2p_room_code">房间码</string>
 	<string name="p2p_invalid_code">请输入完整的 p2p:// 房间码</string>
 	<string name="p2p_create_host">创建主机</string>

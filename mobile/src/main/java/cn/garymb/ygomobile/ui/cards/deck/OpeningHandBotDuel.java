@@ -88,8 +88,8 @@ public final class OpeningHandBotDuel {
     }
 
     /**
-     * 人机测试只在新游戏UI（实验室：新游戏UI）下可用：未开启时先问一句，
-     * 用户点“开启”则写回开关并继续 onReady，取消则什么都不做。
+     * 新游戏UI（实验室：新游戏UI）门控：未开启时先询问一句，用户点“开启”则写回开关并继续
+     * onReady，取消则什么都不做。人机测试与邀请码约战等入口共用。
      */
     public static void ensureNativeGameUi(Activity activity, Runnable onReady) {
         if (AppsSettings.get().isNativeGameMode()) {
@@ -98,7 +98,7 @@ public final class OpeningHandBotDuel {
         }
         DialogPlus dialog = new DialogPlus(activity);
         dialog.setTitle(R.string.question);
-        dialog.setMessage(R.string.opening_hand_enable_new_ui);
+        dialog.setMessage(R.string.function_needs_enable_new_ui);
         dialog.setMessageGravity(Gravity.CENTER_HORIZONTAL);
         dialog.setLeftButtonText(R.string.enable);
         dialog.setRightButtonText(R.string.Cancel);

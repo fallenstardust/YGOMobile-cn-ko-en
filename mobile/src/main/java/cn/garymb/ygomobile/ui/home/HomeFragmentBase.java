@@ -70,6 +70,7 @@ import cn.garymb.ygomobile.ui.activities.WebActivity;
 import cn.garymb.ygomobile.ui.adapters.ServerListAdapter;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.ui.cards.CardDetailRandom;
+import cn.garymb.ygomobile.ui.cards.deck.OpeningHandBotDuel;
 import cn.garymb.ygomobile.ui.cards.deck_square.DeckManageDialog;
 import cn.garymb.ygomobile.ui.mycard.bean.McNews;
 import cn.garymb.ygomobile.ui.mycard.MyCard;
@@ -150,21 +151,27 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
     protected List<Integer> pendingExList;
     protected List<Integer> pendingSideList;
     protected boolean pendingIsCompleteDeck;
-	private View p2pCard;
     protected void initView(View view) {
         //服务器列表
         mServerList = view.findViewById(R.id.list_server);
         mServerListAdapter = new ServerListAdapter(getContext());
+        mServerListAdapter.setOnP2pActionListener(new ServerListAdapter.OnP2pActionListener() {
+            @Override
+            public void onP2pJoinClick() {
+                if (getActivity() == null) return;
+                OpeningHandBotDuel.ensureNativeGameUi(getActivity(), () -> showP2pJoinDialog());
+            }
+
+            @Override
+            public void onP2pEditClick() {
+                showP2pSettings();
+            }
+        });
         LayoutInflater infla = LayoutInflater.from(getContext());
         //添加服务器
         View footView = infla.inflate(R.layout.item_home_ic_add, null);
-		p2pCard = footView.findViewById(R.id.p2p_card);
-		updateP2pCardVisibility();
         TextView add_server = footView.findViewById(R.id.add_server);
         add_server.setOnClickListener(this);
-		footView.findViewById(R.id.action_p2p).setOnClickListener(this);
-		footView.findViewById(R.id.p2p_edit).setOnClickListener(v -> showP2pSettings(footView));
-		updateP2pCard(footView);
 
         mServerListAdapter.addFooterView(footView);
         LinearLayoutManager linearLayoutManager = new LinearLayoutManager(getContext());
@@ -267,28 +274,9 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
     }
 	private P2pJoinDialog p2pJoinDialog;
 
-	private void updateP2pCardVisibility() {
-		updateP2pCardVisibility(AppsSettings.get().isNativeGameMode());
-	}
-
-	private void updateP2pCardVisibility(boolean enabled) {
-		if (p2pCard != null) {
-			p2pCard.setVisibility(enabled ? View.VISIBLE : View.GONE);
-		}
-	}
-
-	@Subscribe(threadMode = ThreadMode.MAIN)
-	public void onNativeGameModeChanged(cn.garymb.ygomobile.bean.events.NativeGameModeChangedEvent event) {
-		updateP2pCardVisibility(event.enabled);
-	}
 	private DialogPlus p2pEditDialog;
 
-	private void updateP2pCard(View card) {
-		TextView player = card.findViewById(R.id.p2p_player_name);
-		player.setText(cn.garymb.ygomobile.network.P2pSettings.nickname());
-	}
-
-	private void showP2pSettings(View card) {
+	private void showP2pSettings() {
 		if (getContext() == null) return;
 		if (p2pEditDialog != null) p2pEditDialog.dismiss();
 		DialogPlus dialog = new DialogPlus(getContext());
@@ -304,7 +292,9 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 				return;
 			}
 			cn.garymb.ygomobile.network.P2pSettings.saveNickname(nickname);
-			updateP2pCard(card);
+			if (mServerListAdapter != null) {
+				mServerListAdapter.notifyDataSetChanged();
+			}
 			dialog.dismiss();
 		});
 		dialog.show();
@@ -486,15 +476,24 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
                 return fileList;
             }).done((list) -> {
                 List<ServerInfo> serverInfoList = list == null ? null : list.getServerInfoList();
-                boolean hasServerInfo = serverInfoList != null && !serverInfoList.isEmpty();
-                if (!hasServerInfo && TextUtils.isEmpty(host)) {
+                /* 第一项可能是 P2P 邀请码约战入口，快速加房要跳过它取第一个真实服务器 */
+                ServerInfo serverInfo = null;
+                if (serverInfoList != null) {
+                    for (ServerInfo info : serverInfoList) {
+                        if (info != null && !info.isP2pEntry()) {
+                            serverInfo = info;
+                            break;
+                        }
+                    }
+                }
+                if (serverInfo == null && TextUtils.isEmpty(host)) {
                     /* 既没有可复用的服务器条目，又没有传入地址，无从加入 */
                     return;
                 }
                 String host1 = host;
                 int port1 = port;
                 /* 服务器列表为空时（如server_list.xml被删空）新建一个临时条目，避免取首项越界 */
-                ServerInfo serverInfo = hasServerInfo ? serverInfoList.get(0) : new ServerInfo();
+                if (serverInfo == null) serverInfo = new ServerInfo();
                 if (!TextUtils.isEmpty(host1)) {
                     serverInfo.setServerAddr(host1);
                     serverInfo.setPort(port1);
@@ -767,7 +766,6 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
     @Override
     public void onResume() {
         super.onResume();
-		updateP2pCardVisibility();
         duelAssistantCheck();
         BacktoDuel();
         //server list
@@ -789,7 +787,6 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 
     @Override
     public void onDestroyView() {
-		p2pCard = null;
 		if (p2pEditDialog != null) {
 			p2pEditDialog.dismiss();
 			p2pEditDialog = null;
@@ -811,12 +808,10 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
 
     @Override
     public void onFirstUserVisible() {
-		updateP2pCardVisibility();
     }
 
     @Override
     public void onUserVisible() {
-		updateP2pCardVisibility();
     }
 
     @Override

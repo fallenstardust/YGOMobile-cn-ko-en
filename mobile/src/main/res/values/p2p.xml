@@ -1,5 +1,6 @@
 <resources>
-	<string name="p2p_entry">P2P Duel</string>
+	<string name="p2p_entry">Invite Code Duel</string>
+	<string name="p2p_entry_desc">Duel device-to-device directly with an invite code starting with p2p://</string>
 	<string name="p2p_room_code">Room code</string>
 	<string name="p2p_invalid_code">Enter a complete p2p:// room code</string>
 	<string name="p2p_create_host">Create host</string>

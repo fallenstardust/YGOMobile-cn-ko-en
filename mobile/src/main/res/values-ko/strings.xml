@@ -651,7 +651,7 @@
     <string name="redraw">다시 뽑기</string>
     <string name="bot_test">봇 테스트</string>
     <string name="opening_hand_too_few">메인 덱 카드가 5장 미만이라 오프닝 핸드를 시뮬레이션할 수 없습니다.</string>
-    <string name="opening_hand_enable_new_ui">봇 테스트에는 \"실험실: 새로운 게임 UI\"가 필요합니다. 켜시겠습니까?</string>
+    <string name="function_needs_enable_new_ui">이 기능에는 \"실험실: 새로운 게임 UI\"가 필요합니다. 켜시겠습니까?</string>
     <string name="enable">켜기</string>
     <!-- 리플레이 목록 다중 선택(길게 누르기) -->
     <string name="replay_select_all">전체 선택</string>
