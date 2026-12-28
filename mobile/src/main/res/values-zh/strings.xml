@@ -647,4 +647,14 @@
     <string name="replay_select_all">全选</string>
     <string name="replay_delete_selected_message">确定要删除选中的 %1$d 个录像吗？</string>
     <string name="replay_deleted_count">已删除 %1$d 个录像</string>
+    <!-- P2P 邀请码约战 -->
+    <string name="p2p_entry">邀请码约战</string>
+    <string name="p2p_entry_desc">以p2p://开头的邀请码方式直接进行设备互联对战</string>
+    <string name="p2p_room_code">房间码</string>
+    <string name="p2p_invalid_code">请输入完整的 p2p:// 房间码</string>
+    <string name="p2p_create_host">创建主机</string>
+    <string name="p2p_enable">启用 P2P</string>
+    <string name="p2p_code_copied">P2P 房间码已复制</string>
+    <string name="p2p_enable_failed">P2P 启用失败。</string>
+    <string name="p2p_copy_failed">房间码复制失败。</string>
 </resources>
