@@ -69,6 +69,8 @@ if (windbotLocalPropsFile.exists()) {
 }
 def windbotDirRaw = (project.findProperty('windbot.dir') ?: windbotLocalProps.getProperty('windbot.dir', '')).toString().trim()
 def windbotDir = windbotDirRaw ? rootProject.file(windbotDirRaw) : null
+// 配置阶段先取好默认目录，避免 doFirst 闭包里引用 rootProject（配置缓存不支持）
+def windbotDefaultDir = new File(rootProject.rootDir.parentFile, 'windbot')
 
 tasks.register('buildWindbotNative', Exec) {
     group = 'ygo'
@@ -83,7 +85,7 @@ tasks.register('buildWindbotNative', Exec) {
 
     doFirst {
         if (windbotDir == null) {
-            println "未配置 windbot.dir，WINDBOT_DIR 交给 Makefile 决定（默认：${rootProject.rootDir.parentFile}/windbot）"
+            println "未配置 windbot.dir，WINDBOT_DIR 交给 Makefile 决定（默认：${windbotDefaultDir}）"
             return
         }
         // local.properties 里写单个反斜杠会被 Properties 当转义符吞掉（D:\windbot 读出来是 D:windbot）
