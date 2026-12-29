@@ -30,6 +30,8 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -64,32 +66,48 @@ public class BitmapUtil {
     public static boolean saveBitmap(Bitmap bm, String file, int quality) {
         if (bm == null || file == null)
             return false;
-        file = file.toLowerCase(Locale.US);
         File f = new File(file);
         File dir = f.getParentFile();
-        if (!dir.exists()) {
-            dir.mkdirs();
-        } else {
-            f.delete();
+        if (dir == null)
+            return false;
+        if (!dir.isDirectory() && !dir.mkdirs())
+            return false;
+        boolean png = f.getName().toLowerCase(Locale.US).endsWith(".png");
+        File tmp;
+        try {
+            tmp = File.createTempFile(".bmp_save_", ".tmp", dir);
+        } catch (IOException e) {
+            Log.e(TAG, "create temp file failed: " + f, e);
+            return false;
         }
         FileOutputStream out = null;
+        boolean ok = false;
         try {
-            out = new FileOutputStream(f);
-            if (!file.endsWith("png"))
-                bm.compress(Bitmap.CompressFormat.JPEG, quality, out);
-            else
-                bm.compress(Bitmap.CompressFormat.PNG, quality, out);
+            out = new FileOutputStream(tmp);
+            ok = png ? bm.compress(Bitmap.CompressFormat.PNG, quality, out)
+                    : bm.compress(Bitmap.CompressFormat.JPEG, quality, out);
             out.flush();
-        } catch (FileNotFoundException e) {
-            e.printStackTrace();
-        } catch (IOException e) {
-            e.printStackTrace();
+            IOUtils.close(out);
+            out = null;
+            if (!ok || tmp.length() <= 0)
+                return false;
+            if (Build.VERSION.SDK_INT >= 26) {
+                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } else if (!tmp.renameTo(f)) {
+                if (f.exists() && !f.delete())
+                    return false;
+                return tmp.renameTo(f);
+            }
+            return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.e(TAG, "saveBitmap failed: " + f, e);
+            return false;
         } finally {
             IOUtils.close(out);
+            if (tmp.exists())
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
         }
-        return true;
     }
 
     public static BitmapFactory.Options getImageInfo(InputStream inputStream) {

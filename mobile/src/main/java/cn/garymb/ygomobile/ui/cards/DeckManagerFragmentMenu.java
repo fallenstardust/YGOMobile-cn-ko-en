@@ -441,8 +441,12 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             deckName = deckName.substring(0, end);
         }
         String savePath = new File(AppsSettings.get().getDeckSharePath(), deckName + ".jpg").getAbsolutePath();
-        BitmapUtil.saveBitmap(bitmap, savePath, 50);
+        boolean saved = BitmapUtil.saveBitmap(bitmap, savePath, 50);
         builderShareLoading.dismiss();
+        if (!saved) {
+            YGOUtil.show(R.string.image_pick_failed);
+            return;
+        }
         DialogUtils du = DialogUtils.getdx(getContext());
         View viewDialog = du.dialogBottomSheet(R.layout.dialog_deck_share, true);
         ImageView iv_image = viewDialog.findViewById(R.id.iv_image);
