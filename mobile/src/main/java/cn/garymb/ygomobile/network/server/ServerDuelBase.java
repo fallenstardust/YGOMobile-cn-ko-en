@@ -19,6 +19,8 @@ import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.engine.ScriptLoadStatus;
 import cn.garymb.ygomobile.network.YGOProtocol;
+import cn.garymb.ygomobile.utils.CardCodes;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
 
 /**
@@ -42,6 +44,8 @@ abstract class ServerDuelBase implements YGOProtocol {
     long pduel = 0L;
     YrpWriter replay;
     int lastReplayResponseSize = 0;
+    /** 本局交给引擎的卡组（已洗牌），见 {@link #decksForEngine()} */
+    private PlayerDeck[] duelDecks;
 
     // === 撤回（undo）状态：本局开局的确定性要素与已应用的玩家应答历史 ===
 
@@ -216,21 +220,8 @@ abstract class ServerDuelBase implements YGOProtocol {
         replay.writeInt32(hi.drawCount);
         replay.writeInt32(opt);
 
-        if (tag) {
-            // 装载顺序对齐 TagDuel::TPResult：引擎玩家 0 = decks[0](single)+decks[1](tag)，
-            // 引擎玩家 1 = decks[3](single)+decks[2](tag)。
-            loadOneZone(room.decks[0].main, 0, OcgDuelEngine.LOCATION_DECK);
-            loadOneZone(room.decks[0].extra, 0, OcgDuelEngine.LOCATION_EXTRA);
-            loadOneZoneTag(room.decks[1].main, 0, OcgDuelEngine.LOCATION_DECK);
-            loadOneZoneTag(room.decks[1].extra, 0, OcgDuelEngine.LOCATION_EXTRA);
-            loadOneZone(room.decks[3].main, 1, OcgDuelEngine.LOCATION_DECK);
-            loadOneZone(room.decks[3].extra, 1, OcgDuelEngine.LOCATION_EXTRA);
-            loadOneZoneTag(room.decks[2].main, 1, OcgDuelEngine.LOCATION_DECK);
-            loadOneZoneTag(room.decks[2].extra, 1, OcgDuelEngine.LOCATION_EXTRA);
-        } else {
-            loadDeckToEngine(room.decks[0], 0);
-            loadDeckToEngine(room.decks[1], 1);
-        }
+        duelDecks = decksForEngine();
+        loadDecks();
 
         // MSG_START（19 字节，与 single_duel.cpp L462-481 逐字节同构）：帧内已带双方卡组/额外张数，
         // 观战的堆叠就靠它建立。本端不给观战席位补任何私有字段——开局发牌属隐私，引擎不给观战下发
@@ -339,6 +330,47 @@ abstract class ServerDuelBase implements YGOProtocol {
         PlayerDeck y = room.decks[1];
         room.decks[1] = room.decks[3];
         room.decks[3] = y;
+    }
+
+    /** 交给引擎的卡组：同一张卡的先行号与正式号尽量只用一个，见 {@link CardCodes#oneCodeEach}。room.decks 本身不变 */
+    private PlayerDeck[] decksForEngine() {
+        int seats = room.tagMode ? 4 : 2;
+        int host = -1;
+        List<List<Integer>> decks = new ArrayList<>();
+        for (int i = 0; i < seats; i++) {
+            List<Integer> deck = new ArrayList<>(room.decks[i].main);
+            deck.addAll(room.decks[i].extra);
+            decks.add(deck);
+            if (room.hostPlayer != null && room.players[i] == room.hostPlayer) {
+                host = i;
+            }
+        }
+        decks = PreReleaseCodes.get().oneCodeEach(decks, host);
+        PlayerDeck[] result = new PlayerDeck[seats];
+        for (int i = 0; i < seats; i++) {
+            int mainCount = room.decks[i].main.size();
+            result[i] = new PlayerDeck();
+            result[i].main.addAll(decks.get(i).subList(0, mainCount));
+            result[i].extra.addAll(decks.get(i).subList(mainCount, decks.get(i).size()));
+        }
+        return result;
+    }
+
+    /** 把 {@link #duelDecks} 装入引擎：开局与撤回重建用同一份、同一顺序 */
+    protected void loadDecks() {
+        if (room.tagMode) {
+            // 装载顺序对齐 TagDuel::TPResult：引擎玩家 0 = decks[0](single)+decks[1](tag)，
+            // 引擎玩家 1 = decks[3](single)+decks[2](tag)。
+            loadDeckToEngine(duelDecks[0], 0);
+            loadOneZoneTag(duelDecks[1].main, 0, OcgDuelEngine.LOCATION_DECK);
+            loadOneZoneTag(duelDecks[1].extra, 0, OcgDuelEngine.LOCATION_EXTRA);
+            loadDeckToEngine(duelDecks[3], 1);
+            loadOneZoneTag(duelDecks[2].main, 1, OcgDuelEngine.LOCATION_DECK);
+            loadOneZoneTag(duelDecks[2].extra, 1, OcgDuelEngine.LOCATION_EXTRA);
+        } else {
+            loadDeckToEngine(duelDecks[0], 0);
+            loadDeckToEngine(duelDecks[1], 1);
+        }
     }
 
     protected void loadDeckToEngine(PlayerDeck deck, int player) {
@@ -490,6 +522,16 @@ abstract class ServerDuelBase implements YGOProtocol {
         int len = Math.min(resp.length, EngineMessage.SIZE_RETURN_VALUE - 1);
         byte[] resb = new byte[EngineMessage.SIZE_RETURN_VALUE];
         System.arraycopy(resp, 0, resb, 0, len);
+        if (analyzer.cardAsked) {
+            analyzer.cardAsked = false;
+            List<Integer> decks = new ArrayList<>();
+            for (PlayerDeck deck : duelDecks) {
+                decks.addAll(deck.main);
+                decks.addAll(deck.extra);
+            }
+            ByteBuffer answer = ByteBuffer.wrap(resb).order(ByteOrder.LITTLE_ENDIAN);
+            answer.putInt(0, PreReleaseCodes.get().inDuel(answer.getInt(0), decks));
+        }
         // 撤回快照：在写录像与扣减计时之前记下这一步（应答字节 + 应答方 + 计时回滚点 +
         // 是否行动宣言锚点）；引擎若回以 MSG_RETRY（应答不合法重问）则由 discardPendingUndoStep() 弹出
         int anchorType = analyzer.pendingActionQuestion;

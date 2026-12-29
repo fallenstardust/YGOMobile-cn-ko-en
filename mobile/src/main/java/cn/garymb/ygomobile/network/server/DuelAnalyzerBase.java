@@ -180,6 +180,8 @@ abstract class DuelAnalyzerBase implements YGOProtocol {
 
     /** 当前挂起询问是否为「行动宣言」询问（IDLECMD/BATTLECMD）：撤回以此为锚点整段回退，由 {@link ServerDuel#getResponse} 消费后清零。 */
     int pendingActionQuestion;
+    /** 引擎刚询问宣言卡片；被拒后的重问不算，届时按玩家所答交给引擎。 */
+    boolean cardAsked;
     /** 最近一条 MSG_NEW_PHASE 的阶段值（协议侧位掩码），live 与重放均更新；供 {@link #isPhaseActivationAnchor} 判定 DP/SP。 */
     int livePhase;
     /**

@@ -819,6 +819,7 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     cursor++;
                     cursor += count * 4;
                     waitforResponse(player);
+                    cardAsked = (msg[start] & 0xFF) == EngineMessage.MSG_ANNOUNCE_CARD;
                     sendToPlayer(room.duelPlayer(player), range(msg, start, cursor));
                     return 1;
                 }

@@ -7,6 +7,8 @@
 
 namespace ygo {
 
+struct Deck;
+
 /**
  * 先行卡转为正式卡后的两个卡号：先行号与正式号，是同一张卡。对照表与规则在 Java 一侧（DuelCodes，与新游戏 UI 共用）。
  */
@@ -49,6 +51,11 @@ public:
 	static int TimerConfirmed();
 	/** 决斗继续进行：最近一次宣言已被收下 */
 	static void WentOn();
+
+	/** 本机主持的对局：各席位的卡组中，同一张卡尽量只用一个卡号，房主的跟着客人的。host 为房主的席位，-1 为不参战 */
+	static void OneCodeEach(ygo::Deck decks[], size_t count, int host);
+	/** 本机主持的对局中，玩家宣言的卡（应答的前四字节）换成双方卡组里实际有的卡号：引擎把两者视为两张卡，哪个都不会拒绝 */
+	static void InDuel(unsigned char* response, const ygo::Deck decks[], size_t count);
 
 	static constexpr int WAIT = -1;
 };

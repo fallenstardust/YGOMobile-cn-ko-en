@@ -1,6 +1,7 @@
 package cn.garymb.ygomobile.utils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -92,6 +93,78 @@ public final class CardCodes {
     public int officialHere(int code) {
         int o = officialOf(code);
         return o != code && has.test(o) ? o : code;
+    }
+
+    /**
+     * 本机主持的对局：各席位的卡组中，同一张卡尽量只用一个卡号。只换肯定认识两个卡号的席位——
+     * 房主（卡库就是本机的），以及自己的卡组里两个卡号都有的玩家；其余玩家的设备可能只有卡组里的那个，不换，
+     * 由前者跟着他们用。都能换时用正式号。
+     *
+     * @param decks 各席位的卡组
+     * @param host  房主的席位，-1 为房主不参战
+     * @return 交给引擎的卡组，席位与顺序不变
+     */
+    public List<List<Integer>> oneCodeEach(List<List<Integer>> decks, int host) {
+        // 正式号 -> 各席位用到的卡号
+        List<Map<Integer, Set<Integer>>> used = new ArrayList<>();
+        for (List<Integer> deck : decks) {
+            Map<Integer, Set<Integer>> codes = new HashMap<>();
+            for (int code : deck) {
+                int o = officialOf(code);
+                Set<Integer> same = codes.get(o);
+                if (same == null) {
+                    same = new LinkedHashSet<>();
+                    codes.put(o, same);
+                }
+                same.add(code);
+            }
+            used.add(codes);
+        }
+        List<List<Integer>> result = new ArrayList<>();
+        for (int seat = 0; seat < decks.size(); seat++) {
+            List<Integer> deck = new ArrayList<>();
+            for (int code : decks.get(seat)) {
+                int o = officialOf(code);
+                boolean canChange = seat == host || used.get(seat).get(o).size() > 1;
+                deck.add(canChange ? codeOfAll(o, code, used, host) : code);
+            }
+            result.add(deck);
+        }
+        return result;
+    }
+
+    /** 各席位应共用的卡号 */
+    private int codeOfAll(int official, int code, List<Map<Integer, Set<Integer>>> used, int host) {
+        Set<Integer> all = new LinkedHashSet<>();
+        Set<Integer> fixed = new LinkedHashSet<>();
+        for (int seat = 0; seat < used.size(); seat++) {
+            Set<Integer> codes = used.get(seat).get(official);
+            if (codes != null) {
+                all.addAll(codes);
+                if (seat != host && codes.size() == 1) {
+                    fixed.addAll(codes);
+                }
+            }
+        }
+        if (all.size() == 1) {
+            return code;
+        }
+        return fixed.size() == 1 ? fixed.iterator().next() : officialHere(code);
+    }
+
+    /**
+     * 本机主持的对局中宣言了 code：交给引擎的卡号。引擎把两个卡号视为两张卡，哪个都不会拒绝，
+     * 所以要用双方卡组里实际有的那个；都没有或都有时为 code 本身。
+     */
+    public int inDuel(int code, Collection<Integer> decks) {
+        if (!decks.contains(code)) {
+            for (int c : here(code)) {
+                if (decks.contains(c)) {
+                    return c;
+                }
+            }
+        }
+        return code;
     }
 
     /** 这张卡所属的卡包：先行号的前六位（101307001 与 101307080 同属一个卡包）。从未有过先行号时为空 */

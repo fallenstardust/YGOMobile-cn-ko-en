@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <unordered_map>
 #include "card_codes.h"
 #include "data_manager.h"
@@ -72,6 +73,41 @@ uint32_t CardCodes::OfficialHere(uint32_t code) {
 void CardCodes::ToOfficial(uint32_t deck[], size_t count) {
 	for(size_t i = 0; i < count; ++i)
 		deck[i] = OfficialHere(deck[i]);
+}
+void CardCodes::OneCodeEach(ygo::Deck decks[], size_t count, int host) {
+	std::vector<int> values{ host };
+	std::vector<const CardDataC**> cards;
+	for(size_t i = 0; i < count; ++i) {
+		values.push_back((int)(decks[i].main.size() + decks[i].extra.size()));
+		for(auto zone : { &decks[i].main, &decks[i].extra }) {
+			for(auto& card : *zone) {
+				values.push_back(card->code);
+				cards.push_back(&card);
+			}
+		}
+	}
+	auto result = Ask("oneCodeEach", values);
+	if(result.size() != cards.size())
+		return;
+	auto& datas = dataManager.GetDataTable();
+	for(size_t i = 0; i < cards.size(); ++i) {
+		auto it = datas.find(result[i]);
+		if(it != datas.end())
+			*cards[i] = &it->second;
+	}
+}
+void CardCodes::InDuel(unsigned char* response, const ygo::Deck decks[], size_t count) {
+	int32_t code;
+	std::memcpy(&code, response, sizeof(code));
+	std::vector<int> values{ code };
+	for(size_t i = 0; i < count; ++i) {
+		for(auto card : decks[i].main)
+			values.push_back(card->code);
+		for(auto card : decks[i].extra)
+			values.push_back(card->code);
+	}
+	code = AskOne("inDuel", values, code);
+	std::memcpy(response, &code, sizeof(code));
 }
 const std::vector<uint32_t>& CardCodes::TemporaryHere(uint32_t code) {
 	static const std::vector<uint32_t> none;

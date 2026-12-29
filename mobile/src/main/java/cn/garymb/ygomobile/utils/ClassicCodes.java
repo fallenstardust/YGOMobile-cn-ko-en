@@ -89,6 +89,24 @@ public final class ClassicCodes {
             case "wentOn":
                 codes.wentOn();
                 return new int[0];
+            case "oneCodeEach": {
+                // values：房主的席位，随后每个席位是卡组张数与卡组 -> 各席位的卡组，见 CardCodes.oneCodeEach
+                List<Integer> all = list(values);
+                List<List<Integer>> decks = new ArrayList<>();
+                for (int i = 1; i < values.length; i += 1 + values[i]) {
+                    decks.add(all.subList(i + 1, i + 1 + values[i]));
+                }
+                List<Integer> result = new ArrayList<>();
+                for (List<Integer> deck : cards.oneCodeEach(decks, values[0])) {
+                    result.addAll(deck);
+                }
+                return array(result);
+            }
+            case "inDuel": {
+                // values：宣言的卡号，随后是双方卡组 -> 见 CardCodes.inDuel
+                List<Integer> decks = list(values);
+                return new int[]{cards.inDuel(values[0], decks.subList(1, decks.size()))};
+            }
             default:
                 return new int[0];
         }

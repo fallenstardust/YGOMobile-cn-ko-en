@@ -213,20 +213,8 @@ final class ServerDuel extends ServerDuelBase {
             // 卡组装载：录像 base 段（双方卡组名与卡码）已在首次开局写好，只喂引擎不再写
             baseRecordFrozen = true;
             try {
-                if (room.tagMode) {
-                    // 装载顺序与 {@link #startDuel} 严格一致（洗牌后的 room.decks 序未变）
-                    loadOneZone(room.decks[0].main, 0, OcgDuelEngine.LOCATION_DECK);
-                    loadOneZone(room.decks[0].extra, 0, OcgDuelEngine.LOCATION_EXTRA);
-                    loadOneZoneTag(room.decks[1].main, 0, OcgDuelEngine.LOCATION_DECK);
-                    loadOneZoneTag(room.decks[1].extra, 0, OcgDuelEngine.LOCATION_EXTRA);
-                    loadOneZone(room.decks[3].main, 1, OcgDuelEngine.LOCATION_DECK);
-                    loadOneZone(room.decks[3].extra, 1, OcgDuelEngine.LOCATION_EXTRA);
-                    loadOneZoneTag(room.decks[2].main, 1, OcgDuelEngine.LOCATION_DECK);
-                    loadOneZoneTag(room.decks[2].extra, 1, OcgDuelEngine.LOCATION_EXTRA);
-                } else {
-                    loadDeckToEngine(room.decks[0], 0);
-                    loadDeckToEngine(room.decks[1], 1);
-                }
+                // 与 {@link #startDuel} 同一份卡组、同一顺序
+                loadDecks();
             } finally {
                 baseRecordFrozen = false;
             }

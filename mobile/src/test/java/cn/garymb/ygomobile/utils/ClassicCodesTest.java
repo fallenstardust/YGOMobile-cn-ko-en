@@ -184,4 +184,46 @@ public class ClassicCodesTest {
         codes.ask("wentOn", "", NONE);
         assertEquals("nothing learned about a server", before, saved[0]);
     }
+
+    /** 房主的席位；每个席位：张数、卡组 */
+    private int[] decks(int... values) {
+        return codes.ask("oneCodeEach", "", values);
+    }
+
+    /** 本机主持的对局：房主的卡组跟着客人用的卡号 */
+    @Test
+    public void theHostsDeckUsesTheCodeOfTheGuest() {
+        assertArrayEquals("guest official", new int[]{N, B, B, B, N}, decks(0, 3, N, A, A, 2, B, N));
+        assertArrayEquals("guest pre-release", new int[]{A, N, A}, decks(1, 2, A, N, 1, B));
+        assertArrayEquals("each card by itself", new int[]{B, X, B, X}, decks(0, 2, A, Y, 2, B, X));
+        assertArrayEquals("the guest does not use the card", new int[]{A, Y, N}, decks(0, 2, A, Y, 1, N));
+        assertArrayEquals("one code already", new int[]{A, A}, decks(0, 1, A, 1, A));
+        assertArrayEquals("no cards", NONE, decks(0, 0, 0));
+    }
+
+    @Test
+    public void aDeckWithBothCodesCanBeChangedToo() {
+        assertArrayEquals("the guest's own two", new int[]{N, B, B}, decks(0, 1, N, 2, A, B));
+        assertArrayEquals("the host's own two", new int[]{B, B, N}, decks(0, 2, A, B, 1, N));
+        assertArrayEquals("host watches", new int[]{A, A, A}, decks(-1, 2, A, B, 1, A));
+    }
+
+    /** 两位客人各用一个，设备可能只认识自己的那个：不换他们的 */
+    @Test
+    public void guestsWithDifferentCodesKeepTheirs() {
+        assertArrayEquals("host watches", new int[]{A, B}, decks(-1, 1, A, 1, B));
+        assertArrayEquals("tag", new int[]{B, A, B, N}, decks(0, 1, A, 1, A, 1, B, 1, N));
+    }
+
+    /** 本机主持的对局：引擎两个卡号都有，要用卡组里的那个 */
+    @Test
+    public void aRoomOnThisDeviceUsesTheCodeInTheDecks() {
+        assertEquals("only the official code", B, one("inDuel", A, N, B, B));
+        assertEquals("only the pre-release code", A, one("inDuel", B, N, A));
+        assertEquals("both: as declared", A, one("inDuel", A, B, A));
+        assertEquals("both: as declared", B, one("inDuel", B, B, A));
+        assertEquals("neither", A, one("inDuel", A, N, X));
+        assertEquals("empty decks", A, one("inDuel", A));
+        assertEquals("a card with one code", N, one("inDuel", N, A, B));
+    }
 }

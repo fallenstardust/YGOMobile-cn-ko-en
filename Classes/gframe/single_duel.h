@@ -50,9 +50,11 @@ protected:
 	DuelPlayer* pplayer[2]{};
 	bool ready[2]{};
 	Deck pdeck[2];
+	Deck duel_deck[2]; // 交给引擎的卡组，见 CardCodes::OneCodeEach
 	int deck_error[2]{};
 	unsigned char hand_result[2]{};
 	unsigned char last_response{ 0 };
+	bool card_asked{ false }; // 引擎刚询问宣言卡片；被拒后的重问不算，届时按玩家所答交给引擎
 	std::set<DuelPlayer*> observers;
 	Replay last_replay;
 	size_t last_replay_response_size{ 0 };
