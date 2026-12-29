@@ -36,16 +36,24 @@ public final class WindBotNative {
     /**
      * 初始化：资源根目录、cards.cdb、bot.conf，以及直读 APK assets 用的 AssetManager
      * （人机卡组 assets/data/windbot/Decks 与对话 assets/data/windbot/Dialogs）。
-     * 每个进程只应成功执行一次；资源更新后可由 {@code WindBotService} 强制重初始化。
+     * 有 bot 线程运行中时 native 侧会跳过重建（返回状态 2），由 {@code WindBotService} 留待下次安全时机重试。
      *
      * @param assetManager 用于直读 assets 人机资源（可为 null 时回退本地文件系统）
      * @return true 表示初始化成功；失败原因（含 C# 异常堆栈）见 logcat tag "WindBot"
      */
     public static boolean initAndroid(AssetManager assetManager, String assetPath,
                                       String databasePath, String confPath) {
+        return initAndroidWithStatus(assetManager, assetPath, databasePath, confPath) == 0;
+    }
+
+    /**
+     * 与 {@link #initAndroid} 相同，但返回 native 状态码：0 成功、1 异常失败、2 有 bot 运行中跳过。
+     */
+    public static int initAndroidWithStatus(AssetManager assetManager, String assetPath,
+                                            String databasePath, String confPath) {
         sAssetManager = assetManager;
         return initAndroid0(utf8z(assetPath), utf8z(databasePath), utf8z(confPath),
-                assetManager) == 0;
+                assetManager);
     }
 
     /**

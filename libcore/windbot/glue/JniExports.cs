@@ -20,11 +20,10 @@ namespace WindBot
         {
             try
             {
-                AndroidEntry.InitAndroid(env, assetManager,
+                return AndroidEntry.InitAndroid(env, assetManager,
                     Jni.ReadUtf8(env, assetPath),
                     Jni.ReadUtf8(env, databasePath),
                     Jni.ReadUtf8(env, confPath));
-                return 0;
             }
             catch (Exception ex)
             {

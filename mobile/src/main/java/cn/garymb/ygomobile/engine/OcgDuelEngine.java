@@ -251,20 +251,29 @@ public final class OcgDuelEngine {
             if (assetManager != null) {
                 nativeSetAssetManager(assetManager);
             }
-            // 先告知残局 asset 前缀，保证首次 init 后 script reader 就能优先看 asset；
-            // NativeInitOptions.mSingleAssetPrefix 由 AppsSettingsBase 拼当前语言写入，
-            // 带 "asset:" 前缀时 native 侧自动剥掉
-            try {
-                NativeInitOptions opts = AppsSettings.get().getNativeInitOptions();
-                nativeSetSingleAssetPrefix(opts.mSingleAssetPrefix);
-            } catch (Throwable t) {
-                Log.w(TAG, "nativeSetSingleAssetPrefix failed, single lua will only use local dir", t);
-            }
+            // 先告知残局 asset 前缀，保证首次 init 后 script reader 就能优先看 asset
+            syncSingleAssetPrefix();
             return nativeInit(rootPath, cdbPaths == null ? new String[0] : cdbPaths,
                     readExpansions);
         } catch (Throwable t) {
             Log.e(TAG, "nativeInit 失败", t);
             return false;
+        }
+    }
+
+    /**
+     * 同步当前资料语言对应的残局 asset 前缀；语言切换后调用即可生效，无需重启新引擎。
+     * NativeInitOptions.mSingleAssetPrefix 由 AppsSettingsBase 拼当前语言写入，带 "asset:" 前缀时 native 侧自动剥掉。
+     */
+    public static void syncSingleAssetPrefix() {
+        if (notReady("syncSingleAssetPrefix")) {
+            return;
+        }
+        try {
+            NativeInitOptions opts = AppsSettings.get().getNativeInitOptions();
+            nativeSetSingleAssetPrefix(opts.mSingleAssetPrefix);
+        } catch (Throwable t) {
+            Log.w(TAG, "nativeSetSingleAssetPrefix failed, single lua will only use local dir", t);
         }
     }
 
@@ -277,6 +286,7 @@ public final class OcgDuelEngine {
             return;
         }
         try {
+            syncSingleAssetPrefix();
             nativeReloadCards(cdbPaths == null ? new String[0] : cdbPaths, readExpansions);
         } catch (Throwable t) {
             Log.e(TAG, "nativeReloadCards 失败", t);

@@ -29,12 +29,20 @@ namespace WindBot
 
         private static readonly object _syncRoot = new object();
         private static readonly List<BotEntry> _bots = new List<BotEntry>();
+        private static int _activeBots;
 
-        public static void InitAndroid(IntPtr env, IntPtr assetManager, string assetPath, string databasePath,
+        /// <summary>返回 0 成功，2 有 bot 线程运行中跳过本次重初始化。</summary>
+        public static int InitAndroid(IntPtr env, IntPtr assetManager, string assetPath, string databasePath,
             string confPath)
         {
             lock (_syncRoot)
             {
+                // Program.InitDatas 会原地重建 DecksManager 注册表，bot 运行期间重入会产生竞态
+                if (_activeBots > 0)
+                {
+                    Logger.WriteLine("Skip WindBot reinit: " + _activeBots + " bot thread(s) running");
+                    return 2;
+                }
                 // Config 静态类已设置默认值，Android 端不使用 useExternalSettings 故无需初始化。
                 // 如将来需修改部分默认配置，可直接在此设置 `Config.<property> = <value>`。
                 Program.AssetPath = assetPath;
@@ -45,6 +53,7 @@ namespace WindBot
             Logger.WriteLine("WindBot Android initialized. Assets=" + assetPath
                 + ", AssetManager=" + AndroidAssets.IsReady
                 + ", Database=" + databasePath + ", BotConf=" + confPath);
+            return 0;
         }
 
         public static void RunAndroid(string arg)
@@ -95,9 +104,36 @@ namespace WindBot
                 + ", Hand=" + info.Hand);
             Logger.WriteLine("Arguments: " + arg);
 
-            Thread workThread = new Thread(new ParameterizedThreadStart(Program.Run));
-            workThread.Name = "WindBot-" + info.Name;
-            workThread.Start(info);
+            lock (_syncRoot)
+            {
+                _activeBots++;
+                Thread workThread = new Thread(new ParameterizedThreadStart(RunBotSafe));
+                workThread.Name = "WindBot-" + info.Name;
+                try
+                {
+                    workThread.Start(info);
+                }
+                catch
+                {
+                    _activeBots--;
+                    throw;
+                }
+            }
+        }
+
+        private static void RunBotSafe(object o)
+        {
+            try
+            {
+                Program.Run(o);
+            }
+            finally
+            {
+                lock (_syncRoot)
+                {
+                    _activeBots--;
+                }
+            }
         }
 
         /// <summary>按空白拆分 Key=Value 参数，保留单引号或双引号包裹的参数值中的空格。</summary>

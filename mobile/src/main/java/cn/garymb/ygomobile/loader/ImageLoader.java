@@ -52,10 +52,22 @@ public class ImageLoader implements Closeable {
 
     private static final String TAG = ImageLoader.class.getSimpleName();
     //全局共享的zip缓存：所有ImageLoader实例复用已打开的ZipFile，
-    //避免每次bindImage都重新new ZipFile解析zip头
-    private static final Map<String, ZipFile> ZIP_FILE_CACHE = new ConcurrentHashMap<>();
+    //避免每次bindImage都重新new ZipFile解析zip头；记录大小与修改时间以便卡包覆写后重建
+    private static final Map<String, CachedZip> ZIP_FILE_CACHE = new ConcurrentHashMap<>();
     //APK assets 内主卡图包（data/pics.zip）的直读缓存：不落地复制，按 asset 路径复用索引
     private static final Map<String, AssetZipFile> ASSET_ZIP_CACHE = new ConcurrentHashMap<>();
+
+    private static final class CachedZip {
+        final ZipFile zipFile;
+        final long length;
+        final long lastModified;
+
+        CachedZip(ZipFile zipFile, long length, long lastModified) {
+            this.zipFile = zipFile;
+            this.length = length;
+            this.lastModified = lastModified;
+        }
+    }
 
     public ImageLoader() {
     }
@@ -65,6 +77,7 @@ public class ImageLoader implements Closeable {
 
     /**
      * 打开zip(包括ypk)并全局缓存已打开的ZipFile，可被Glide后台线程并发调用。
+     * 文件大小或 mtime 变化（卡包被替换/覆写）时关闭旧句柄并重新打开。
      */
     @Nullable
     private static ZipFile openZip(File file) {
@@ -72,21 +85,25 @@ public class ImageLoader implements Closeable {
             return null;
         }
         String key = file.getAbsolutePath();
-        ZipFile zipFile = ZIP_FILE_CACHE.get(key);
-        if (zipFile != null) {
-            return zipFile;
+        long length = file.length();
+        long lastModified = file.lastModified();
+        synchronized (ZIP_FILE_CACHE) {
+            CachedZip cached = ZIP_FILE_CACHE.get(key);
+            if (cached != null) {
+                if (cached.length == length && cached.lastModified == lastModified) {
+                    return cached.zipFile;
+                }
+                ZIP_FILE_CACHE.remove(key);
+                IOUtils.closeZip(cached.zipFile);
+            }
+            try {
+                ZipFile zipFile = new ZipFile(file);
+                ZIP_FILE_CACHE.put(key, new CachedZip(zipFile, length, lastModified));
+                return zipFile;
+            } catch (Throwable e) {
+                return null;
+            }
         }
-        try {
-            zipFile = new ZipFile(file);
-        } catch (Throwable e) {
-            return null;
-        }
-        ZipFile old = ZIP_FILE_CACHE.putIfAbsent(key, zipFile);
-        if (old != null) {
-            IOUtils.closeZip(zipFile);
-            return old;
-        }
-        return zipFile;
     }
 
     public void resume() {
@@ -95,10 +112,12 @@ public class ImageLoader implements Closeable {
 
     public void clearZipCache() {
         //关闭zip
-        for (ZipFile zipFile : ZIP_FILE_CACHE.values()) {
-            IOUtils.closeZip(zipFile);
+        synchronized (ZIP_FILE_CACHE) {
+            for (CachedZip cached : ZIP_FILE_CACHE.values()) {
+                IOUtils.closeZip(cached.zipFile);
+            }
+            ZIP_FILE_CACHE.clear();
         }
-        ZIP_FILE_CACHE.clear();
         //关闭 assets 内 zip 直读器
         for (AssetZipFile zipFile : ASSET_ZIP_CACHE.values()) {
             zipFile.close();

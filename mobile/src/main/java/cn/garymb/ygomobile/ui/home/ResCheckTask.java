@@ -717,8 +717,8 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
 
     public void checkWindbot(boolean forceReinit) {
         // windbot 初始化与 RUN_WINDBOT 监听已抽取到 WindBotService：
-        // 接收器进程级只注册一次；initAndroid 进程内仅成功执行一次，
-        // 资源更新后（ResCheckTask 后台线程检查完成）以 forceReinit=true 强制重初始化
+        // 接收器进程级只注册一次；资源更新后（ResCheckTask 后台线程检查完成）
+        // 以 forceReinit=true 尝试重初始化（有 bot 运行时由 native 跳过，留待安全时机）
         WindBotService.startListening(mContext, forceReinit);
     }
 

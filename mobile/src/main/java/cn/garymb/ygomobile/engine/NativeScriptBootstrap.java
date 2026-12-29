@@ -38,9 +38,8 @@ import cn.garymb.ygomobile.utils.CrashHandler;
  *   <li>libygoengine.so（本类引导）：{@code ygo_engine_jni.cpp} 自己扫
  *       {@code <root>/expansions/*.zip|*.ypk} 的中央目录建索引（根目录旧包不再识别，与 Java /
  *       gframe / WindBot 统一为仅 expansions/），按需 pread+inflate 就地读包内
- *       {@code script/*.lua} 与 {@code *.cdb}；主脚本走
- *       {@code assets/data/scripts.zip}（经 assetManager 直读）同一套机制，不可用时回落
- *       {@code <root>/scripts.zip}；</li>
+ *       卡包 {@code script/*.lua} 与 {@code *.cdb}；主脚本走
+ *       {@code assets/data/scripts.zip}（经 assetManager 直读）与主散目录 {@code script/}；</li>
  *   <li>libYGOMobile.so（gframe）：靠 {@code AppsSettings#makeZipList} 把同一批档案挂进
  *       irrlicht FileArchives，脚本与 cdb 由 gframe 就地读。</li>
  * </ul>
@@ -54,8 +53,7 @@ import cn.garymb.ygomobile.utils.CrashHandler;
  * <p>主资源档案 {@code scripts.zip} 的主源改为 APK assets（{@code data/scripts.zip}）：
  * Java 侧已不再把它拷到资源根目录，两套 C++ 均直读 asset（libygoengine.so 由 JNI 传入的
  * AssetManager 通过 {@code AAssetManager_open} 直读；gframe 由 {@code makeZipList} 的
- * asset 标记经 irrlicht AndroidAssetFileArchive 挂载），asset 缺失时回落旧的
- * {@code <root>/scripts.zip}。
+ * asset 标记经 irrlicht AndroidAssetFileArchive 挂载）。
  *
  * <p>Java 侧只负责两件事：① 一次性清掉旧版“卡包物化”落地的残留
  *（{@link #pruneLegacyMaterialized}，残留副本会盖住档案里的新内容，必须清）；
@@ -75,6 +73,8 @@ public final class NativeScriptBootstrap {
     /** 上次 init/reloadCards 实际使用的主 cdb / scripts.zip 资源指纹（大小+mtime）：
      *  资源检查“删旧→拷新”完成后据此热重载，避免半套卡数据被永久缓存。 */
     private static volatile String sInitedResFp = "";
+    /** 上次 init/reloadCards 使用的扩展开关状态，切换后需热重载。 */
+    private static volatile boolean sInitedReadExpansions = true;
     /** 旧版物化残留清理只做一次（进程内首次引导时）。 */
     private static volatile boolean sLegacyPruned;
 
@@ -131,14 +131,16 @@ public final class NativeScriptBootstrap {
                 // 已初始化：主 cdb 内容变化、卡包增删/覆写或资源检查重写过 scripts.zip 时
                 // 热重载引擎卡数据（native reloadCards 会重扫档案，故包内容变了也不必重启应用）
                 if (!Arrays.equals(sInitedCdbPaths, cdbPaths) || !packs.equals(sInitedPacksFp)
-                        || !resFp.equals(sInitedResFp)) {
+                        || !resFp.equals(sInitedResFp)
+                        || readExpansions != sInitedReadExpansions) {
                     long r0 = SystemClock.uptimeMillis();
                     ScriptLoadStatus.engineProgress(0.20d, 0.90d);
                     OcgDuelEngine.reloadCards(cdbPaths, readExpansions);
                     sInitedCdbPaths = cdbPaths;
                     sInitedPacksFp = packs;
                     sInitedResFp = resFp;
-                    Log.i(TAG, "卡片数据库/卡包档案变化，热重载引擎卡数据，耗时="
+                    sInitedReadExpansions = readExpansions;
+                    Log.i(TAG, "卡片数据库/卡包档案/扩展开关变化，热重载引擎卡数据，耗时="
                             + (SystemClock.uptimeMillis() - r0) + "ms");
                 }
                 ScriptLoadStatus.engineLoadSucceeded();
@@ -160,6 +162,7 @@ public final class NativeScriptBootstrap {
                 sInitedCdbPaths = cdbPaths;
                 sInitedPacksFp = packs;
                 sInitedResFp = resFp;
+                sInitedReadExpansions = readExpansions;
                 ScriptLoadStatus.engineLoadSucceeded();
                 return true;
             }
@@ -204,7 +207,7 @@ public final class NativeScriptBootstrap {
         return true;
     }
 
-    /** 资源指纹：主 cdb 列表与 scripts.zip 的大小+mtime；变化即需热重载引擎卡数据。
+    /** 资源指纹：主 cdb 列表、scripts.zip 与 expansions 散 cdb 的大小+mtime；变化即需热重载引擎卡数据。
      *  scripts.zip 与 asset: 前缀的主库均直读 APK assets：进程内 asset 不可变（升级会重启
      *  进程），asset 路径拼其长度/标记常量即可，不会因 File 读不到而假报“变化”。 */
     private static String resourcesFingerprint(String rootPath, String[] cdbPaths) {
@@ -220,6 +223,17 @@ public final class NativeScriptBootstrap {
                     .append(':').append(f.isFile() ? f.lastModified() : 0).append(';');
         }
         sb.append("scripts:").append(assetScriptsLength());
+        File expDir = new File(rootPath, Constants.CORE_EXPANSIONS);
+        File[] looseCdbs = expDir.listFiles(f -> f.isFile() && !f.getName().startsWith(".")
+                && f.getName().toLowerCase(Locale.ROOT).endsWith(".cdb"));
+        if (looseCdbs != null && looseCdbs.length > 0) {
+            Arrays.sort(looseCdbs, (a, b) -> a.getName().toLowerCase(Locale.ROOT)
+                    .compareTo(b.getName().toLowerCase(Locale.ROOT)));
+            for (File f : looseCdbs) {
+                sb.append("cdb:").append(f.getName()).append(':').append(f.length())
+                        .append(':').append(f.lastModified()).append(';');
+            }
+        }
         return sb.toString();
     }
 

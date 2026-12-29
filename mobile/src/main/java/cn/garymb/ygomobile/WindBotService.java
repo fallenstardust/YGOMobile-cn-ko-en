@@ -12,7 +12,9 @@ import androidx.core.content.ContextCompat;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import cn.garymb.ygomobile.utils.BotUtil;
 import cn.garymb.ygomobile.windbot.WindBotCardDb;
@@ -21,12 +23,12 @@ import ocgcore.MultiLangData;
 
 /**
  * windbot 全局监听：
- * RUN_WINDBOT 接收器进程级只注册一次；WindBotNative.initAndroid 每个进程只成功执行一次
- * （重复 init 会在上一轮 bot 线程仍存活时重建牌组/数据库注册表，产生竞态），
- * 仅资源更新后（ResCheckTask 资源检查完成后）以 forceReinit=true 强制重初始化。
+ * RUN_WINDBOT 接收器进程级只注册一次；initAndroid 成功后仅在资源指纹变化（扩展开关、
+ * 语言、bot.conf 或 expansions 卡包/散库变化）或 forceReinit=true 时重初始化；
+ * 若 C# 侧检测到有 bot 线程仍在运行则跳过本次重建，保留旧数据继续服务并在下次安全时机重试。
  * YGOProActivity 启动时即后台线程调用 {@link #startListening(Context)}，
  * 使人机对战无需等到进入 PlayerWaitingDialog 才初始化，节约时间；
- * 该路径在 MainActivity 已初始化过时会直接跳过 initAndroid。
+ * 该路径在资源未变且已初始化时会直接跳过 initAndroid。
  *
  * <p>libwindbot.so 由 windbot C# 源码经 .NET NativeAOT 编译（不再依赖 libWindBot.aar），
  * 日志统一输出到 logcat，tag 为 "WindBot"，可按需过滤调试。
@@ -38,8 +40,10 @@ public final class WindBotService {
 
     /** 进程级接收器：注册一次后常驻，随进程结束释放 */
     private static BroadcastReceiver sReceiver;
-    /** initAndroid 是否已在当前进程成功执行，成功后仅 forceReinit 可再次执行 */
+    /** initAndroid 是否已在当前进程成功执行 */
     private static boolean sInitialized = false;
+    /** 上次成功 initAndroid 对应的资源指纹 */
+    private static String sInitedFp = "";
 
     private WindBotService() {
     }
@@ -54,13 +58,13 @@ public final class WindBotService {
     }
 
     /**
-     * @param forceReinit true 时强制重新执行 initAndroid（资源更新后按最新
-     *                    bot.conf / cards.cdb 重初始化）；false 时若本进程已成功
-     *                    初始化则跳过。
+     * @param forceReinit true 时强制尝试重新执行 initAndroid（资源更新后按最新
+     *                    bot.conf / cards.cdb 重初始化）；false 时仅在未初始化或资源指纹变化时执行。
      */
     public static synchronized void startListening(Context context, boolean forceReinit) {
         AppsSettings settings = AppsSettings.get();
-        if (!sInitialized || forceReinit) {
+        String fp = windBotFingerprint(settings);
+        if (!sInitialized || forceReinit || !fp.equals(sInitedFp)) {
             Log.i(TAG, "init windbot: " + settings.getResourcePath()
                     + (forceReinit ? " (force reinit)" : ""));
             // initAndroid 同步读取全部 cdb；无论成功/抛异常都在 finally 删除本次物化的临时文件
@@ -85,16 +89,20 @@ public final class WindBotService {
                 }
                 // 人机卡组（Decks）与对话（Dialogs）由 libwindbot.so 通过 AssetManager 直读 APK assets，
                 // 不再复制到 files/ygocore/windbot
-                boolean initOk = WindBotNative.initAndroid(context.getAssets(),
+                int status = WindBotNative.initAndroidWithStatus(context.getAssets(),
                         settings.getResourcePath(),
                         dbPaths,
                         botConf.getAbsolutePath());
-                sInitialized = initOk;
-                if (!sInitialized) {
-                    Log.e(TAG, "init windbot failed, see logcat tag WindBot for the C# exception");
+                if (status == 0) {
+                    sInitialized = true;
+                    sInitedFp = fp;
+                } else if (status == 2) {
+                    // 有 bot 线程运行中：C# 侧未做任何改动，保留旧初始化标记与旧指纹，下次安全时机再试
+                    Log.i(TAG, "windbot reinit deferred: bot threads running");
+                } else {
+                    Log.e(TAG, "init windbot failed(status=" + status + "), see logcat tag WindBot for the C# exception");
                 }
             } catch (Throwable e) {
-                sInitialized = false;
                 Log.e(TAG, "init windbot error " + e.getMessage(), e);
             } finally {
                 for (File f : tempCdbs) {
@@ -110,7 +118,7 @@ public final class WindBotService {
                 }
             }
         } else {
-            Log.i(TAG, "windbot already initialized, skip initAndroid");
+            Log.i(TAG, "windbot already initialized and unchanged, skip initAndroid");
         }
         if (sReceiver == null) {
             sReceiver = new BroadcastReceiver() {
@@ -141,6 +149,31 @@ public final class WindBotService {
                     new IntentFilter(ACTION_RUN_WINDBOT), ContextCompat.RECEIVER_NOT_EXPORTED);
             Log.i(TAG, "RUN_WINDBOT listener registered");
         }
+    }
+
+    /** 资源指纹：扩展开关、语言主库/bot.conf 资产路径及 expansions 内包与散 cdb 的大小+mtime。 */
+    private static String windBotFingerprint(AppsSettings settings) {
+        StringBuilder sb = new StringBuilder(128);
+        sb.append(settings.isReadExpansions()).append(';')
+                .append(MultiLangData.assetMainDbNativePath()).append(';')
+                .append(MultiLangData.assetBotConfNativePath()).append(';');
+        File[] files = settings.getExpansionsPath().listFiles(f -> {
+            if (!f.isFile() || f.getName().startsWith(".")) {
+                return false;
+            }
+            String lower = f.getName().toLowerCase(Locale.ROOT);
+            return lower.endsWith(".cdb") || lower.endsWith(".zip")
+                    || lower.endsWith(Constants.YPK_FILE_EX);
+        });
+        if (files != null && files.length > 0) {
+            Arrays.sort(files, (a, b) -> a.getName().toLowerCase(Locale.ROOT)
+                    .compareTo(b.getName().toLowerCase(Locale.ROOT)));
+            for (File f : files) {
+                sb.append(f.getName()).append(':').append(f.length())
+                        .append(':').append(f.lastModified()).append(';');
+            }
+        }
+        return sb.toString();
     }
 
     /**

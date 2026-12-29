@@ -1236,6 +1236,8 @@ JNIEXPORT void JNICALL
 Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeSetSingleAssetPrefix(JNIEnv* env,
                                                                          jclass /*clazz*/,
                                                                          jstring prefix) {
+    // 与 engineScriptReader 读 g_singleAssetPrefix 互斥，避免切语言并发写 std::string
+    std::lock_guard<std::mutex> guard(g_scriptMutex);
     if (prefix == nullptr) {
         g_singleAssetPrefix.clear();
         return;

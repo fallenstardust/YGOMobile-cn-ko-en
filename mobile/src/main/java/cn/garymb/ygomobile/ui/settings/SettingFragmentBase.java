@@ -78,6 +78,7 @@ import cn.garymb.ygomobile.adapter.DialogImageAdapter;
 import cn.garymb.ygomobile.base.BaseFragemnt;
 import cn.garymb.ygomobile.bean.ImageItem;
 import cn.garymb.ygomobile.bean.events.ExCardEvent;
+import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.activities.BaseActivity;
@@ -283,13 +284,14 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         VUiKit.defer().when(() -> {
             // 不再将 cards.cdb / strings.conf / bot.conf / fonts 拷贝到 files/ygocore，
             // 而按当前资料语言直读 APK assets。切语言只写 pref，旧副本回收由升级后的资源检查
-            // 一次性完成；native gframe 侧的 strings/bot/font 在 Game::Initialize 一次性读取，
-            // 因此仍需重启。卡库全量重载放后台线程，禁止在 UI 回调主线程执行。
+            // 一次性完成；新引擎残局前缀在下方同步即可生效，但经典 gframe 的 strings/bot/font
+            // 在 Game::Initialize 一次性读取，仍需重启。卡库全量重载放后台线程，禁止在 UI 回调主线程执行。
             putPrefString(PREF_DATA_LANGUAGE, String.valueOf(code));
             mSettings.setDataLanguage(code);
             if (!DataManager.get().load(true)) {
                 throw new IllegalStateException("load card database failed after language change");
             }
+            OcgDuelEngine.syncSingleAssetPrefix();
         }).fail((e) -> {
             // 重载失败：恢复旧语言设置，保持与当前仍可用的卡表/串表一致
             putPrefString(PREF_DATA_LANGUAGE, String.valueOf(oldCode));
@@ -300,6 +302,12 @@ abstract class SettingFragmentBase extends BaseFragemnt {
         }).done((rs) -> {
             dlg.dismiss();
             updateLangSelection(mSettings.getDataLanguage());
+            if (getContext() != null) {
+                new AlertDialog.Builder(getContext())
+                        .setMessage(R.string.restart_app)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+            }
         });
     }
     // ==================== 皮肤图片（头像/卡背/背景） ====================
