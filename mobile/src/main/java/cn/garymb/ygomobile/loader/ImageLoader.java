@@ -118,9 +118,9 @@ public class ImageLoader implements Closeable {
      * 按卡号查找并读取卡图数据。
      * 该方法由CardImageFetcher在Glide后台线程调用，请勿在主线程调用；
      * 亦供TextureLoader后台解码线程复用，保证GL卡图与bindImage同源同字节。
-     * <p>统一优先级（高→低，ES ＞ EZ ＞ RS ＞ A ＞ RZ）：expansions/pics 散文件 ＞ 卡包
+     * <p>统一优先级（高→低，ES ＞ EZ ＞ RS ＞ A）：expansions/pics 散文件 ＞ 卡包
      * zip/ypk（按文件名字典序倒序，靠后名包优先）＞ 主 pics/ 散文件 ＞ assets
-     * {@code data/pics.zip} ＞ 本地 pics.zip。与 image_manager.cpp / 两套 C++ 内核统一。
+     * {@code data/pics.zip}。与 image_manager.cpp / 两套 C++ 内核统一。
      */
     @Nullable
     public static byte[] findCardImageData(long code) {
@@ -130,7 +130,7 @@ public class ImageLoader implements Closeable {
 
     /**
      * 卡图/场地卡图统一查找入口：各来源已封装成独立方法，
-     * 调整优先级只需改这里的方法调用顺序（当前 ES ＞ EZ ＞ RS ＞ A ＞ RZ）。
+     * 调整优先级只需改这里的方法调用顺序（当前 ES ＞ EZ ＞ RS ＞ A）。
      */
     @Nullable
     private static byte[] findImageData(String name, String expansionName) {
@@ -147,11 +147,7 @@ public class ImageLoader implements Closeable {
         if (data != null) {
             return data;
         }
-        data = readAssetPicsZipImage(name);                                     // A
-        if (data != null) {
-            return data;
-        }
-        return readLocalPicsZipImage(resourcePath, name);                       // RZ
+        return readAssetPicsZipImage(name);                                     // A
     }
 
     /** ES：expansions/pics 散文件 */
@@ -201,13 +197,6 @@ public class ImageLoader implements Closeable {
     @Nullable
     private static byte[] readAssetPicsZipImage(String name) {
         return readAssetZipEntry(Constants.ASSETS_PATH + Constants.CORE_PICS_ZIP, name);
-    }
-
-    /** RZ：资源目录 pics.zip */
-    @Nullable
-    private static byte[] readLocalPicsZipImage(String resourcePath, String name) {
-        ZipFile pics = openZip(new File(resourcePath, Constants.CORE_PICS_ZIP));
-        return pics == null ? null : readZipEntry(pics, name);
     }
 
     @Nullable

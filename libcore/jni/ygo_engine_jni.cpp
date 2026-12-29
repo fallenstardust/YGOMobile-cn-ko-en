@@ -69,8 +69,7 @@ constexpr uint32_t CD_SIG = 0x02014b50u;           // 中央目录条目
 constexpr uint32_t LF_SIG = 0x04034b50u;           // 本地文件头
 constexpr uint16_t ZIP_STORED = 0;
 constexpr uint16_t ZIP_DEFLATED = 8;
-// APK assets 内的主脚本档案（scripts.zip 主源）：由 JNI 传入的 AssetManager 直读；
-// asset 不可用时回落本地 g_scriptsZipPath（<root>/scripts.zip）
+// APK assets 内的主脚本档案（scripts.zip 主源）：由 JNI 传入的 AssetManager 直读
 constexpr const char* SCRIPTS_ZIP_ASSET = "data/scripts.zip";
 AAssetManager* g_assetManager = nullptr;
 // 当前资料语言残局目录在 assets 内的前缀（不带 asset: 前缀，中文 data/single、
@@ -593,9 +592,6 @@ private:
 };
 
 ZipArchive g_scriptsZip;
-// 本地 <root>/scripts.zip（最低优先级 RZ）：仅当 assets 主脚本档案不可用或未收录该脚本时兜底
-ZipArchive g_scriptsZipLocal;
-std::string g_scriptsZipPath;
 // g_scriptBuffer 与档案索引是共享资源：多个决斗/回放线程同时读脚本时整体串行
 std::mutex g_scriptMutex;
 
@@ -870,18 +866,6 @@ uint8_t* readCardScriptFromAssetsZip(const std::string& bare, int* slen) {
     *slen = n;
     return g_scriptBuffer;
 }
-// RZ：本地 <root>/scripts.zip
-uint8_t* readCardScriptFromLocalZip(const std::string& bare, int* slen) {
-    g_scriptsZipLocal.ensureOpen(g_scriptsZipPath);
-    const ZipEntryRef* ref = g_scriptsZipLocal.findScript(bare);
-    if (ref == nullptr)
-        return nullptr;
-    const int n = g_scriptsZipLocal.read(*ref, g_scriptBuffer, sizeof g_scriptBuffer);
-    if (n < 0)
-        return nullptr;
-    *slen = n;
-    return g_scriptBuffer;
-}
 // ES：非卡片脚本 expansions 散文件
 bool readNonCardScriptFromExpansionLoose(const std::string& rel, int* slen) {
     char full[1024];
@@ -906,7 +890,7 @@ bool readSingleScriptFromAssets(const std::string& rel, int* slen) {
 
 // 把 "./script/c1.lua" / "./single/x.lua" 解析为可读来源。
 // 各来源已封装为独立方法，统一优先级由下方调用顺序决定（高→低）：
-// 卡片脚本 ES ＞ EZ ＞ RS ＞ A ＞ RZ；非卡片脚本 ES ＞ RS ＞ A。
+// 卡片脚本 ES ＞ EZ ＞ RS ＞ A；非卡片脚本 ES ＞ RS ＞ A。用户扩展统一放 expansions/。
 uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
     if (!scriptPath || g_rootPath.empty())
         return nullptr;
@@ -920,7 +904,7 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
     std::lock_guard<std::mutex> guard(g_scriptMutex);
     if (cardScript) {
         const std::string bare(rel.substr(7));
-        // 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A ＞ RZ）
+        // 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A）
         if (readCardScriptFromExpansionLoose(rel, slen))
             return g_scriptBuffer;
         if (uint8_t* data = readCardScriptFromPackArchives(bare, slen))
@@ -928,8 +912,6 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
         if (readCardScriptFromMainLoose(rel, slen))
             return g_scriptBuffer;
         if (uint8_t* data = readCardScriptFromAssetsZip(bare, slen))
-            return data;
-        if (uint8_t* data = readCardScriptFromLocalZip(bare, slen))
             return data;
         return nullptr;
     }
@@ -1288,9 +1270,7 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeInit(JNIEnv* env, jclass /*c
     const char* rp = env->GetStringUTFChars(rootPath, nullptr);
     g_rootPath = rp ? rp : "";
     if (rp) env->ReleaseStringUTFChars(rootPath, rp);
-    // 主脚本档案本地兜底路径（asset 不可用时回落）；主源为 assets/data/scripts.zip，
-    // 索引由首次读脚本时懒建（ensureOpen/ensureOpenAsset 自查），拷贝晚于本次 init 也不会错过新档案
-    g_scriptsZipPath = g_rootPath.empty() ? std::string() : g_rootPath + "/scripts.zip";
+    // 主脚本档案 assets/data/scripts.zip 的索引由首次读脚本时懒建（ensureOpenAsset 自查）
 
     g_cardData.clear();
     jsize n = cdbPaths ? env->GetArrayLength(cdbPaths) : 0;
