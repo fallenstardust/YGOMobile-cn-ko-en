@@ -9,7 +9,8 @@
 //      规避 Mono.Data.Sqlite 强类型 GetInt32/GetString 遇 NULL 直接抛异常。
 //   4. 使用索引器赋值 _cards[id] = card 代替 Dictionary.Add，
 //      允许多库顺序覆盖而不抛"重复键"异常。
-//   5. 单个扩展库加载失败只跳过该库并输出日志，不阻断其余来源初始化。
+//   5. 单个库先读入局部字典，完整成功后才合并；全部库完成后一次性替换 _cards，
+//      读取中途失败不留部分覆盖，重初始化也不影响运行中 bot 读旧表。
 //   6. 主键列名回退：极旧 schema 的扩展库用 datas._id 而非 datas.id（与 Java 侧
 //      CardManager.readAllCards 同一回退口径），首选 id 报错时改读 _id，
 //      避免整包被静默跳过导致该包卡片在 Deck.Load 里丢卡。
@@ -29,7 +30,7 @@ namespace YGOSharp.OCGWrapper
     /// </summary>
     public static class NamedCardsManager
     {
-        private static Dictionary<int, NamedCard> _cards;
+        private static volatile Dictionary<int, NamedCard> _cards;
 
         /// <summary>加载单个 cdb，保持与上游接口兼容。</summary>
         public static void Init(string databaseFullPath)
@@ -43,14 +44,17 @@ namespace YGOSharp.OCGWrapper
         /// </summary>
         public static void Init(string[] databaseFullPaths)
         {
-            _cards = new Dictionary<int, NamedCard>();
+            var cards = new Dictionary<int, NamedCard>();
             bool anyLoaded = false;
             foreach (string path in databaseFullPaths)
             {
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
                 try
                 {
-                    LoadFromDatabase(path);
+                    var dbCards = new Dictionary<int, NamedCard>();
+                    LoadFromDatabase(path, dbCards);
+                    foreach (var kv in dbCards)
+                        cards[kv.Key] = kv.Value;
                     anyLoaded = true;
                 }
                 catch (Exception ex)
@@ -62,6 +66,7 @@ namespace YGOSharp.OCGWrapper
             if (!anyLoaded)
                 throw new Exception(
                     "Could not initialize the cards database: no valid file found.");
+            _cards = cards;
         }
 
         internal static NamedCard GetCard(int id)
@@ -75,11 +80,12 @@ namespace YGOSharp.OCGWrapper
         }
 
         /// <summary>
-        /// 打开单个 cdb，用 LEFT JOIN + COALESCE 读取全部卡片并覆盖写入 _cards 字典。
+        /// 打开单个 cdb，用 LEFT JOIN + COALESCE 读取全部卡片并写入给定字典（仅完整读完返回，
+        /// 异常时由上层丢弃整个字典，不留部分行）。
         /// 主键列名在 cdb 之间不统一（新库 datas.id，更旧的扩展库 datas._id），
         /// 按 id 读取抛异常且尚未读到任何行时改用 _id 重试。
         /// </summary>
-        private static void LoadFromDatabase(string databaseFullPath)
+        private static void LoadFromDatabase(string databaseFullPath, Dictionary<int, NamedCard> target)
         {
             using (SqliteConnection connection = CardsManager.CreateConnection(databaseFullPath))
             {
@@ -88,7 +94,7 @@ namespace YGOSharp.OCGWrapper
                 int loaded;
                 try
                 {
-                    loaded = ReadAll(connection, "id", ref rows);
+                    loaded = ReadAll(connection, "id", target, ref rows);
                 }
                 catch (Exception ex)
                 {
@@ -97,18 +103,20 @@ namespace YGOSharp.OCGWrapper
                         throw;
                     WindBot.Logger.WriteLine("NamedCardsManager: '" + Path.GetFileName(databaseFullPath)
                         + "' 无 datas.id，按 _id 重试：" + ex.Message);
-                    loaded = ReadAll(connection, "_id", ref rows);
+                    target.Clear();
+                    loaded = ReadAll(connection, "_id", target, ref rows);
                 }
                 // 用 WriteLine 而非 DebugWriteLine：后者整体 #if DEBUG，Release 的 AOT 包里是空方法，
                 // 而每库入库条数正是定位“扩展卡缺失”到底断在哪个库的关键线索
                 WindBot.Logger.WriteLine("NamedCardsManager: '" + Path.GetFileName(databaseFullPath)
-                    + "' 入库 " + loaded + " 张，累计 " + _cards.Count + " 张");
+                    + "' 入库 " + loaded + " 张");
             }
         }
 
         /// <summary>按给定主键列名读完整张 datas 并写入字典；rows 同步跟踪已入库行数，
         /// 供调用方区分"列不存在"与"读到一半失败"。</summary>
-        private static int ReadAll(SqliteConnection connection, string idColumn, ref int rows)
+        private static int ReadAll(SqliteConnection connection, string idColumn,
+            Dictionary<int, NamedCard> target, ref int rows)
         {
             rows = 0;
             using (IDbCommand command = new SqliteCommand(BuildSelect(idColumn), connection))
@@ -117,7 +125,7 @@ namespace YGOSharp.OCGWrapper
                 {
                     while (reader.Read())
                     {
-                        LoadCard(reader);
+                        LoadCard(reader, target);
                         rows++;
                     }
                 }
@@ -151,10 +159,10 @@ namespace YGOSharp.OCGWrapper
         /// <summary>
         /// 从当前行构造 NamedCard 并以索引器写入字典（同 ID 覆盖，不抛重复键异常）。
         /// </summary>
-        private static void LoadCard(IDataRecord reader)
+        private static void LoadCard(IDataRecord reader, Dictionary<int, NamedCard> target)
         {
             NamedCard card = new NamedCard(reader);
-            _cards[card.Id] = card;
+            target[card.Id] = card;
         }
     }
 }

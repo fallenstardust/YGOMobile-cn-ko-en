@@ -233,21 +233,20 @@ public class CardManager {
                             try {
                                 extracted = readZipCdb(file.getAbsolutePath());
                                 for (File file1 : extracted) {
-                                    count = readAllCards(file1, map);
+                                    mergeExpansionCdb(file1, map);
                                 }
                             } catch (Exception e) {
                                 Log.e(TAG, "读取压缩包错误" + e);
                             } finally {
                                 deleteTempFiles(extracted);
                             }
-                            Log.i(TAG, "load " + count + " cdb:" + file);
+                            Log.i(TAG, "load pack cdb:" + file);
                         }
                     }
                     //2.最后读 expansions 散 cdb（最高优先级，覆盖全部同名卡）
                     for (File file : files) {
                         if (file.getName().toLowerCase(Locale.ROOT).endsWith(".cdb")) {
-                            count = readAllCards(file, map);
-                            Log.i(TAG, "load " + count + " cdb:" + file);
+                            mergeExpansionCdb(file, map);
                         }
                     }
                 }
@@ -261,6 +260,20 @@ public class CardManager {
             buildAliasCards();
         }
         return true;
+    }
+
+    /** 单个扩展库先读进局部表，完整读成功才合并进总表，失败整库跳过不留部分覆盖 */
+    private void mergeExpansionCdb(File cdbFile, SparseArray<Card> map) {
+        SparseArray<Card> part = new SparseArray<>();
+        int count = readAllCards(cdbFile, part);
+        if (count < 0) {
+            Log.w(TAG, "skip broken expansion cdb: " + cdbFile);
+            return;
+        }
+        for (int i = 0; i < part.size(); i++) {
+            map.put(part.keyAt(i), part.valueAt(i));
+        }
+        Log.i(TAG, "load " + count + " cdb:" + cdbFile);
     }
 
     /**
@@ -425,8 +438,8 @@ public class CardManager {
                 } while (reader.moveToNext());
             }
         } catch (Throwable e) {
-            e.printStackTrace();
-            Log.e(TAG, "read cards " + file, e);
+            Log.e(TAG, "read cards failed, discard partial result: " + file, e);
+            return -1;
         } finally {
             IOUtils.close(reader);
             IOUtils.close(db);
