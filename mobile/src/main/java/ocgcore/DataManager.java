@@ -83,12 +83,15 @@ public class DataManager {
     }
 
     /**
-     * 卡数据是否真正加载完成。旧实现在开始加载前就置 mInit=true，并发调用者（如回放线程）
-     * 会误判数据就绪，在 CardManager 清空/重建卡表的半途读到空壳卡；现在仅在全部加载
-     * 完成后置位，并用 loadLock 串行化整个加载过程（force 重加载期间等待者同样被阻）。
+     * 卡数据是否完成过首次加载。四个管理器均为完整构建后原子替换快照，force 重载期间
+     * 旧数据依然完整可读，因此保持 mLoaded=true 不清零；仅首次加载期间为 false。
      */
     private volatile boolean mLoaded;
     private final Object loadLock = new Object();
+    private final Object mAsyncLock = new Object();
+    private boolean mAsyncRunning;
+    private boolean mAsyncPending;
+    private boolean mAsyncPendingForce;
 
     /**
      * 加载卡库与配置。
@@ -102,7 +105,6 @@ public class DataManager {
                 return true;
             }
             boolean wasLoaded = mLoaded;
-            mLoaded = false;    // force 重载：加载期间就绪标志回落，等待者不会读到半途卡表
             boolean cardsOk = mCardManager.loadCards();
             if (cardsOk) {
                 mStringManager.load();
@@ -121,20 +123,40 @@ public class DataManager {
     }
 
     /**
-     * 后台线程异步重载卡库（不阻塞 UI 线程）。并发调用由 {@link #loadLock} 串行化，
-     * 已加载且 force=false 时第二个调用会直接返回。
+     * 后台线程异步重载卡库（不阻塞 UI 线程）。同一时刻最多只有一个异步工作线程：
+     * 运行期间到达的重复请求只记一次后续补跑并合并 force 标记，避免连续切换扩展设置堆叠全量重载。
      */
     public void loadAsync(final boolean force) {
+        synchronized (mAsyncLock) {
+            if (mAsyncRunning) {
+                mAsyncPending = true;
+                mAsyncPendingForce |= force;
+                return;
+            }
+            mAsyncRunning = true;
+        }
         Thread thread = new Thread(() -> {
-            if (!load(force)) {
-                Log.w(TAG, "loadAsync failed (force=" + force + ")");
+            boolean curForce = force;
+            while (true) {
+                if (!load(curForce)) {
+                    Log.w(TAG, "loadAsync failed (force=" + curForce + ")");
+                }
+                synchronized (mAsyncLock) {
+                    if (!mAsyncPending) {
+                        mAsyncRunning = false;
+                        return;
+                    }
+                    curForce = mAsyncPendingForce;
+                    mAsyncPending = false;
+                    mAsyncPendingForce = false;
+                }
             }
         }, "DataManager-LoadAsync");
         thread.setDaemon(true);
         thread.start();
     }
 
-    /** 卡数据是否已完成一次加载（force 重载期间为 false） */
+    /** 卡数据是否已完成首次加载（force 重载期间保持 true，读者读旧快照） */
     public boolean isDataLoaded() {
         return mLoaded;
     }

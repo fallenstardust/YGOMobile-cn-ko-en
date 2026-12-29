@@ -28,7 +28,6 @@ import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.GameApplication;
 import cn.garymb.ygomobile.loader.CardLoader;
-import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.IOUtils;
 import ocgcore.data.Card;
@@ -36,37 +35,38 @@ import ocgcore.data.Card;
 public class PackManager implements Closeable {
     private static final String TAG = PackManager.class.getSimpleName();
     private static final PackManager sPackManager = new PackManager();
-    private final List<Map.Entry<String, List<Integer>>> packList = new ArrayList<>();
+    // volatile 引用：load 在临时实例完整构建后一次性替换，旧容器发布后不再原地修改
+    private volatile List<Map.Entry<String, List<Integer>>> packList = new ArrayList<>();
     /**
      * 卡号 → 最早发售日期。日期取自卡包 ydk 的文件名前缀（形如 “2024-04-01 1205.ydk”），
      * 同一张卡在多个包复刻时只留最早的那次；
      * “2024-misc.ydk”这类整年零散包只知道年份，按 {@code yyyy0001} 编码（月份位为 0）。
      * 不在任何卡包里的卡没有记录（查询时不保留）。
      */
-    private final Map<Integer, Integer> cardReleaseDates = new ConcurrentHashMap<>();
+    private volatile Map<Integer, Integer> cardReleaseDates = new ConcurrentHashMap<>();
     /**
      * 卡号 → 最早发售日期（{@code yyyyMMdd}），取自内置 pack.db.sql 总表：这是日期查询的
      * <b>首选来源</b>，逐卡精确到日，解决了 ydk 文件名里 {@code xxxx-misc} 只能知道年份的问题。
      * 同一张卡在多个包复刻时只留最早那次；{@link #cardReleaseDates}（ydk 推的）仅作 sql
      * 未收录卡（如扩展包独有卡）的兜底。
      */
-    private final Map<Integer, Integer> sqlCardReleaseDates = new ConcurrentHashMap<>();
+    private volatile Map<Integer, Integer> sqlCardReleaseDates = new ConcurrentHashMap<>();
     /**
      * 卡号 → 最初那次发售所属的真实卡包名（pack.db.sql 的包名列）：与 {@link #sqlCardReleaseDates}
      * 同一次最早记录写入，供卡详情“发售日期 + 包名”展示。只知年份/未入 sql 的卡无记录。
      */
-    private final Map<Integer, String> sqlCardFirstPack = new ConcurrentHashMap<>();
+    private volatile Map<Integer, String> sqlCardFirstPack = new ConcurrentHashMap<>();
     /**
      * 全部卡包的发售日期节点（yyyyMMdd，升序去重）：搜索结果的时间轴就按这些节点吸附滑动，
      * 首尾节点即时间轴跨度。节点同时来自 pack.db.sql 与卡包 ydk 文件名，
      * 只知年份的 ydk 包按当年 1 月 1 日入节点。
      */
-    private final NavigableSet<Integer> releaseDateNodes = new ConcurrentSkipListSet<>();
+    private volatile NavigableSet<Integer> releaseDateNodes = new ConcurrentSkipListSet<>();
     /**
      * 发售日期（yyyyMMdd，已归一）→ 当天发售的卡包名（sql 取包名列，ydk 取文件名去掉日期前缀）。
      * 日历里可选日期下方的小字用；同一天有多个包就按顺序存多个
      */
-    private final Map<Integer, List<String>> packNamesByDate = new ConcurrentHashMap<>();
+    private volatile Map<Integer, List<String>> packNamesByDate = new ConcurrentHashMap<>();
 
     public static PackManager get() {
         return sPackManager;
@@ -94,31 +94,31 @@ public class PackManager implements Closeable {
 
     @Override
     public void close() {
-        // 如果有需要清理的资源，在这里处理
-        packList.clear();
-        cardReleaseDates.clear();
-        sqlCardReleaseDates.clear();
-        sqlCardFirstPack.clear();
-        releaseDateNodes.clear();
-        packNamesByDate.clear();
+        packList = new ArrayList<>();
+        cardReleaseDates = new ConcurrentHashMap<>();
+        sqlCardReleaseDates = new ConcurrentHashMap<>();
+        sqlCardFirstPack = new ConcurrentHashMap<>();
+        releaseDateNodes = new ConcurrentSkipListSet<>();
+        packNamesByDate = new ConcurrentHashMap<>();
     }
 
-    public boolean load() {
-        packList.clear();
-        cardReleaseDates.clear();
-        sqlCardReleaseDates.clear();
-        sqlCardFirstPack.clear();
-        releaseDateNodes.clear();
-        packNamesByDate.clear();
+    public synchronized boolean load() {
+        PackManager tmp = new PackManager();
         // 先同步读内置 pack.db.sql 建立逐卡精确发售日总表（日期查询的首选来源）
-        boolean rsSql = loadPackReleaseSql();
+        boolean rsSql = tmp.loadPackReleaseSql();
         // 用户确认：主卡包 ydk 不再拷贝到 files/ygocore/pack，Java UI 直读
         // asset:data/pack 下的 ydk（与 native 侧 pics.zip / scripts.zip / cards.cdb /
         // strings.conf / bot.conf / single 一致的 asset 直读口径）
-        boolean rs1 = loadAssetPackDir();
-        boolean rs2 = loadFile(AppsSettings.get().getExpansionsPath() + "/" + Constants.CORE_PACK_PATH);
+        boolean rs1 = tmp.loadAssetPackDir();
+        boolean rs2 = tmp.loadFile(AppsSettings.get().getExpansionsPath() + "/" + Constants.CORE_PACK_PATH);
         // 卡包 ydk 不再解压到 cacheDeck：就地读 expansions 下 zip/ypk 里的 pack/*.ydk
-        boolean rs3 = loadArchivePackYdks();
+        boolean rs3 = tmp.loadArchivePackYdks();
+        packList = tmp.packList;
+        cardReleaseDates = tmp.cardReleaseDates;
+        sqlCardReleaseDates = tmp.sqlCardReleaseDates;
+        sqlCardFirstPack = tmp.sqlCardFirstPack;
+        releaseDateNodes = tmp.releaseDateNodes;
+        packNamesByDate = tmp.packNamesByDate;
         return rsSql && rs1 && rs2 && rs3;
     }
 
@@ -323,24 +323,19 @@ public class PackManager implements Closeable {
             return false;
         }
 
-        VUiKit.defer().when(() -> {
-            for (File packYdk : fileList) {
-                if (packYdk.isFile() && packYdk.getName().endsWith(Constants.YDK_FILE_EX)) {
-                    try {
-                        processFile(packYdk);
-                    } catch (IOException e) {
-                        Log.e(TAG, "Error processing file: " + packYdk.getAbsolutePath(), e);
-                    }
+        // 在当前后台加载线程内同步读完，避免 load() 返回后仍异步往 packList 追加半成品数据
+        int loaded = 0;
+        for (File packYdk : fileList) {
+            if (packYdk.isFile() && packYdk.getName().endsWith(Constants.YDK_FILE_EX)) {
+                try {
+                    processFile(packYdk);
+                    loaded++;
+                } catch (IOException e) {
+                    Log.e(TAG, "Error processing file: " + packYdk.getAbsolutePath(), e);
                 }
             }
-            return packList;
-        }).done((list) -> {
-            Log.i(TAG, "pack: Loaded " + list.size() + " files.");
-            //Log.i(TAG, toString()); // 在异步任务完成后打印packList
-        }).fail((error) -> {
-            Log.e(TAG, "Error loading files: " + error.getMessage());
-        });
-
+        }
+        Log.i(TAG, "pack: Loaded " + loaded + " files from " + path);
         return true;
     }
 
@@ -397,8 +392,7 @@ public class PackManager implements Closeable {
 
     /**
      * 记下卡号的最早发售日期（同卡多包复刻只留最早的一次）。
-     * 加载走的是后台线程（实体目录由 VUiKit.defer 异步读、压缩包同步读），
-     * 所以这里既用并发容器也用同步方法兜住两个加载线的同时写入
+     * 加载在 load() 的后台线程内同步完成，仍用并发容器 + 同步方法防止外部并发调用冲突
      */
     private synchronized void recordReleaseDate(int code, int date) {
         Integer old = cardReleaseDates.get(code);
@@ -501,11 +495,10 @@ public class PackManager implements Closeable {
      * sql 逐卡精确到日；ydk 只知年份的包按当年 1 月 1 日入节点。都还没读到时返回空数组。
      */
     public int[] getReleaseDateNodes() {
-        int[] nodes = new int[releaseDateNodes.size()];
+        NavigableSet<Integer> current = releaseDateNodes;
+        int[] nodes = new int[current.size()];
         int i = 0;
-        // 载入线程随时还在往节点集里补新节点，弱一致迭代器可能给出比 size() 更多的元素，
-        // 这里按数组容量截断，宁可少一个节点也不越界
-        for (Integer date : releaseDateNodes) {
+        for (Integer date : current) {
             if (i >= nodes.length) {
                 break;
             }

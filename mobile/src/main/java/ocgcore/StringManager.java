@@ -40,10 +40,11 @@ public class StringManager implements Closeable {
     private static final String PRE_COUNTER = "!counter";
     /** strings.conf "!victory %x" 段（对齐 data_manager.cpp ReadStringConfLine 的 _victoryStrings） */
     private static final String PRE_VICTORY = "!victory";
-    private final SparseArray<String> mSystem = new SparseArray<>();
-    private final SparseArray<String> mCounter = new SparseArray<>();
-    private final SparseArray<String> mVictory = new SparseArray<>();
-    private final List<CardSet> mCardSets = new ArrayList<>();
+    // volatile 引用：load 在临时实例完整构建后一次性替换，旧容器发布后不再原地修改
+    private volatile SparseArray<String> mSystem = new SparseArray<>();
+    private volatile SparseArray<String> mCounter = new SparseArray<>();
+    private volatile SparseArray<String> mVictory = new SparseArray<>();
+    private volatile List<CardSet> mCardSets = new ArrayList<>();
 
     public StringManager() {
 
@@ -51,10 +52,10 @@ public class StringManager implements Closeable {
 
     @Override
     public void close() {
-        mSystem.clear();
-        mCounter.clear();
-        mVictory.clear();
-        mCardSets.clear();
+        mSystem = new SparseArray<>();
+        mCounter = new SparseArray<>();
+        mVictory = new SparseArray<>();
+        mCardSets = new ArrayList<>();
     }
 
     /**
@@ -62,19 +63,20 @@ public class StringManager implements Closeable {
      * > RS(资源目录 strings.conf) > A(assets 内置)。
      * 逐条 put 后写覆盖，因此按 低→高 顺序调用各来源；调整优先级只需调整下面的调用顺序。
      */
-    public boolean load() {
-        mSystem.clear();
-        mCounter.clear();
-        mVictory.clear();
-        mCardSets.clear();
-        boolean assetOk = loadMainFromAssets();          // A
-        boolean localOk = loadMainFromLocal();           // RS
+    public synchronized boolean load() {
+        StringManager tmp = new StringManager();
+        boolean assetOk = tmp.loadMainFromAssets();          // A
+        boolean localOk = tmp.loadMainFromLocal();           // RS
         boolean packOk = true;
         boolean expansionOk = true;
         if (AppsSettings.get().isReadExpansions()) {
-            packOk = loadExpansionsArchivesStrings();    // EZ
-            expansionOk = loadExpansionsLooseStrings();  // ES
+            packOk = tmp.loadExpansionsArchivesStrings();    // EZ
+            expansionOk = tmp.loadExpansionsLooseStrings();  // ES
         }
+        mSystem = tmp.mSystem;
+        mCounter = tmp.mCounter;
+        mVictory = tmp.mVictory;
+        mCardSets = tmp.mCardSets;
         return (assetOk || localOk) && packOk && expansionOk;
     }
 
@@ -223,7 +225,7 @@ public class StringManager implements Closeable {
     }
 
     public List<CardSet> getCardSets() {
-        return mCardSets;
+        return new ArrayList<>(mCardSets);
     }
 
     public String getSetName(long key) {

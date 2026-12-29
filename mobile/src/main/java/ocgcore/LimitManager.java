@@ -38,17 +38,18 @@ public class LimitManager implements Closeable {
     /** 历史遗留的占位表名：{@code new LimitList()} 的默认名，本来就解析不到任何表，等同 N/A */
     private static final String LIMIT_NAME_PLACEHOLDER = "?";
     /* key为时间，如“2023.7” ，value为禁止卡、限制卡、准限制卡的列表 */
-    private final Map<String, LimitList> mLimitLists = new HashMap<>();
+    // volatile 引用：load 在临时实例完整构建后一次性替换，旧容器发布后不再原地修改
+    private volatile Map<String, LimitList> mLimitLists = new HashMap<>();
     // Genesys禁卡表单独整合为一个列表
-    private final Map<String, LimitList> mGenesys_LimitLists = new HashMap<>();
+    private volatile Map<String, LimitList> mGenesys_LimitLists = new HashMap<>();
     /* 只存储key的列表，其元素形如“2023.7” */
-    private final List<String> mLimitNames = new ArrayList<>();
-    private final List<String> mGenesys_LimitNames = new ArrayList<>();
-    private int mCount;
-    private int mGenesys_Count;
+    private volatile List<String> mLimitNames = new ArrayList<>();
+    private volatile List<String> mGenesys_LimitNames = new ArrayList<>();
+    private volatile int mCount;
+    private volatile int mGenesys_Count;
     /** 无禁限（N/A）空表的兜底引用：禁卡表目录还没加载出来时也能把 N/A 解析成空表 */
-    private LimitList mNaLimit;
-    private LimitList mNaGenesysLimit;
+    private volatile LimitList mNaLimit;
+    private volatile LimitList mNaGenesysLimit;
 
     public LimitManager() {
 
@@ -56,10 +57,12 @@ public class LimitManager implements Closeable {
 
     @Override
     public void close() {
-        mLimitNames.clear();
-        mGenesys_LimitNames.clear();
-        mLimitLists.clear();
-        mGenesys_LimitLists.clear();
+        mLimitNames = new ArrayList<>();
+        mGenesys_LimitNames = new ArrayList<>();
+        mLimitLists = new HashMap<>();
+        mGenesys_LimitLists = new HashMap<>();
+        mCount = 0;
+        mGenesys_Count = 0;
         mNaLimit = null;
         mNaGenesysLimit = null;
     }
@@ -72,17 +75,17 @@ public class LimitManager implements Closeable {
     }
 
     public Map<String, LimitList> getLimitLists() {
-        return mLimitLists;
+        return new HashMap<>(mLimitLists);
     }
     public Map<String, LimitList> getGenesys_LimitLists() {
-        return mGenesys_LimitLists;
+        return new HashMap<>(mGenesys_LimitLists);
     }
 
     public List<String> getLimitNames() {
-        return mLimitNames;
+        return new ArrayList<>(mLimitNames);
     }
     public List<String> getGenesysLimitNames() {
-        return mGenesys_LimitNames;
+        return new ArrayList<>(mGenesys_LimitNames);
     }
 
     public LimitList getLimit(String name) {
@@ -285,34 +288,38 @@ public class LimitManager implements Closeable {
      * > RS(资源目录 lflist.conf) > A(assets 内置)。
      * 同名表后写覆盖（map put），因此按 低→高 顺序调用各来源；调整优先级只需调整下面的调用顺序。
      */
-    public boolean load() {
-        // 清理旧数据，不让缓存干扰读取结果
-        mLimitLists.clear();
-        mLimitNames.clear();
-        mGenesys_LimitLists.clear();
-        mGenesys_LimitNames.clear();
-        boolean assetOk = loadMainLimitFromAssets();     // A
-        boolean localOk = loadMainLimitFromLocal();      // RS
+    public synchronized boolean load() {
+        LimitManager tmp = new LimitManager();
+        boolean assetOk = tmp.loadMainLimitFromAssets();     // A
+        boolean localOk = tmp.loadMainLimitFromLocal();      // RS
         boolean packOk = true;
         boolean looseOk = true;
         if (AppsSettings.get().isReadExpansions()) {
-            packOk = loadExpansionLimitArchives();       // EZ
-            looseOk = loadExpansionLimitLooseFiles();    // ES
+            packOk = tmp.loadExpansionLimitArchives();       // EZ
+            looseOk = tmp.loadExpansionLimitLooseFiles();    // ES
         }
 
         // 添加一个空卡表N/A（为了和ygopro显示一致才这么写） 无禁限
-        mLimitLists.put(LIMIT_NAME_NA, newNaLimit(false));
-        mGenesys_LimitLists.put(LIMIT_NAME_NA, newNaLimit(true));
+        tmp.mLimitLists.put(LIMIT_NAME_NA, tmp.newNaLimit(false));
+        tmp.mGenesys_LimitLists.put(LIMIT_NAME_NA, tmp.newNaLimit(true));
         // N/A作为"无禁限"选项追加到名称列表末尾（供下拉菜单选择，不影响getTopLimit默认禁卡表）
-        if (!mLimitNames.contains(LIMIT_NAME_NA)) {
-            mLimitNames.add(LIMIT_NAME_NA);
+        if (!tmp.mLimitNames.contains(LIMIT_NAME_NA)) {
+            tmp.mLimitNames.add(LIMIT_NAME_NA);
         }
-        if (!mGenesys_LimitNames.contains(LIMIT_NAME_NA)) {
-            mGenesys_LimitNames.add(LIMIT_NAME_NA);
+        if (!tmp.mGenesys_LimitNames.contains(LIMIT_NAME_NA)) {
+            tmp.mGenesys_LimitNames.add(LIMIT_NAME_NA);
         }
         // 计数与名称列表保持一致，避免数量与列表长度不一致导致越界
-        mCount = mLimitNames.size();
-        mGenesys_Count = mGenesys_LimitNames.size();
+        tmp.mCount = tmp.mLimitNames.size();
+        tmp.mGenesys_Count = tmp.mGenesys_LimitNames.size();
+        mLimitLists = tmp.mLimitLists;
+        mGenesys_LimitLists = tmp.mGenesys_LimitLists;
+        mLimitNames = tmp.mLimitNames;
+        mGenesys_LimitNames = tmp.mGenesys_LimitNames;
+        mCount = tmp.mCount;
+        mGenesys_Count = tmp.mGenesys_Count;
+        mNaLimit = tmp.mNaLimit;
+        mNaGenesysLimit = tmp.mNaGenesysLimit;
         return (assetOk || localOk) && packOk && looseOk;
     }
 
