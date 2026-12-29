@@ -264,9 +264,9 @@ public class CardManager {
         attachMultiLangCardTexts(map);
         // 在 buildAliasCards 前编码快照，避免 getCard 把 Unknown 空壳塞入后污染引擎/AI 卡表
         CardSnapshot snapshot = CardSnapshot.fromCards(map);
-        // 须在快照之后：先行卡与正式卡同名只用于界面与组卡，引擎/AI 用卡库原样的数据
-        PreReleaseCodes.nameCards(map);
         synchronized (this) {
+            // 须在快照之后：先行卡与正式卡同名只用于界面与组卡，引擎/AI 用卡库原样的数据
+            PreReleaseCodes.nameCards(map);
             cardDataHashMap = map;   // volatile 整表发布（与 getCard 同一把锁，发布后别名计算期间无并发写）
             cardSnapshot = snapshot;
             buildAliasCards();
@@ -286,6 +286,11 @@ public class CardManager {
             map.put(part.keyAt(i), part.valueAt(i));
         }
         Log.i(TAG, "load " + count + " cdb:" + cdbFile);
+    }
+
+    /** 先行号对照表更新之后：它与卡库各自加载，先后不定 */
+    public synchronized void onPreReleaseCodes() {
+        PreReleaseCodes.nameCards(cardDataHashMap);
     }
 
     /**

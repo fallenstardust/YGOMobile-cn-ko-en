@@ -845,8 +845,8 @@ public class GameEngine {
         gameActions.sendDeclaredCard(code);
     }
 
-    public void onServerNotice() {
-        gameActions.onServerNotice();
+    public void onChat(String message) {
+        gameActions.onChat(message);
     }
 
     public void sendResponse(byte[] responseData) {

@@ -51,6 +51,9 @@ public final class ClassicCodes {
             case "deckRefused":
                 // values：不认识的卡号 -> 要重发的卡组，空为没有可换的
                 return array(codes.deckRefused(values[0]));
+            case "notReady":
+                codes.notReady();
+                return new int[0];
             case "newDuel":
                 codes.newDuel();
                 return new int[0];
@@ -68,9 +71,15 @@ public final class ClassicCodes {
                 }
                 return new int[]{codes.declareAsked(question, values[0] != 0)};
             }
-            case "notice":
-                codes.notice();
+            case "chat": {
+                // values：聊天内容的每个字符
+                StringBuilder message = new StringBuilder(values.length);
+                for (int c : values) {
+                    message.append((char) c);
+                }
+                codes.chat(message.toString());
                 return new int[0];
+            }
             case "answering":
                 codes.answering();
                 return new int[0];

@@ -632,7 +632,8 @@ public class ConnectionManager {
 
     /** 本次入房的服务器，「地址:端口」 */
     String serverAddress() {
-        return resumeHost + ":" + resumePort;
+        // 本机开房时 resumeHost 还是上一台服务器的
+        return isLocalHostedRoom() ? "127.0.0.1" : resumeHost + ":" + resumePort;
     }
 
     /** 本轮重连的截止时间（超过即放弃）。 */

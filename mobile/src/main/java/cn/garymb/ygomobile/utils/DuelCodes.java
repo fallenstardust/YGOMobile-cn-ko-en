@@ -46,9 +46,8 @@ public final class DuelCodes {
      * @return 要发出的卡组，顺序不变
      */
     public synchronized List<Integer> deck(String address, long now, List<Integer> codes) {
-        if (server == null) {
-            server = new ServerCodes(cards.get(), store.load());
-        }
+        // 每次重新读取：两种对局界面在不同进程里，另一个可能已写入新的记录；对照表也可能更新过
+        server = new ServerCodes(cards.get(), store.load());
         server.begin(address, now);
         // 重启应用后回到对局时，发出的卡组须与服务器保存的一致；下次提交卡组也用得上
         store.save(server.toString());
@@ -66,7 +65,12 @@ public final class DuelCodes {
         return again ? server.toSend(deck) : null;
     }
 
-    /** 新的一局，可能在另一台服务器上 */
+    /** 玩家取消了准备：之后才到的拒绝不再自动重发，否则又变回已准备 */
+    public synchronized void notReady() {
+        deck = null;
+    }
+
+    /** 一局开始或结束：可能换了服务器，尚无结果的宣言不算被收下 */
     public synchronized void newDuel() {
         declared = null;
     }
@@ -136,9 +140,11 @@ public final class DuelCodes {
         return now == 0 ? WAIT : now;
     }
 
-    /** 收到服务器自己的聊天提示 */
-    public synchronized void notice() {
-        declared().notice();
+    /** 收到聊天 */
+    public synchronized void chat(String message) {
+        if (DeclaredCard.isRefusal(message)) {
+            declared().notice();
+        }
     }
 
     /** 即将发出应答（不限于宣言） */

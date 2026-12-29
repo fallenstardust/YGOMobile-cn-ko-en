@@ -2,6 +2,7 @@ package cn.garymb.ygomobile.utils;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -74,7 +75,7 @@ public class ClassicCodesTest {
         assertEquals("a new question is the player's", 0, one("declareAsked", QUESTION));
         assertEquals(A, one("declare", B, 0));
         codes.ask("answering", "", NONE);
-        codes.ask("notice", "", NONE);
+        chat("[Server]: 你的操作不符合规则。");
         assertEquals(DuelCodes.WAIT, one("declareAsked", QUESTION));
         assertEquals(B, one("timerConfirmed"));
         codes.ask("answering", "", NONE);
@@ -98,9 +99,79 @@ public class ClassicCodesTest {
         assertEquals(B, one("declareRefused", 1));
         codes.ask("answering", "", NONE);
         assertEquals("both refused", 0, one("declareRefused", 1));
+    }
 
+    @Test
+    public void withoutATimeLimitNothingWaits() {
+        codes.ask("deck", "s:1", new int[]{N});
         assertEquals(0, one("declareAsked", UNTIMED_QUESTION));
-        assertEquals("no time limit", B, one("declare", B, 0) == A ? one("declareRefused", 0) : B);
+        assertEquals(A, one("declare", B, 0));
+        codes.ask("answering", "", NONE);
+        assertEquals(B, one("declareRefused", 0));
+    }
+
+    private void chat(String message) {
+        codes.ask("chat", "", message.chars().toArray());
+    }
+
+    /** 「マアト」用同一询问连问，其间旁观者说话或服务器有别的提示 */
+    @Test
+    public void otherChatIsNotARefusal() {
+        codes.ask("deck", "s:1", new int[]{N});
+        String before = saved[0];
+        for (String message : new String[]{"你的操作不符合规则。", "[Server]: bob 加入了观战", "hello", ""}) {
+            codes.ask("newDuel", "", NONE);
+            assertEquals(0, one("declareAsked", QUESTION));
+            assertEquals(A, one("declare", B, 0));
+            codes.ask("answering", "", NONE);
+            chat(message);
+            assertEquals(message, 0, one("declareAsked", QUESTION));
+            assertEquals(before, saved[0]);
+        }
+        for (String message : new String[]{"你的操作第2次不符合规则。若违规操作5次，将被请出房间。",
+                "You have performed an illegal operation.", "貴方は不正行為を 2 回行っています。 "}) {
+            assertTrue(message, DeclaredCard.isRefusal("[Server]: " + message));
+        }
+    }
+
+    @Test
+    public void anAnswerWithoutResultTeachesNothing() {
+        codes.ask("deck", "s:1", new int[]{N});
+        codes.ask("newDuel", "", NONE);
+        one("declareAsked", QUESTION);
+        one("declare", B, 0);
+        assertEquals(B, one("declareRefused", 0));
+        codes.ask("deck", "s:2", new int[]{N});
+        String before = saved[0];
+        codes.ask("newDuel", "", NONE);
+        assertEquals(before, saved[0]);
+        assertEquals(A, one("declare", B, 0));
+    }
+
+    @Test
+    public void afterADeckRefusalTheOfficialCodeIsDeclaredFirst() {
+        codes.ask("deck", "s:1", new int[]{X});
+        codes.ask("deckRefused", "", new int[]{X});
+        codes.ask("newDuel", "", NONE);
+        assertEquals("the same pack", B, one("declare", A, 0));
+    }
+
+    @Test
+    public void notReadyStopsTheResend() {
+        codes.ask("deck", "s:1", new int[]{A});
+        codes.ask("notReady", "", NONE);
+        assertArrayEquals(NONE, codes.ask("deckRefused", "", new int[]{A}));
+    }
+
+    /** 新游戏 UI 与经典界面在两个进程里 */
+    @Test
+    public void bothScreensKeepEachOthersRecords() {
+        ClassicCodes other = start();
+        codes.ask("deck", "s:1", new int[]{N});
+        other.ask("deck", "s:2", new int[]{A});
+        other.ask("deckRefused", "", new int[]{A});
+        codes.ask("deck", "s:1", new int[]{N});
+        assertArrayEquals(new int[]{B}, codes.ask("deck", "s:2", new int[]{A}));
     }
 
     @Test

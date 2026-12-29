@@ -7,6 +7,7 @@
 #include "materials.h"
 #include "image_manager.h"
 #include "data_manager.h"
+#include "card_codes.h"
 #include "deck_manager.h"
 #include "duelclient.h"
 
@@ -1709,7 +1710,7 @@ void Game::DrawThumb(const CardDataC* cp, irr::core::vector2di pos, const LFList
 	if(!cp)
 		return;
 	auto code = cp->code;
-	auto lcode = cp->get_duel_code();
+	auto lcode = CardCodes::OfficialHere(cp->get_duel_code());
 
 	// 获取卡片纹理图像
 	irr::video::ITexture* img = imageManager.GetTextureThumb(code);

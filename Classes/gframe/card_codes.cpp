@@ -81,6 +81,9 @@ std::vector<int> CardCodes::Deck(const std::string& server, const std::vector<in
 std::vector<int> CardCodes::DeckRefused(uint32_t code) {
 	return Ask("deckRefused", { (int)code });
 }
+void CardCodes::NotReady() {
+	Ask("notReady");
+}
 void CardCodes::NewDuel() {
 	declaring = false;
 	Ask("newDuel");
@@ -97,9 +100,13 @@ int CardCodes::DeclareAsked(const unsigned char* question, size_t len, bool time
 	values.insert(values.end(), question, question + len);
 	return AskOne("declareAsked", values, 0);
 }
-void CardCodes::Notice() {
-	if(declaring)
-		Ask("notice");
+void CardCodes::Chat(const wchar_t* message) {
+	if(!declaring)
+		return;
+	std::vector<int> values;
+	for(; *message; ++message)
+		values.push_back(*message);
+	Ask("chat", values);
 }
 void CardCodes::Answering() {
 	if(declaring)

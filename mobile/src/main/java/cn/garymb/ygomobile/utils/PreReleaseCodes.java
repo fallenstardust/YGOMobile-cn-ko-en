@@ -5,7 +5,9 @@ import android.util.SparseArray;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
+import cn.garymb.ygomobile.AppsSettings;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 
@@ -31,13 +33,49 @@ public final class PreReleaseCodes {
     }
 
     /** 在线对照表（ver_code.json 的 pre_release_code）：先行号与正式号，按下标对应 */
-    public static synchronized void setOnline(List<Integer> temporary, List<Integer> official) {
-        Map<Integer, Integer> table = builtIn();
-        for (int i = 0; i < Math.min(temporary.size(), official.size()); i++) {
-            table.put(temporary.get(i), official.get(i));
+    public static void setOnline(List<Integer> temporary, List<Integer> official) {
+        synchronized (PreReleaseCodes.class) {
+            Map<Integer, Integer> table = new HashMap<>(table());
+            for (int i = 0; i < Math.min(temporary.size(), official.size()); i++) {
+                table.put(temporary.get(i), official.get(i));
+            }
+            sTable = table;
+            sCodes = null;
+            save(table);
         }
-        sTable = table;
-        sCodes = null;
+        DataManager.get().getCardManager().onPreReleaseCodes();
+    }
+
+    /**
+     * 在线对照表比内置多出的条目存在本机（先行号=正式号,...）：经典界面在另一个进程里，收不到在线对照表；
+     * 重启应用后回到对局时，也要在它下载完之前就能用。
+     */
+    private static final String KEY_SAVED = "pre_release_codes";
+
+    private static void save(Map<Integer, Integer> table) {
+        Map<Integer, Integer> builtIn = builtIn();
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, Integer> e : new TreeMap<>(table).entrySet()) {
+            if (!builtIn.containsKey(e.getKey())) {
+                sb.append(sb.length() == 0 ? "" : ",").append(e.getKey()).append('=').append(e.getValue());
+            }
+        }
+        AppsSettings.get().saveSettings(KEY_SAVED, sb.toString());
+    }
+
+    private static Map<Integer, Integer> saved() {
+        Map<Integer, Integer> table = new HashMap<>();
+        String saved = AppsSettings.get().getSettings(KEY_SAVED);
+        for (String pair : (saved == null ? "" : saved).split(",")) {
+            String[] codes = pair.split("=", -1);
+            try {
+                if (codes.length == 2) {
+                    table.put(Integer.parseInt(codes[0]), Integer.parseInt(codes[1]));
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return table;
     }
 
     /** 本机认识的卡号，见 {@link CardCodes#known(int)} */
@@ -67,8 +105,14 @@ public final class PreReleaseCodes {
     public static Map<Integer, Integer> table() {
         Map<Integer, Integer> table = sTable;
         if (table == null) {
-            table = builtIn();
-            sTable = table;
+            synchronized (PreReleaseCodes.class) {
+                if (sTable == null) {
+                    table = saved();
+                    table.putAll(builtIn());
+                    sTable = table;
+                }
+                table = sTable;
+            }
         }
         return table;
     }

@@ -28,6 +28,10 @@ public:
 	/** 服务器不认识卡组中的 code：应重发的卡组，空为没有可换的 */
 	static std::vector<int> DeckRefused(uint32_t code);
 
+	/** 玩家取消了准备 */
+	static void NotReady();
+
+	/** 一局开始或结束 */
 	static void NewDuel();
 	/** 玩家宣言了这张卡：要发出的卡号 */
 	static int Declare(int code, bool local);
@@ -35,8 +39,8 @@ public:
 	static int DeclareRefused(bool timed);
 	/** 收到宣言卡片的询问（不含消息类型），返回值同上 */
 	static int DeclareAsked(const unsigned char* question, size_t len, bool timed);
-	/** 收到服务器自己的聊天提示 */
-	static void Notice();
+	/** 收到聊天：srvpro 以提示加重发询问表示拒绝 */
+	static void Chat(const wchar_t* message);
 	/** 即将发出应答 */
 	static void Answering();
 	/** 已向服务器确认计时：现在要发的卡号，没有则为 0 */

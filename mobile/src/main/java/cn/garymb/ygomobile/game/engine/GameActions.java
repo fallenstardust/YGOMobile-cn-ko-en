@@ -110,9 +110,14 @@ public class GameActions {
         return redeclare(codes.declareAsked(question, timed()));
     }
 
-    /** 收到服务器自己的聊天提示 */
-    public void onServerNotice() {
-        codes.notice();
+    /** 收到聊天 */
+    public void onChat(String message) {
+        codes.chat(message);
+    }
+
+    /** 玩家取消了准备 */
+    public void onNotReady() {
+        codes.notReady();
     }
 
     /** 收到对局消息，在派发之前 */
@@ -122,9 +127,10 @@ public class GameActions {
             // srvpro 重发询问前会先重发它的提示
             return;
         }
-        codes.wentOn();
-        if (msgType == GameMessage.Start.value()) {
+        if (msgType == GameMessage.Start.value() || msgType == GameMessage.Win.value()) {
             codes.newDuel();
+        } else {
+            codes.wentOn();
         }
     }
 

@@ -101,7 +101,30 @@ public final class DeclaredCard {
         waiting = 0;
     }
 
-    /** 收到服务器自己的聊天提示 */
+    /** srvpro 拒绝应答时的提示，各语言（data/i18n.json 的 retry_not_counted、retry_part1） */
+    private static final String[] REFUSALS = {
+            "You have performed an illegal operation",
+            "Tu operación es ilegal",
+            "你的操作不符合规则", "你的操作第",
+            "당신은 불법적인 조작을 시도했습니다",
+            "貴方は一度、不正行為を行っています", "貴方は不正行為を ",
+    };
+
+    /** 聊天是否为 srvpro 拒绝应答的提示。不能只看聊天的类型：服务器的其他提示与旁观者的发言类型相同 */
+    public static boolean isRefusal(String chat) {
+        String prefix = "[Server]: ";
+        if (chat == null || !chat.startsWith(prefix)) {
+            return false;
+        }
+        for (String refusal : REFUSALS) {
+            if (chat.startsWith(refusal, prefix.length())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 收到服务器拒绝应答的提示，见 {@link #isRefusal} */
     public synchronized void notice() {
         notice = true;
     }

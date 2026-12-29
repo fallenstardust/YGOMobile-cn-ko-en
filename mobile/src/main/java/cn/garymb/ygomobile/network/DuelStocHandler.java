@@ -100,8 +100,7 @@ public class DuelStocHandler implements DuelClient.ClientListener {
 
     @Override
     public void onChatMessage(int playerType, String message) {
-        // srvpro 的有色提示（11 起）；8、9 是本应用主机的召唤台词与脚本错误
-        if (playerType >= 11) engine.onServerNotice();
+        engine.onChat(message);
         engine.mainHandler.post(() -> {
             if (engine.listener != null) engine.listener.onChatReceived(playerType, message);
         });

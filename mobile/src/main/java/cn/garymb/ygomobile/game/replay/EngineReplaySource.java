@@ -330,8 +330,7 @@ final class EngineReplaySource extends ReplaySource {
     }
 
     /**
-     * 引擎拒绝了录像中宣言的卡号：本机已没有这个卡号，或卡库中正式卡已在、先行卡成了它的同名卡
-     * （playerop.cpp 的 is_declarable 不收同名卡）。同一张卡有另一个卡号时换它再答，每次宣言只换一次。
+     * 引擎拒绝了录像中宣言的卡号：本机没有这个卡号。同一张卡有另一个卡号时换它再答，每次宣言只换一次。
      */
     private boolean redeclare() {
         int other = declared == 0 ? 0 : PreReleaseCodes.get().other(declared);

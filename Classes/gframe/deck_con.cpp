@@ -1676,7 +1676,8 @@ void DeckBuilder::FilterCards() {
             // 检查当前卡片是否符合指定的禁限状态
             if(filter_lm <= 4) {
                 // 普通禁限卡检查
-                if(filter_lm <= 3 && (!filterList->content.count(kv.first) || filterList->content.at(kv.first) != filter_lm - 1))
+                auto lcode = CardCodes::OfficialHere(kv.first);
+                if(filter_lm <= 3 && (!filterList->content.count(lcode) || filterList->content.at(lcode) != filter_lm - 1))
                     continue;
                 // genesys点数检查 (filter_lm == 4 对应点数限制)
                 else if(filter_lm == 4) {

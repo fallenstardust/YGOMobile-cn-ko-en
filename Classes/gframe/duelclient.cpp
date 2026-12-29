@@ -1154,8 +1154,9 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		if (chat_msg[chat_msg_len - 1] != 0)
 			return;
 		int player = chat_player_type;
-		if(player >= 11) // srvpro 以自己的提示加重发询问表示拒绝
-			CardCodes::Notice();
+		wchar_t msg[LEN_CHAT_MSG]; // UTF-16 to wchar_t
+		BufferIO::CopyCharArray(chat_msg, msg);
+		CardCodes::Chat(msg);
 		auto play_sound = false;
 		if(player < 4) {
 			if(mainGame->chkIgnore1->isChecked())
@@ -1175,9 +1176,6 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 				player = 10;
 			}
 		}
-		// UTF-16 to wchar_t
-		wchar_t msg[LEN_CHAT_MSG];
-		BufferIO::CopyCharArray(chat_msg, msg);
 		mainGame->gMutex.lock();
 		mainGame->AddChatMsg(msg, player, play_sound);
 		mainGame->gMutex.unlock();
@@ -1348,9 +1346,10 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	// srvpro 重发询问前会先重发它的提示
 	if(!mainGame->dInfo.isReplay && mainGame->dInfo.curMsg != MSG_RETRY && mainGame->dInfo.curMsg != MSG_HINT
 		&& mainGame->dInfo.curMsg != MSG_ANNOUNCE_CARD) {
-		CardCodes::WentOn();
-		if(mainGame->dInfo.curMsg == MSG_START)
+		if(mainGame->dInfo.curMsg == MSG_START || mainGame->dInfo.curMsg == MSG_WIN)
 			CardCodes::NewDuel();
+		else
+			CardCodes::WentOn();
 	}
 	// 隐藏当前显示的游戏菜单
 	mainGame->dField.HideMenu();
