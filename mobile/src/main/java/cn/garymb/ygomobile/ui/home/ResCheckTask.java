@@ -63,22 +63,17 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
     public static final int ERROR_COPY = -2;
     public static final int ERROR_CORE_CONFIG_LOST = -3;
     private static final String TAG = "ResCheckTask";
-    /** 上一版方案（从 assets/data/script 散文件拷贝）留下的完成标记，已无任何读取方。 */
-    private static final String OLD_SCRIPT_COPY_MARK = ".scripts_copy_mark";
     /**
-     * 进度权重表，合计正好 100：串行前置（清缓存/建目录）3 与串行收尾（卡数据加载）11 固定，
-     * 其余由 9 个并行单元按实际耗时量级分摊（卡图包档案 34、数据库/残局/配置 12、
-     * 卡组+卡包 9、音效 8、皮肤 7、人机 6、脚本档案拷贝与旧目录清理 4、字体 2、整理卡图 2）。
-     * 主脚本不再落地解压，脚本单元只剩“拷档案 + 清旧目录”，权重从 18 降到 4，腾出的部分
-     * 归给真正耗时的卡图拷贝与卡数据加载。单元无论实际执行还是因“已就绪/无需更新”而跳过
-     * 都全额结算，因此百分比必定单调推进到 100
+     * 进度权重表：串行前置（清缓存/建目录）3 与串行收尾（卡数据加载）11 固定，
+     * 其余由 7 个并行单元按实际耗时量级分摊（卡图检查 36、数据库/残局/配置 12、
+     * 卡组 9、音效 8、皮肤 7、人机/配置 6、脚本检查 4）。
+     * 主卡图与主脚本直读 APK assets，相关单元仅保留进度刻度，不再删改本地资源。
+     * 单元无论实际执行还是因“已就绪/无需更新”而跳过都全额结算。
      */
     private static final int W_PREPARE = 3, W_LOAD = 11;
-    private static final int W_PICS = 34, W_SCRIPT = 4, W_LANGUAGE = 12, W_CARDS = 9,
-            W_SOUND = 8, W_TEXTURES = 7, W_WINDBOT = 6, W_MOVE_PICS = 2;
-    /** 脚本单元内部刻度：档案拷贝 0–0.7，旧实体目录清理 0.7–1 */
-    private static final double SCRIPT_COPY_RATIO = 0.7;
-    /** 检查并行路数上限：总共只有 9 个单元，再多也没活可分 */
+    private static final int W_PICS = 36, W_SCRIPT = 4, W_LANGUAGE = 12, W_CARDS = 9,
+            W_SOUND = 8, W_TEXTURES = 7, W_WINDBOT = 6;
+    /** 检查并行路数上限：并行单元数多于线程数，再多也没活可分 */
     private static final int RES_CHECK_MAX_THREADS = 8;
     /**
      * 进程级“正在检查”计数：主页首次检查、ACTION_RELOAD 重跑与对外资源分享都可能并发
@@ -587,32 +582,16 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
      * 登记并行单元。提交顺序按耗时降序（卡图包→脚本→语言资料→卡组卡包→…），否则小单元
      * 先占完坑、大单元排在后面会拉高总耗时。
      *
-     * <p>单元之间必须互不依赖：卡组/卡包/音效/皮肤/字体/人机/语言资料各写各自的子目录，
-     * 主资源卡图包与脚本档案（pics.zip / scripts.zip）已改为各端直读 APK assets，资源检查
-     * 不再拷贝它们（只回收旧版本地副本）；整理卡图只搬运 {@code pics/} 里已有的散图，
-     * 与其他单元写的路径无交集。
+     * <p>单元之间必须互不依赖：卡组/音效/皮肤/语言资料各写各自的子目录。主资源卡图包与
+     * 脚本档案直读 APK assets；本地已有的 pics.zip、scripts.zip、script/、pics/、pack/、
+     * windbot/ 等一律不在此删改或搬运（旧版自动副本仅在一次性迁移中按内容比对回收）。
      */
     private void buildUnits(final String resPath, final boolean needsUpdate) {
         mUnits.clear();
         mScriptUnit = -1;
         mCdbUnit = -1;
-        addUnit(R.string.images, W_PICS, (unit) -> {
-            // 卡图包 pics.zip 主源改为 APK assets（ImageLoader 与 gframe 均直读
-            // assets/data/pics.zip），不再拷贝到 files/ygocore；回收旧版本地副本，
-            // 避免白白占用数百 MB 存储
-            deleteLegacyCoreArchive(resPath, Constants.CORE_PICS_ZIP);
-        });
-        mScriptUnit = addUnit(R.string.scripts, W_SCRIPT, (unit) -> {
-            //上一版散文件方案的完成标记，与本方案无关，顺手清掉
-            deleteStaleScriptsCopyMark(resPath);
-            // 主脚本档案 scripts.zip 同样改为直读 APK assets（两套引擎从 asset 读，
-            // 顺序仍为 卡包 > scripts.zip > 主散目录），不再拷贝到 files/ygocore；
-            // 回收旧版本地副本
-            deleteLegacyCoreArchive(resPath, Constants.CORE_SCRIPTS_ZIP);
-            advanceUnit(unit, SCRIPT_COPY_RATIO);
-            //老安装里解压落地的 script/ 目录：让位给档案直读，顺便回占的 31.5MB
-            pruneLegacyScriptsDir(resPath, unit);
-        });
+        addUnit(R.string.images, W_PICS, (unit) -> {});
+        mScriptUnit = addUnit(R.string.scripts, W_SCRIPT, (unit) -> {});
         mCdbUnit = addUnit(R.string.cards_cdb, W_LANGUAGE, (unit) -> prepareCoreData(unit));
         addUnit(R.string.tip_new_deck, W_CARDS, (unit) -> {
             if (!needsUpdate) {
@@ -625,14 +604,6 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
             if (localDecks != null && localDecks.length == 0) {
                 IOUtils.copyFilesFromAssets(mContext, getDatapath(Constants.CORE_DECK_PATH),
                         mSettings.getDeckDir(), needsUpdate, progressRange(unit, 0, 0.1));
-            }
-            // 用户确认：卡包 ydk 不再拷贝到 files/ygocore/pack，Java UI 直接列
-            // asset:data/pack。本单元回收旧版残留的 pack/ 目录，不再拷新；
-            // 后面的单元自己推 0.1→1 的进度，保证总量能到 100%
-            File legacyPack = new File(resPath, Constants.CORE_PACK_PATH);
-            if (legacyPack.isDirectory()) {
-                Log.i(TAG, "回收旧版卡包目录（已改为直读 assets）: " + legacyPack.getAbsolutePath());
-                FileUtils.deleteDir(legacyPack);
             }
             advanceUnit(unit, 1);
         });
@@ -654,20 +625,8 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                         mSettings.getCoreSkinPath(), false, progressRange(unit, 0, 1));
             }
         });
-        // 用户确认：字体不再拷贝到 files/ygocore/fonts，native 与 Java 侧均直读
-        // asset:data/fonts/ygo.ttf；旧版落地副本在 mCdbUnit 里的 cleanupLegacyLocalResources
-        // 一并回收，本处不再单独占一个并行单元
-        addUnit(R.string.core_config, W_WINDBOT, (unit) -> {
-            // 人机资源（Decks/Dialogs）由 libwindbot.so 与 Java 消费端直读 APK assets（data/windbot），
-            // 不再复制到 files/ygocore/windbot；回收旧版本地副本，避免重复占用存储
-            File legacyWindbotDir = new File(resPath, Constants.WINDBOT_PATH);
-            if (legacyWindbotDir.isDirectory()) {
-                Log.i(TAG, "回收旧版人机资源目录（已改为直读 assets）: " + legacyWindbotDir.getAbsolutePath());
-                FileUtils.deleteDir(legacyWindbotDir);
-            }
-            advanceUnit(unit, 1);
-        });
-        addUnit(R.string.images, W_MOVE_PICS, (unit) -> movePicsToExpansions(unit));
+        // 字体与人机资源均直读 APK assets；本地 windbot/ 等目录可能是用户配置，保留不动
+        addUnit(R.string.core_config, W_WINDBOT, (unit) -> {});
     }
 
     /**
@@ -690,83 +649,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         }
     }
 
-    /**
-     * 清掉上一版方案（从 assets/data/script 散文件目录拷贝）留下的完成标记：本方案重新用回
-     * 包内 scripts.zip + 解压指纹标记，{@code scripts.zip} 与它的校验和记录都是正常档案，不能删。
-     * 标记不存在时只剩一次 isFile() 探测。
-     */
-    private void deleteStaleScriptsCopyMark(String resPath) {
-        File mark = new File(resPath, Constants.CORE_SCRIPT_PATH + "/" + OLD_SCRIPT_COPY_MARK);
-        if (mark.isFile() && FileUtils.deleteFile(mark)) {
-            Log.i(TAG, "已清理旧的脚本拷贝完成标记");
-        }
-    }
-
-    /** 回收旧版从 assets 拷到资源根目录的主资源档案（pics.zip / scripts.zip）及其校验文件：
-     *  两者现改为各端直读 APK assets（data/*.zip），本地副本不再使用，删除回收存储空间 */
-    private void deleteLegacyCoreArchive(String resPath, String name) {
-        File zip = new File(resPath, name);
-        if (zip.isFile() && zip.delete()) {
-            Log.i(TAG, "回收旧版本地主资源档案（已改为直读 assets）: " + zip.getAbsolutePath());
-        }
-        File sig = new File(resPath, "." + name + ".sig");
-        if (sig.isFile()) {
-            sig.delete();
-        }
-    }
-
-    /**
-     * 清掉更早版本“把 scripts.zip 解压落地”留下的 {@code <res>/script/} 实体目录：主脚本现在
-     * 由 native 直读 {@code scripts.zip}，实体目录只是最低优先级的兜底档，留着白占 31.5MB，
-     * 还可能让升级后未重写的那部分 lua 假装成“已就绪”。
-     *
-     * <p>{@code expansions/script/} 不在此列：它是 native 眼中的最高优先级档，只放手工调试
-     * 脚本（卡包脚本不再解压物化到此处，而由 native 直读包档案；旧版物化残留由
-     * {@code NativeScriptBootstrap#pruneLegacyMaterialized} 负责回收）。目录不存在时只剩一次
-     * isDirectory() 探测。
-     */
-    private void pruneLegacyScriptsDir(String resPath, int unit) {
-        File scriptDir = new File(resPath, Constants.CORE_SCRIPT_PATH);
-        if (scriptDir.isDirectory()) {
-            Log.i(TAG, "清理旧版解压落地的脚本目录（native 已改直读 scripts.zip）: "
-                    + scriptDir.getAbsolutePath());
-            FileUtils.delFile(scriptDir.getAbsolutePath());
-        }
-        advanceUnit(unit, 1);
-    }
-
-    // 移动 picsFolder 文件到 expansionsCardImagePath（并行单元内调用，进度归到该单元）；
-    // 搬空后的旧 pics 目录一并回收（不再创建、也不再往 files/ygocore/pics 落卡图）
-    public void movePicsToExpansions(int unit) {
-        File picsFolder = new File(mSettings.getCardImagePath());
-        if (picsFolder.exists() && picsFolder.isDirectory()) {
-            File[] picFiles = picsFolder.listFiles();
-            if (picFiles != null && picFiles.length > 0) {
-                File expansionsFolder = new File(mSettings.getExpansionCardImagePath());
-                if (!expansionsFolder.exists()) {
-                    expansionsFolder.mkdirs();
-                }
-                
-                try {
-                    int moved = 0;
-                    for (File picFile : picFiles) {
-                        File destFile = new File(expansionsFolder, picFile.getName());
-                        // 执行移动操作
-                        FileUtils.moveFile(picFile.getAbsolutePath(), destFile.getAbsolutePath());
-                        advanceUnit(unit, ++moved / (double) picFiles.length);
-                    }
-                } catch (IOException e) {
-                    Log.e(TAG, "Failed to move file: " + picsFolder.getAbsolutePath(), e);
-                }
-            }
-            File[] leftover = picsFolder.listFiles();
-            if (leftover != null && leftover.length == 0 && picsFolder.delete()) {
-                Log.i(TAG, "回收已搬空的旧卡图目录: " + picsFolder.getAbsolutePath());
-            }
-        }
-    }
-
-    /**
+    
      * 回收旧版落地到 files/ygocore 的主资料副本（交给 {@link AppsSettings#cleanupLegacyLocalResources()}
      * 统一处理），避免两套实现漂移
      */
@@ -785,7 +668,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
 
     private void checkDirs() {
         String[] dirs = {
-                // 脚本目录不再创建：主脚本直读 scripts.zip，旧解压副本由 pruneLegacyScriptsDir 回收
+                // 脚本目录不再创建：主脚本直读 scripts.zip，本地已有 script/ 保留不动
                 //残局文件夹：不再从 assets 拷贝到本地，但保留目录作为
                 //用户下载 lua / 分享 lua 的写入目标
                 CORE_SINGLE_PATH,
@@ -795,7 +678,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
                 //录像文件夹
                 Constants.CORE_REPLAY_PATH,
                 // 字体目录不再创建：native 与 Java 均从 asset:data/fonts/ygo.ttf 直读
-                //卡图目录不再创建：主卡图读 asset:data/pics.zip，旧落地图片由 movePicsToExpansions 搬进 expansions/pics
+                //卡图目录不再创建：主卡图读 asset:data/pics.zip，本地已有 pics/ 保留不动
                 //资源文件夹
                 Constants.CORE_SKIN_PATH,
                 //log文件夹

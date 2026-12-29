@@ -38,6 +38,7 @@ import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.graphics.Point;
 import android.text.TextUtils;
 import android.util.Log;
@@ -51,11 +52,20 @@ import com.bumptech.glide.signature.MediaStoreSignature;
 
 import org.json.JSONArray;
 
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import cn.garymb.ygomobile.core.IrrlichtBridge;
 import cn.garymb.ygomobile.lite.R;
@@ -66,14 +76,15 @@ import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.PuzzleUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
+import ocgcore.MultiLangData;
 
 /**
  * 静态类
  */
 public class AppsSettings extends AppsSettingsBase {
 
-    /** 旧版落地副本一次性迁移清理完成标记（不随 app 版本号重置，避免每次启动重复删除） */
-    private static final String KEY_LEGACY_LOCAL_CLEANED = "pref_legacy_local_cleaned_v1";
+    /** 旧版自动副本一次性迁移清理完成标记（v2 起按内容比对识别，不删用户改过的文件） */
+    private static final String KEY_LEGACY_LOCAL_CLEANED = "pref_legacy_local_cleaned_v2";
 
     private AppsSettings(Context context) {
         super(context);
@@ -297,37 +308,212 @@ public class AppsSettings extends AppsSettingsBase {
     }
 
     /**
-     * 一次性回收旧版落地到 files/ygocore 的自动生成副本：cards.cdb、strings.conf、bot.conf、
-     * 内置禁限卡表 lflist.conf、整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列
-     * asset:data/pack）；同时清理本地 single/ 中与内置残局内容完全一致的旧副本（保留用户修改/自建
-     * 文件）。用户扩展与覆盖资源统一放 expansions/（散 cdb 优先级最高，所有消费端一致）。
-     * 升级后资源检查会执行；完成后记标记，不再重复执行。
+     * 一次性迁移清理旧版自动生成的落地副本，不改动用户自行修改或放置的资源：根目录
+     * cards.cdb / strings.conf / bot.conf / lflist.conf / pack 内 ydk 仅在与内置 asset 内容
+     * 签名一致时删除；pics.zip / scripts.zip 仅在与 .sig 记录或内置 asset 一致时删除；
+     * script/ 内仅删与内置 scripts.zip 条目内容一致的 lua；pics/ 永不搬运。
      */
     public void cleanupLegacyLocalResources() {
         String root = getResourcePath();
-        String[] files = new String[]{
-                DATABASE_NAME,
-                CORE_STRING_PATH,
-                BOT_CONF,
-                CORE_LIMIT_PATH
-        };
-        for (String name : files) {
-            File f = new File(root, name);
-            if (f.isFile() && f.delete()) {
-                Log.i(TAG, "回收旧版主资料文件（已改为直读 assets）: " + f.getAbsolutePath());
+        AssetManager assets = context.getAssets();
+        Map<String, String> assetSigs = new HashMap<>();
+        String[] langPrefixes = {"", ASSETS_EN, ASSETS_ES, ASSETS_JP, ASSETS_KOR, ASSETS_PT};
+
+        List<String> cdbAssets = new ArrayList<>();
+        List<String> stringsAssets = new ArrayList<>();
+        List<String> botAssets = new ArrayList<>();
+        for (String prefix : langPrefixes) {
+            String base = prefix + Constants.ASSETS_PATH;
+            cdbAssets.add(base + DATABASE_NAME);
+            stringsAssets.add(base + "conf/" + CORE_STRING_PATH);
+            botAssets.add(base + "conf/" + BOT_CONF);
+        }
+        deleteIfMatchesAssets(new File(root, DATABASE_NAME), cdbAssets, assets, assetSigs);
+        deleteIfMatchesAssets(new File(root, CORE_STRING_PATH), stringsAssets, assets, assetSigs);
+        deleteIfMatchesAssets(new File(root, BOT_CONF), botAssets, assets, assetSigs);
+        deleteIfMatchesAssets(new File(root, CORE_LIMIT_PATH),
+                Arrays.asList(MultiLangData.assetLflistConfPath()), assets, assetSigs);
+
+        for (String zipName : new String[]{Constants.CORE_PICS_ZIP, Constants.CORE_SCRIPTS_ZIP}) {
+            File zip = new File(root, zipName);
+            if (isLegacyCopiedArchive(zip, assets, assetSigs) && zip.delete()) {
+                Log.i(TAG, "回收旧版自动拷贝的压缩包副本: " + zip.getAbsolutePath());
+                new File(root, "." + zipName + ".sig").delete();
             }
         }
+
+        cleanupLegacyScriptsDir(new File(root, Constants.CORE_SCRIPT_PATH), assets);
+
         File fonts = new File(root, Constants.FONT_DIRECTORY);
         if (fonts.isDirectory()) {
             FileUtils.delFile(fonts.getAbsolutePath());
-            Log.i(TAG, "回收旧版字体目录（已改为直读 assets）: " + fonts.getAbsolutePath());
         }
         File pack = new File(root, Constants.CORE_PACK_PATH);
         if (pack.isDirectory()) {
-            FileUtils.delFile(pack.getAbsolutePath());
-            Log.i(TAG, "回收旧版卡包目录（已改为直读 assets）: " + pack.getAbsolutePath());
+            String[] names = pack.list();
+            if (names != null) {
+                for (String name : names) {
+                    File f = new File(pack, name);
+                    if (f.isFile()) {
+                        String[] paths = {Constants.ASSET_PACK_PATH + "/" + name};
+                        deleteIfMatchesAssets(f, Arrays.asList(paths), assets, assetSigs);
+                    }
+                }
+            }
+            String[] left = pack.list();
+            if (left != null && left.length == 0) {
+                pack.delete();
+            }
         }
         PuzzleUtil.cleanupLegacyBuiltInCopies(new File(root, Constants.CORE_SINGLE_PATH));
         mSharedPreferences.putBoolean(KEY_LEGACY_LOCAL_CLEANED, true);
+    }
+
+    private static void deleteIfMatchesAssets(File local, List<String> assetPaths,
+                                              AssetManager assets, Map<String, String> cache) {
+        if (!local.isFile()) {
+            return;
+        }
+        String localSig = fileSignature(local);
+        if (localSig == null) {
+            return;
+        }
+        for (String path : assetPaths) {
+            if (localSig.equals(assetSignature(path, assets, cache))) {
+                if (local.delete()) {
+                    Log.i(TAG, "回收与内置资源一致的旧副本: " + local.getAbsolutePath());
+                }
+                return;
+            }
+        }
+    }
+
+    private static boolean isLegacyCopiedArchive(File zip, AssetManager assets,
+                                                 Map<String, String> cache) {
+        if (!zip.isFile()) {
+            return false;
+        }
+        String localSig = fileSignature(zip);
+        if (localSig == null) {
+            return false;
+        }
+        File sigFile = new File(zip.getParentFile(), "." + zip.getName() + ".sig");
+        String recorded = readSigFile(sigFile);
+        if (localSig.equals(recorded)) {
+            return true;
+        }
+        String assetPath = Constants.ASSETS_PATH + zip.getName();
+        return localSig.equals(assetSignature(assetPath, assets, cache));
+    }
+
+    private static String readSigFile(File sigFile) {
+        if (!sigFile.isFile()) {
+            return null;
+        }
+        try (InputStream in = new FileInputStream(sigFile)) {
+            byte[] buf = new byte[64];
+            int n = in.read(buf);
+            return n > 0 ? new String(buf, 0, n, "UTF-8").trim() : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** 只删 {@code script/} 下与内置 scripts.zip 对应条目内容一致的 lua，其余用户脚本保留 */
+    private static void cleanupLegacyScriptsDir(File scriptDir, AssetManager assets) {
+        if (!scriptDir.isDirectory()) {
+            return;
+        }
+        Map<String, String> builtin = new HashMap<>();
+        try (ZipInputStream zin = new ZipInputStream(new BufferedInputStream(
+                assets.open(Constants.ASSETS_PATH + Constants.CORE_SCRIPTS_ZIP)))) {
+            ZipEntry entry;
+            byte[] buf = new byte[8192];
+            while ((entry = zin.getNextEntry()) != null) {
+                String name = entry.getName().replace('\\', '/');
+                if (name.startsWith("script/")) {
+                    name = name.substring("script/".length());
+                }
+                if (entry.isDirectory() || !name.endsWith(".lua") || name.isEmpty()) {
+                    continue;
+                }
+                CRC32 crc = new CRC32();
+                long len = 0;
+                int n;
+                while ((n = zin.read(buf)) != -1) {
+                    crc.update(buf, 0, n);
+                    len += n;
+                }
+                builtin.put(name, len + ":" + Long.toHexString(crc.getValue()));
+            }
+        } catch (IOException e) {
+            Log.w(TAG, "读取内置 scripts.zip 失败，跳过 script 目录清理", e);
+            return;
+        }
+        cleanScriptFilesRecursive(scriptDir, "", builtin);
+    }
+
+    private static void cleanScriptFilesRecursive(File dir, String relPrefix, Map<String, String> builtin) {
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (File child : children) {
+            String rel = relPrefix.isEmpty() ? child.getName() : relPrefix + "/" + child.getName();
+            if (child.isDirectory()) {
+                cleanScriptFilesRecursive(child, rel, builtin);
+            } else if (".scripts_copy_mark".equals(child.getName())) {
+                child.delete();
+            } else if (child.getName().endsWith(".lua")) {
+                String expected = builtin.get(rel);
+                if (expected != null && expected.equals(fileSignature(child))) {
+                    child.delete();
+                }
+            }
+            if (child.isDirectory()) {
+                String[] left = child.list();
+                if (left != null && left.length == 0) {
+                    child.delete();
+                }
+            }
+        }
+        String[] left = dir.list();
+        if (left != null && left.length == 0) {
+            dir.delete();
+        }
+    }
+
+    private static String assetSignature(String path, AssetManager assets, Map<String, String> cache) {
+        if (cache.containsKey(path)) {
+            return cache.get(path);
+        }
+        String sig = null;
+        try (InputStream in = new BufferedInputStream(assets.open(path))) {
+            sig = streamSignature(in);
+        } catch (IOException e) {
+            // asset 不存在或不可读按不匹配处理
+        }
+        cache.put(path, sig);
+        return sig;
+    }
+
+    private static String fileSignature(File file) {
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+            return streamSignature(in);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static String streamSignature(InputStream in) throws IOException {
+        CRC32 crc = new CRC32();
+        byte[] buf = new byte[8192];
+        long len = 0;
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            crc.update(buf, 0, n);
+            len += n;
+        }
+        return len + ":" + Long.toHexString(crc.getValue());
     }
 }
