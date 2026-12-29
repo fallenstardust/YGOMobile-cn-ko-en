@@ -412,8 +412,8 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
         }
     }
 	// 加载字符串配置文件
-	// 统一优先级：ES(expansions 散 conf) > EZ(expansions 卡包内 conf) > A(assets 内置)，
-	// 后加载覆盖同名 key；先读 A，紧随其后的 LoadExpansions() 会依次加载 EZ、ES
+	// 统一优先级：ES(expansions 散 conf) > EZ(expansions 卡包内 conf) > RS(资源目录散) > A(assets 内置)，
+	// 后加载覆盖同名 key；先读 A 与 RS，紧随其后的 LoadExpansions() 会依次加载 EZ、ES
 	// 主 strings.conf 不再落地到 files/ygocore，按当前资料语言直读 APK assets：
 	// options->getStringsConfPath() 形如 "asset:<lang>data/conf/strings.conf"，剥前缀后
 	// 走 IrrFileSystem 命中 AndroidAssetFileArchive；LoadStrings(IReadFile*) 内部会 drop
@@ -434,9 +434,11 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
 			return false;
 		}
 	}
+	// RS：资源目录根 strings.conf（不存在时忽略，后于 A 加载覆盖同名 key）
+	dataManager.LoadStrings((options->getWorkDir() + irr::io::path("/strings.conf")).c_str());
     // 加载配置文件
     LoadConfig();
-    // 禁限卡表：低→高加载（同名后加载覆盖），A(assets) → RS(资源目录散) → ES(expansions 散，随 LoadExpansions 加载)
+    // 禁限卡表：低→高加载（同名后加载覆盖），A(assets) → RS(资源目录散) → EZ → ES（后两者随 LoadExpansions 加载）
     deckManager.LoadLFListFromAssets(options);
     deckManager.LoadLFListFromLocal(options);
     // 加载扩展卡包（其散文件中的 strings/lflist 为最高优先级）
@@ -1922,8 +1924,15 @@ void Game::LoadExpansions() {
 			}
 			if (IsExtension(name, ".conf")) {
 				auto reader = fileArchive->createAndOpenFile(name);
-				if (reader != nullptr)
-					dataManager.LoadStrings(reader);
+				if (reader != nullptr) {
+					// LoadStrings 内部 drop reader；LoadLFListAsset 不接管生命周期需手动 drop
+					if (std::strstr(name, "lflist") != nullptr) {
+						deckManager.LoadLFListAsset(reader);
+						reader->drop();
+					} else {
+						dataManager.LoadStrings(reader);
+					}
+				}
 				continue;
 			}
 			if (!mystrncasecmp(name, "pack/", 5) && IsExtension(name, ".ydk")) {
