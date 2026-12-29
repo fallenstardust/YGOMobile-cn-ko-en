@@ -92,6 +92,33 @@ public class DeclaredCardTest {
         assertEquals("nothing sent", 0, new DeclaredCard(client(A, B), null).refused());
     }
 
+    /** srvpro 重发的询问先于计时到达，直接开服的 ygopro 则是计时先到 */
+    @Test
+    public void theOtherCodeWaitsForTheTimer() {
+        for (boolean timerFirst : new boolean[]{false, true}) {
+            DeclaredCard card = new DeclaredCard(client(A, B), null);
+            card.timerConfirmed();
+            card.asked(QUESTION);
+            card.toSend(B, false);
+            card.answering();
+            if (timerFirst) {
+                assertEquals("nothing waits", 0, card.timerConfirmed());
+            }
+            card.notice();
+            int code = card.asked(QUESTION);
+            assertEquals(B, code);
+            assertEquals(timerFirst ? B : 0, card.whenServerListens(code, true));
+            assertEquals(timerFirst ? 0 : B, card.timerConfirmed());
+            assertEquals("sent once", 0, card.timerConfirmed());
+        }
+        DeclaredCard card = new DeclaredCard(client(A, B), null);
+        card.answering();
+        assertEquals("no time limit", B, card.whenServerListens(B, false));
+        assertEquals(0, card.whenServerListens(B, true));
+        card.clear();
+        assertEquals("the duel went on", 0, card.timerConfirmed());
+    }
+
     @Test
     public void whatARefusalTaughtIsKeptForTheServer() {
         for (boolean inDeck : new boolean[]{false, true}) {

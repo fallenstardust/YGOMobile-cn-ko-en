@@ -28,6 +28,10 @@ public final class DeclaredCard {
     private boolean notice;
     /** 本局被拒绝后得知服务器收哪一种卡号：正式号为 true，未知为 null */
     private Boolean official;
+    /** 最近一次应答之后是否已确认过计时 */
+    private boolean timerConfirmed;
+    /** 等计时确认后才发的卡号，0 为没有 */
+    private int waiting;
 
     public DeclaredCard(CardCodes cards, Learned learned) {
         this.cards = cards;
@@ -72,6 +76,31 @@ public final class DeclaredCard {
         return next;
     }
 
+    /**
+     * 自动改发 code 之前。限时的对局中，服务器丢弃确认计时之前收到的应答；srvpro 重发的询问先于计时到达，
+     * 此时先不发，等 {@link #timerConfirmed()}。
+     *
+     * @return 现在就发的卡号；须等待时为 0
+     */
+    public synchronized int whenServerListens(int code, boolean timed) {
+        waiting = timed && !timerConfirmed ? code : 0;
+        return waiting == 0 ? code : 0;
+    }
+
+    /** 已向服务器确认计时：返回等待中的卡号，没有则为 0 */
+    public synchronized int timerConfirmed() {
+        timerConfirmed = true;
+        int code = waiting;
+        waiting = 0;
+        return code;
+    }
+
+    /** 即将发出应答（不限于宣言）：服务器收下或拒绝后都会重新计时 */
+    public synchronized void answering() {
+        timerConfirmed = false;
+        waiting = 0;
+    }
+
     /** 收到服务器自己的聊天提示 */
     public synchronized void notice() {
         notice = true;
@@ -105,5 +134,6 @@ public final class DeclaredCard {
         last = 0;
         question = null;
         notice = false;
+        waiting = 0;
     }
 }

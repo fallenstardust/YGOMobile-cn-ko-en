@@ -529,6 +529,10 @@ abstract class PlayerWaitingDialogBase {
                 updateDeckSelectButtonState();
                 // 自身准备态变化：TAG 切席键可用性随之重估（已准备不可切席）
                 updateDuelistModeButtonState();
+                // 服务器告知的状态不是玩家的点击，不得触发监听再发一次准备/取消准备：
+                // 卡组被拒绝后自动换号重发时，两者会互相触发，没完没了
+                syncSelfCheckboxAndStartState(checkboxes);
+                return;
             }
             checkboxes[pos].setChecked(ready);
         }

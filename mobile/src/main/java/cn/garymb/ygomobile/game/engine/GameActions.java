@@ -135,7 +135,10 @@ public class GameActions {
         Log.i("GameActions", "the declared card was refused: it goes out as " + code);
         // 重发的询问带来的标题没有弹窗来用
         engine.field.selectHint = 0;
-        sendDeclaredCode(code);
+        int now = declared().whenServerListens(code, !engine.isSingleMode && engine.field.dInfo.timeLimit > 0);
+        if (now != 0) {
+            sendDeclaredCode(now);
+        }
         return true;
     }
 
@@ -216,6 +219,7 @@ public class GameActions {
             engine.singleRunner.submitResponse(responseData);
             return;
         }
+        declared().answering();
         engine.client.sendResponse(responseData);
         // 应答确实发出去了：从此刻起服务端应当要么把下一条询问挂给本席位、要么回一条 MSG_WAITING。
         // 两者都没到的看门狗会请服务端重发（询问丢失自愈，见 GameEngine#notifyResponseSent）
@@ -224,6 +228,10 @@ public class GameActions {
 
     public void sendTimeConfirm() {
         engine.client.sendTimeConfirm();
+        int code = declared().timerConfirmed();
+        if (code != 0) {
+            sendDeclaredCode(code);
+        }
     }
 
     public int getSelfType() {
