@@ -137,6 +137,20 @@ public class GameEngine {
          */
         default void onTurnCounterAnimation(int code, int count) {}
 
+        /**
+         * MSG_HINT 的 HINT_EFFECT(5)/HINT_CARD(10)：对齐 duelclient.cpp L1473-1478 / L1522-1527 的
+         * showcard=1 卡片大图揭幕动画（showcarddif=0）。
+         *
+         * @param code 展示卡码
+         */
+        default void onCardHintAnimation(int code) {}
+
+        /** MSG_START 开局「Duel Start」阶段文字（duelclient.cpp MSG_START L1621-1626，case 101 showcardcode=11） */
+        default void onDuelStartAnimation() {}
+
+        /** MSG_NEW_TURN 回合切换「Next Players Turn」阶段文字（duelclient.cpp MSG_NEW_TURN L2887-2894，case 101 showcardcode=10） */
+        default void onTurnTextAnimation() {}
+
         /** SpecEffectOverlay.isBusy()：供统一动画屏障查询 */
         boolean isSpecEffectBusy();
 

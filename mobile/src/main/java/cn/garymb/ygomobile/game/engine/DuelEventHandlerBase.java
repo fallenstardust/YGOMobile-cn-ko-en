@@ -301,6 +301,10 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
             }
         }
         engine.soundManager.playSoundEffect(SoundManager.SFX.NEXT_TURN);
+        // duelclient.cpp MSG_NEW_TURN L2887-2894：回合切换「Next Players Turn」阶段文字（case 101
+        // showcardcode=10、showcarddif=30=40 帧）。与 onNewPhase 同样同步派发：文字入队即置 overlay
+        // running，统一动画屏障才能在本次消息后关闸（回放快进时接收端按 replaySkip 丢弃）
+        if (engine.listener != null) engine.listener.onTurnTextAnimation();
         final int localCurrent = engine.field.currentPlayer;
         engine.mainHandler.post(() -> {
             if (engine.listener != null) {

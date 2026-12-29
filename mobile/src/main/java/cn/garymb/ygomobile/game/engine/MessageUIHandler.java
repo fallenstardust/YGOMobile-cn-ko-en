@@ -56,8 +56,10 @@ public class MessageUIHandler {
                 recordChosenChainEffect(data);
                 showActionMessage(DuelLogDialog.addOpSelectedLog(data));
                 return;
-            // HINT_EFFECT（L1473-1478）：桌面端播效果图标动画，无提示栏文本，不显示
+            // HINT_EFFECT（duelclient.cpp L1473-1478）：showcardcode=data、showcarddif=0、showcard=1，
+            // 卡片大图揭幕动画（WaitFrameSignal(30) 由统一动画屏障经 animHoldUntilMs 承担）
             case 5:
+                showCardHint(data);
                 return;
             // HINT_RACE（对齐 duelclient.cpp L1480-1490）：宣告种族记日志 + 居中 AC 文本动画
             case 6:
@@ -82,6 +84,10 @@ public class MessageUIHandler {
                 showActionMessage(acText);
                 return;
             }
+            // HINT_CARD（duelclient.cpp L1522-1527）：与 HINT_EFFECT 同口径触发 showcard=1 卡片大图
+            case 10:
+                showCardHint(data);
+                return;
             // HINT_ZONE（duelclient.cpp L1529-1572）：Duel.Hint(HINT_ZONE,tp,mask) 宣告区域，掩码按 LocalPlayer 交换两半后仅展开 SZONE 位为同纵列魔陷格玫红呼吸标注至下个 NEW_TURN，MZ 位封锁类在 applyHintZone 内跳过（白X同纵列魔陷格不得误显泡影提示）；case 0 为旧版 constant.lua 无 HINT_ZONE 时 lua_tointeger 降级 type=0 的兼容分支（引擎的位置回报已分流到新 HINT 12，不再经过本分支）
             case 0:
             case 11: {
@@ -116,7 +122,7 @@ public class MessageUIHandler {
                 });
                 return;
             }
-            // 其余 HINT（HINT_CARD=10 及未知类型）：桌面端为图标动画/区域高亮/日志，不弹调试文本
+            // 其余 HINT（未知类型）：不弹调试文本
             default:
                 Log.d(TAG, "Unhandled hint type=" + type + " data=" + data);
                 return;
@@ -197,6 +203,21 @@ public class MessageUIHandler {
         CardDetailPanel.refreshCardDetailMarks(chain.code);
     }
 
+    /**
+     * HINT_EFFECT(5)/HINT_CARD(10)：与 C++ 同口径（duelclient.cpp L1473-1478 / L1522-1527）触发
+     * showcard=1 的卡片大图揭幕动画（SpecEffectOverlay.showActivate），并持 30 帧定时屏障对齐
+     * WaitFrameSignal(30)；回放快进重排期间丢弃。
+     */
+    private void showCardHint(int code) {
+        if (code <= 0 || engine.replaySkip) return;
+        final int cardCode = code;
+        engine.mainHandler.post(() -> {
+            if (engine.listener != null) engine.listener.onCardHintAnimation(cardCode);
+        });
+        engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
+                System.currentTimeMillis() + 30L * 17L);
+    }
+
     /** MSG_HINT 居中消息文本动画（duelclient.cpp L1463-1521：SetStaticText+PopupElement+WaitFrameSignal(40)）：网络线程调用，经 UI 层 SpecEffectOverlay 于右侧中央以 12sp 小字展示，并设约 40 帧动画屏障使 isAnyAnimationBusy 在持有期内恒真以串行插入后续消息。 */
     void showActionMessage(String text) {
         if (text == null || text.isEmpty()) return;
@@ -258,6 +279,13 @@ public class MessageUIHandler {
     }
 
     public void onStart(int playerType, int duelRule, int lp0, int lp1, int deck0, int extra0, int deck1, int extra1) {
+        // duelclient.cpp MSG_START L1621-1626：开局「Duel Start」阶段文字（case 101 showcardcode=11、
+        // showcarddif=30=40 帧，WaitFrameSignal(40)）；回放快进重排期间丢弃，正常回放/观战照常显示
+        if (!engine.replaySkip) {
+            if (engine.listener != null) engine.listener.onDuelStartAnimation();
+            engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
+                    System.currentTimeMillis() + 40L * 17L);
+        }
         engine.field.clear();
         engine.inDuel = true;
         engine.siding = false;

@@ -33,6 +33,8 @@ class SpecEffectView extends View {
     private static final float V_SPACE_W = 640f;
     private static final float CARD_VW = 200f;
     private static final float CARD_VH = 287f;
+    /** 卡图未解码就绪的异步等待帧数：超过后同步摸一次底（命中缓存或当场解码，确实无图才结束） */
+    private static final float CARD_SYNC_WAIT_FRAMES = 24f;
 
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -160,7 +162,14 @@ class SpecEffectView extends View {
             float dt = lastNs == 0 ? 1f / 60f : (frameTimeNanos - lastNs) / 1e9f;
             lastNs = frameTimeNanos;
             if (dt > 0.1f) dt = 0.1f;
-            step(dt * 60f * speed);
+            try {
+                step(dt * 60f * speed);
+            } catch (Throwable t) {
+                // 单段动画异常兜底结束本段并交还队列：否则 running 永远为 true，isBusy() 恒真
+                // 会卡住统一动画闸门，后续所有特效也不再开播
+                finish();
+                return;
+            }
             invalidate();
             if (running) scheduleFrame();
         }
@@ -170,13 +179,24 @@ class SpecEffectView extends View {
     private void step(float fr) {
         if (effectType == SpecEffectOverlay.EFFECT_NONE) return;
         // 卡片大图未解码完成前不推进（对齐 C++ if(showimg==NULL) return）；
-        // 约 40 帧仍未解码则强制结束，防止 GameEngine 消息闸门被永久关闭
-        if (needsCard(effectType) && card() == null) {
-            cardWaitFrames += fr;
-            if (cardWaitFrames >= 40f) finish();
-            return;
+        // 初段等后台异步解码（getCardBitmap 首次 miss 会把解码投给解码线程），约 24 帧仍未就绪
+        // 则同步摸一次底：解码已完成即命中缓存、未完成则当场解码；确实无图源（sync 返回 null）
+        // 才结束本段（对齐 C++ showimg==NULL 不推进）。旧实现 40 帧直接 finish 会把冷缓存/
+        // 解码偏慢时的整段大图特效静默跳过（用户反馈的特效不显示）
+        if (needsCard(effectType)) {
+            if (card() == null) {
+                cardWaitFrames += fr;
+                if (cardWaitFrames < CARD_SYNC_WAIT_FRAMES) return;
+                Bitmap sync = cardCode > 0 ? TextureLoader.get().getCardBitmapSync(cardCode) : null;
+                if (sync == null) {
+                    finish();
+                    return;
+                }
+                cardWaitFrames = 0f;
+            } else {
+                cardWaitFrames = 0f;
+            }
         }
-        cardWaitFrames = 0f;
         boolean done = false;
         switch (effectType) {
             case SpecEffectOverlay.EFFECT_ACTIVATE:

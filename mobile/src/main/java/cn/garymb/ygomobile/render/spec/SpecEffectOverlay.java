@@ -243,7 +243,11 @@ public class SpecEffectOverlay {
      */
     public void showActionMessage(String text) {
         if (text == null || text.isEmpty()) return;
-        enqueue(new EffectRequest(EFFECT_ACTION_TEXT, 0, 0, 0, text, null, 40));
+        // EffectRequest 参数顺序为 (type, code, param, holdFrames, text, subText, difInit)：动作文本
+        // 以 holdFrames 计总时长（playActionText：total = holdFrames*17/speed）。旧调用把 40 错放进
+        // difInit、holdFrames 传 0 → total=1ms、animDur=0，文本刚出现就被 popup_close 收起、几乎看不见；
+        // 对齐注释与 C++ WaitFrameSignal(40) 应为 holdFrames=40、difInit=0
+        enqueue(new EffectRequest(EFFECT_ACTION_TEXT, 0, 0, 40, text, null, 0));
     }
 
     private void showText(int textCode, String subText, int holdLen) {
@@ -306,11 +310,14 @@ public class SpecEffectOverlay {
         pumpQueue();
     }
 
+    /** 布局未就绪时泵队列的逐帧重试计数上限（约 2 秒，防界面不可见/销毁时无限延后） */
+    private static final int MAX_PUMP_RETRIES = 120;
+    private int pumpRetries;
+
     /** 仅在无动画播放时取出队首请求开播；队列已空则通知引擎并关闭覆盖层。由 onFinish 逐段驱动 */
     private void pumpQueue() {
         if (view == null || view.running || actionTextActive) return;
-        EffectRequest req = queue.poll();
-        if (req == null) {
+        if (queue.isEmpty()) {
             // 先通知引擎队列已排空（引擎可能立即派发下一条消息并入队新动画），
             // 再按当前弹幕/聊天是否仍在屏收放窗口：全空闲则关闭，仍有内容则收到内容底边（不再常驻整屏）
             if (idleListener != null) idleListener.onIdle();
@@ -318,6 +325,14 @@ public class SpecEffectOverlay {
             return;
         }
         updateRegion();
+        if (regionW <= 0 || regionH <= 0) {
+            // layout_game_right 尚未布局完成：此时 startCard 会因区域为 0 在 onDraw 直接 return、
+            // 窗口也因 regionH<=0 被收口关闭（旧实现直接消费掉队首，本段特效被静默丢弃），
+            // 故先不消费队首，延后一帧再试
+            if (schedulePumpRetry()) return;
+        }
+        pumpRetries = 0;
+        EffectRequest req = queue.poll();
         if (req.type == EFFECT_ACTION_TEXT) {
             playActionText(req);
             return;
@@ -326,6 +341,19 @@ public class SpecEffectOverlay {
                 req.text, req.subText, req.difInit);
         // 卡片/特效动画即将在 layout_game_right 区域绘制：先把窗口高度扩展到覆盖该区域下沿
         updateWindowFootprint();
+    }
+
+    /** 布局未就绪时的下一帧重试：已安排返回 true（超过重试上限/界面销毁返回 false 照常消费队首） */
+    private boolean schedulePumpRetry() {
+        if (activity.isFinishing() || ++pumpRetries > MAX_PUMP_RETRIES) {
+            pumpRetries = 0;
+            return false;
+        }
+        if (activity.getWindow() == null) return false;
+        View decor = activity.getWindow().getDecorView();
+        if (decor == null) return false;
+        decor.post(this::pumpQueue);
+        return true;
     }
 
     /**

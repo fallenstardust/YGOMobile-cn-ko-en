@@ -708,6 +708,28 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         activity.runOnUiThread(() -> specEffect().showCounter(code, count - 1));
     }
 
+    /** MSG_HINT 的 HINT_EFFECT/HINT_CARD（duelclient.cpp L1473-1478 / L1522-1527）：showcard=1 卡片大图揭幕（showActivate），回放快进期间丢弃 */
+    @Override
+    public void onCardHintAnimation(int code) {
+        if (activity.engine != null && activity.engine.replaySkip) return;
+        if (code <= 0) return;
+        activity.runOnUiThread(() -> specEffect().showActivate(code));
+    }
+
+    /** MSG_START 开局「Duel Start」阶段文字（duelclient.cpp L1621-1626，case 101 showcardcode=11）；回放快进期间丢弃 */
+    @Override
+    public void onDuelStartAnimation() {
+        if (activity.engine != null && activity.engine.replaySkip) return;
+        activity.runOnUiThread(() -> specEffect().showText(SpecEffectOverlay.TEXT_DUEL_START));
+    }
+
+    /** MSG_NEW_TURN 回合切换「Next Players Turn」阶段文字（duelclient.cpp L2887-2894，case 101 showcardcode=10）；回放快进期间丢弃 */
+    @Override
+    public void onTurnTextAnimation() {
+        if (activity.engine != null && activity.engine.replaySkip) return;
+        activity.runOnUiThread(() -> specEffect().showText(SpecEffectOverlay.TEXT_NEXT_TURN));
+    }
+
     @Override
     public boolean isSpecEffectBusy() {
         // 统一动画屏障的特效侧查询：直接读字段（不用 specEffect() 以免按需创建），覆盖层未创建即视为空闲，供 GameEngine 判断居中特效是否仍在播放
