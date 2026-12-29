@@ -39,21 +39,6 @@ irr::video::IImage* createImageFromArchive(irr::io::IFileArchive* archive, irr::
 	return img;
 }
 
-// EZ：卡包 zip/ypk 档案（倒序挂载，先挂载者优先）；跳过主资源 asset 档案
-irr::video::IImage* createImageFromPackArchives(irr::video::IVideoDriver* drv, const char* entry) {
-	if (dataManager.IrrFileSystem == nullptr)
-		return nullptr;
-	for (irr::u32 i = 0; i < dataManager.IrrFileSystem->getFileArchiveCount(); ++i) {
-		auto* archive = dataManager.IrrFileSystem->getFileArchive(i);
-		if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP || isMainAssetArchive(archive))
-			continue;
-		irr::video::IImage* img = createImageFromArchive(archive, drv, entry);
-		if (img != nullptr)
-			return img;
-	}
-	return nullptr;
-}
-
 // A：APK assets 内的主资源 pics.zip（挂载名为 "data/pics.zip"）
 irr::video::IImage* createImageFromMainPicsArchive(irr::video::IVideoDriver* drv, const char* entry) {
 	if (dataManager.IrrFileSystem == nullptr)
@@ -69,64 +54,76 @@ irr::video::IImage* createImageFromMainPicsArchive(irr::video::IVideoDriver* drv
 	return nullptr;
 }
 
+// 统一图片格式顺序：先 JPG 后 PNG，与 Java Constants.IMAGE_EX 一致
+// 每个来源内部先按目录/卡包优先级定位来源，再在该来源内按格式顺序查找
+const char* const IMAGE_FORMATS[] = { ".jpg", ".png" };
+
+irr::video::IImage* loadImageFromLooseByFormats(irr::video::IVideoDriver* drv, const char* dir, int code) {
+	char file[256];
+	for (const char* ext : IMAGE_FORMATS) {
+		mysnprintf(file, "%s/%d%s", dir, code, ext);
+		irr::video::IImage* img = createImageFromPhysical(drv, file);
+		if (img != nullptr)
+			return img;
+	}
+	return nullptr;
+}
+
+irr::video::IImage* loadImageFromPackArchivesByFormats(irr::video::IVideoDriver* drv, const char* dir, int code) {
+	if (dataManager.IrrFileSystem == nullptr)
+		return nullptr;
+	char file[256];
+	for (irr::u32 i = 0; i < dataManager.IrrFileSystem->getFileArchiveCount(); ++i) {
+		auto* archive = dataManager.IrrFileSystem->getFileArchive(i);
+		if (archive == nullptr || archive->getType() != irr::io::EFAT_ZIP || isMainAssetArchive(archive))
+			continue;
+		for (const char* ext : IMAGE_FORMATS) {
+			mysnprintf(file, "%s/%d%s", dir, code, ext);
+			irr::video::IImage* img = createImageFromArchive(archive, drv, file);
+			if (img != nullptr)
+				return img;
+		}
+	}
+	return nullptr;
+}
+
+irr::video::IImage* loadImageFromMainPicsByFormats(irr::video::IVideoDriver* drv, const char* dir, int code) {
+	char file[256];
+	for (const char* ext : IMAGE_FORMATS) {
+		mysnprintf(file, "%s/%d%s", dir, code, ext);
+		irr::video::IImage* img = createImageFromMainPicsArchive(drv, file);
+		if (img != nullptr)
+			return img;
+	}
+	return nullptr;
+}
+
 // ===== 卡图各来源层（GetImage 按统一优先级顺序调用，改顺序只改调用） =====
 irr::video::IImage* LoadCardImageFromExpansionsLoose(irr::video::IVideoDriver* drv, int code) { // ES
-	char file[256];
-	mysnprintf(file, "expansions/pics/%d.jpg", code);
-	return createImageFromPhysical(drv, file);
+	return loadImageFromLooseByFormats(drv, "expansions/pics", code);
 }
 irr::video::IImage* LoadCardImageFromPackArchives(irr::video::IVideoDriver* drv, int code) { // EZ
-	char file[256];
-	mysnprintf(file, "pics/%d.jpg", code);
-	return createImageFromPackArchives(drv, file);
+	return loadImageFromPackArchivesByFormats(drv, "pics", code);
 }
 irr::video::IImage* LoadCardImageFromMainLoose(irr::video::IVideoDriver* drv, int code) { // RS
-	char file[256];
-	mysnprintf(file, "pics/%d.jpg", code);
-	return createImageFromPhysical(drv, file);
+	return loadImageFromLooseByFormats(drv, "pics", code);
 }
 irr::video::IImage* LoadCardImageFromAssetsPicsZip(irr::video::IVideoDriver* drv, int code) { // A
-	char file[256];
-	mysnprintf(file, "pics/%d.jpg", code);
-	return createImageFromMainPicsArchive(drv, file);
+	return loadImageFromMainPicsByFormats(drv, "pics", code);
 }
 
 // ===== 场地卡图各来源层（GetTextureField 按统一优先级顺序调用） =====
-irr::video::IImage* LoadFieldImageFromLoose(irr::video::IVideoDriver* drv, const char* prefix, int code) {
-	char file[256];
-	mysnprintf(file, "%s/%d.png", prefix, code);
-	irr::video::IImage* img = createImageFromPhysical(drv, file);
-	if (img == nullptr) {
-		mysnprintf(file, "%s/%d.jpg", prefix, code);
-		img = createImageFromPhysical(drv, file);
-	}
-	return img;
-}
 irr::video::IImage* LoadFieldImageFromExpansionsLoose(irr::video::IVideoDriver* drv, int code) { // ES
-	return LoadFieldImageFromLoose(drv, "expansions/pics/field", code);
+	return loadImageFromLooseByFormats(drv, "expansions/pics/field", code);
 }
 irr::video::IImage* LoadFieldImageFromPackArchives(irr::video::IVideoDriver* drv, int code) { // EZ
-	char file[256];
-	mysnprintf(file, "pics/field/%d.png", code);
-	irr::video::IImage* img = createImageFromPackArchives(drv, file);
-	if (img == nullptr) {
-		mysnprintf(file, "pics/field/%d.jpg", code);
-		img = createImageFromPackArchives(drv, file);
-	}
-	return img;
+	return loadImageFromPackArchivesByFormats(drv, "pics/field", code);
 }
 irr::video::IImage* LoadFieldImageFromMainLoose(irr::video::IVideoDriver* drv, int code) { // RS
-	return LoadFieldImageFromLoose(drv, "pics/field", code);
+	return loadImageFromLooseByFormats(drv, "pics/field", code);
 }
 irr::video::IImage* LoadFieldImageFromAssetsPicsZip(irr::video::IVideoDriver* drv, int code) { // A
-	char file[256];
-	mysnprintf(file, "pics/field/%d.png", code);
-	irr::video::IImage* img = createImageFromMainPicsArchive(drv, file);
-	if (img == nullptr) {
-		mysnprintf(file, "pics/field/%d.jpg", code);
-		img = createImageFromMainPicsArchive(drv, file);
-	}
-	return img;
+	return loadImageFromMainPicsByFormats(drv, "pics/field", code);
 }
 } // namespace
 
