@@ -613,6 +613,7 @@ abstract class GameFieldMotionBase {
             // 回放快进重排：直接落位不产生 aniFrame，动画闸门天然不阻塞
             setCardPos(pcard);
             pcard.is_moving = false;
+            pcard.aniFrame = 0;
             pcard.animDelayFrame = 0;
             pcard.animJitterX = 0f;
             pcard.scaleAnim = false;
@@ -620,6 +621,14 @@ abstract class GameFieldMotionBase {
             pcard.animFromScale = 1f;
             pcard.animToScale = 1f;
             pcard.handEnter3D = false;
+            pcard.is_hand_shuffle = false;
+            pcard.is_deck_shake = false;
+            if (pcard.location != 0) {
+                pcard.is_fading = false;
+                pcard.curAlpha = 255f;
+                pcard.animFromAlpha = 255f;
+                pcard.animToAlpha = 255f;
+            }
             // 与常规动画收尾（updateOneCardAnimation 中 aniFrame 归零分支 pcard.chain_code=0，
             // 对齐 drawing.cpp DrawCard L604）保持同一落定语义：chain_code 只是飞行途中
             // （is_moving）继续绘旧卡面的瞬时备份，卡片落定即失效。快进落位不产生 aniFrame，
@@ -644,6 +653,21 @@ abstract class GameFieldMotionBase {
         if (pcard.curX == 0f && pcard.curY == 0f && pcard.curZ == 0f
                 && pcard.location != 0) {
             setCardPos(pcard);
+        }
+
+        // 移动与淡入淡出/洗牌抖动共用 aniFrame/animTotalFrame：跨区移动若不归一旧标记，
+        // ① 遗留的淡出到 5（animToAlpha=5）会在本次移动收尾被吸附进 curAlpha 并清掉 is_fading，
+        //    使卡精确落在目标格（可点击弹菜单）却永久停在 alpha≈0.02 的近全透明态；
+        // ② 残留的 is_hand_shuffle 会抑制 is_moving 插值，并在收尾用旧 hsTo* 覆盖本次目标格落点。
+        // 活动区卡（location!=0）统一恢复不透明并退出旧淡变；fadingCards 中的离场残影（location==0）
+        // 不在此复位，继续按原透明度淡出直至被回收。
+        pcard.is_hand_shuffle = false;
+        pcard.is_deck_shake = false;
+        if (pcard.location != 0) {
+            pcard.is_fading = false;
+            pcard.curAlpha = 255f;
+            pcard.animFromAlpha = 255f;
+            pcard.animToAlpha = 255f;
         }
 
         pcard.animJitterX = jitterX;

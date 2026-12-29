@@ -198,6 +198,7 @@ public class DeckHandMotionManager {
         final long highlightFrames = 5L + holdFrames;
         engine.postDelayedOnSession(flipStart, () -> {
             for (ClientCard c : cards) {
+                if (c == null || c.location == 0) continue;
                 engine.field.revealFieldCard(c, 5);
                 // C++ L2579：停留段高亮框。登记进 DuelEventHandler 的可取消表（新局/转屏
                 // 可由 cancelPendingHighlights 撤下残留定时器），到期时刻与下方盖回同帧
@@ -207,6 +208,7 @@ public class DeckHandMotionManager {
         });
         engine.postDelayedOnSession(coverStart, () -> {
             for (ClientCard c : cards) {
+                if (c == null || c.location == 0) continue;
                 engine.field.moveCardAnimated(c, 5);        // C++ L2605：转回里侧落位盖回
                 // C++ L2606：取消高亮。收口仍以本步为准（与盖回同批、时序不变），
                 // cancelHighlight 同时撤掉那个同帧到期的兜底任务
@@ -218,7 +220,9 @@ public class DeckHandMotionManager {
             for (ClientCard c : cards) c.top_reveal = false;
             if (engine.listener != null) engine.listener.onFieldChanged();
         });
-        engine.animHoldUntilMs = System.currentTimeMillis() + endMs + 50L;
+        // 取 max 不缩短既有更长持闸（紧随的 MSG_SHUFFLE_SET_CARD 等短持闸消息会覆盖本字段）
+        engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
+                System.currentTimeMillis() + endMs + 50L);
     }
 
     public void applyConfirmCards(int player, int skipPanel, int count, ByteBuffer data) {
@@ -720,7 +724,10 @@ public class DeckHandMotionManager {
             }
             postFieldChanged();
         });
-        // 整段持闸：聚拢 10 + 停留 10 + 回位 10 + 尾帧，等价 C++ 的 20+11 帧阻塞
-        engine.animHoldUntilMs = System.currentTimeMillis() + 31L * 17L;
+        // 整段持闸：聚拢 10 + 停留 10 + 回位 10 + 尾帧，等价 C++ 的 20+11 帧阻塞。
+        // 取 max 不覆盖更长的 MSG_CONFIRM_CARDS 揭示持闸，否则 527ms 后闸门提前放开时
+        // 魔陷确认卡仍停在揭示位，后续 MSG_MOVE 会与 1700ms 的迟到回位任务交错。
+        engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
+                System.currentTimeMillis() + 31L * 17L);
     }
 }

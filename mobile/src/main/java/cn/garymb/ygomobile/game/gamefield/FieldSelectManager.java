@@ -98,6 +98,9 @@ class FieldSelectManager extends FieldSelectManagerBase {
         // 抑制就会每只闪一次；仅在同批首次询问闪动，两侧刻度对象未换期间不再重复，
         // 整组特殊召唤结束（MSG_SPSUMMONED）后由 onSpSummoned 清空记录
         if (left == field.pendulumPreludeL && right == field.pendulumPreludeR) return false;
+        // 快进/即时落位下 fadeCard 直接写 curAlpha=5 而不产生动画，ticker 间隙或撤回时
+        // 会留下 curAlpha=5 的永久隐形卡；此类路径直接跳过预演立即开选格
+        if (field.instantPlace || engine.replaySkip) return false;
         field.pendulumPreludeL = left;
         field.pendulumPreludeR = right;
         final ClientCard[] scales = {left, right};
@@ -129,29 +132,46 @@ class FieldSelectManager extends FieldSelectManagerBase {
                     onDone.run();
                     return;
                 }
-                // C++ L3510-3513：奇偶台阶交替淡到 5 / 回到 255，两侧刻度同起同落
+                // C++ L3510-3513：奇偶台阶交替淡到 5 / 回到 255，两侧刻度同起同落。
+                // 刻度对象若已离场或正在飞向新格（预演期间闸门在 aniFrame=0 间隙可能放行消息），
+                // 不再用 5 帧淡出覆盖其移动 aniFrame，并把透明度归一防锁死在 5。
                 int alpha = (stage[0]++ & 1) == 0 ? 5 : 255;
-                for (ClientCard c : scales) field.fadeCard(c, alpha, pulseFrames);
+                for (ClientCard c : scales) {
+                    if (c == null) continue;
+                    if (c.location != 0 && !c.is_moving) {
+                        field.fadeCard(c, alpha, pulseFrames);
+                    } else {
+                        c.is_fading = false;
+                        if (c.location != 0) c.curAlpha = 255f;
+                    }
+                }
                 if (ctl.viewController != null) ctl.viewController.invalidate();
                 engine.mainHandler.postDelayed(ticker[0], stepMs);
             }
         };
+        // 脉冲以主线程 85ms 节拍推进，而 5 帧淡出在高倍速/低帧间隔下会提前播完（aniFrame=0 时
+        // isAnimating() 为 false），用统一持闸覆盖整段 510ms，防消息在刻度 alpha=5 的间隙放行；
+        // 到期自然失效，收尾不主动清 0 以免抹掉其他动画新登记的持闸。
+        engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
+                System.currentTimeMillis() + rounds * 2L * stepMs + 50L);
         ticker[0].run();
         return true;
     }
 
-    /** 预演收尾：清两侧刻度的青色高亮框；stale 时把脉冲中途的透明度复位，防卡面残留半透明 */
+    /** 预演收尾：清两侧刻度的青色高亮框，并无条件恢复脉冲透明度（5 帧淡出播完后 is_fading
+     *  已为 false 而 curAlpha 停在 5，仅在 is_fading 时复位的旧写法会漏掉该态使魔陷格永久隐形） */
     private void endPendulumScalePrelude(ClientCard[] scales, boolean stale) {
         GameEngine engine = ctl.engine;
         for (ClientCard c : scales) {
+            if (c == null) continue;
             // 走同一登记表收口：撤掉预演的兜底到期任务并置 false（引擎已释放时直接置位，
             // 与旧写法等价，不会把高亮留在卡上）
             if (engine != null && engine.duelEvents != null) engine.duelEvents.cancelHighlight(c);
             else c.is_highlighting = false;
-            if (stale && c.is_fading) {
-                c.is_fading = false;
-                c.curAlpha = 255f;
-            }
+            c.is_fading = false;
+            c.curAlpha = 255f;
+            c.animFromAlpha = 255f;
+            c.animToAlpha = 255f;
         }
         if (ctl.viewController != null) ctl.viewController.invalidate();
     }

@@ -292,12 +292,23 @@ public class GameFieldMotion extends GameFieldMotionBase {
             pcard.top_reveal = true;
             pcard.animJitterX = 0f;
             pcard.animDelayFrame = 0;
+            // 翻开与移动/洗牌共用 aniFrame 与位置标记：退出旧淡变/洗牌，防收尾把透明度或坐标
+            // 吸附到旧目标（洗牌标记还会抑制下方 is_moving 插值）
+            pcard.is_hand_shuffle = false;
+            pcard.is_deck_shake = false;
+            if (pcard.location != 0) {
+                pcard.is_fading = false;
+                pcard.curAlpha = 255f;
+                pcard.animFromAlpha = 255f;
+                pcard.animToAlpha = 255f;
+            }
             pcard.animFromX = pcard.curX;
             pcard.animFromY = pcard.curY;
             pcard.animFromZ = pcard.curZ;
-            // 原地翻开：不平移（本格展示），仅微抬 Z 防与底板共面
-            pcard.animToX = pcard.curX;
-            pcard.animToY = pcard.curY;
+            // 原地翻开：落在权威格中心而非调用瞬间的半途 curX/curY（若前段入格飞行或盖放聚拢
+            // 尚未播完就被本揭示打断，取 curX/curY 会把终点钉在半空，卡片偏离格位）
+            pcard.animToX = loc[0];
+            pcard.animToY = loc[1];
             pcard.animToZ = loc[2] + 0.03f;
             pcard.animFromRotX = pcard.curRotX;
             pcard.animFromRotY = pcard.curRotY;
@@ -343,7 +354,21 @@ public class GameFieldMotion extends GameFieldMotionBase {
                 setCardPos(pcard);
                 pcard.is_moving = false;
                 pcard.aniFrame = 0;
+                // 本分支把 aniFrame 直接清零，必须同步退出淡变/缩放，否则 updateOneCardAnimation
+                // 首行 aniFrame<=0 早退会把进行中的低 alpha / 小尺寸永久冻结
+                pcard.is_fading = false;
+                pcard.scaleAnim = false;
+                pcard.curScale = 1f;
+                if (pcard.location != 0) pcard.curAlpha = 255f;
                 return;
+            }
+            pcard.is_hand_shuffle = false;
+            pcard.is_deck_shake = false;
+            if (pcard.location != 0) {
+                pcard.is_fading = false;
+                pcard.curAlpha = 255f;
+                pcard.animFromAlpha = 255f;
+                pcard.animToAlpha = 255f;
             }
             pcard.animJitterX = 0f;
             pcard.animDelayFrame = 0;

@@ -33,6 +33,11 @@ public class GameFieldCards {
             card.sequence = sequence;
             // 已入区即不再按「淡出卡的原区域」回退（防被复用的旧对象带着陈区域走错绘制分支）
             card.fadeLocation = 0;
+            // 入区对象必须恢复实显：清掉跨区前残留的淡出标记与低 alpha（离场残影只经 removeCard
+            // 移出列表并置 location=0，不经 addCard；pl==0 登场的 5→255 淡入在本调用之后才设置
+            // curAlpha=5 并 fadeCard(255)，不受此处影响）
+            card.is_fading = false;
+            card.curAlpha = 255f;
         }
         List<ClientCard> list = field.players[controler].getLocationList(location);
         if (list == null) return;
@@ -367,7 +372,9 @@ public class GameFieldCards {
         if (pcard == null) return;
         synchronized (field.animLock) {
             if (field.instantPlace) {
-                // 回放快进重排：透明度直接到位，不产生 aniFrame
+                // 回放快进重排：透明度直接到位，不产生 aniFrame（同时退出旧淡变标记，
+                // 防 is_fading 残留为 true 而 aniFrame 已为 0 被动画循环首行永久跳过）
+                pcard.is_fading = false;
                 pcard.curAlpha = alpha;
                 return;
             }

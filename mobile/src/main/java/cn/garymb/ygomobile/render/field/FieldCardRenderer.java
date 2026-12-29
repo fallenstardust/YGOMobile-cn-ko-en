@@ -137,13 +137,13 @@ public class FieldCardRenderer {
         if (list == null) return;
         try {
             for (int i = 0, n = list.size(); i < n; i++) {
-                ClientCard c;
                 try {
-                    c = list.get(i);
+                    // drawCard 也放进单卡 try：前一张卡渲染异常不能连带跳过同列表后续卡
+                    //（否则后续格位的卡对象仍在、可点击，却每帧都画不出矩形）
+                    drawCard(list.get(i));
                 } catch (Throwable e) {
-                    continue;
+                    // 单卡隔离：最坏只丢这一张卡的一帧
                 }
-                drawCard(c);
             }
         } catch (Throwable ignored) {
         }
@@ -157,14 +157,13 @@ public class FieldCardRenderer {
             // 侧视厚度随张数线性增长（60 张 ≈0.60 > 40 张 ≈0.40 ≈ 15 张 ≈0.15 的 3 倍）。
             // 飞行中的卡保留自身动画的 Z 插值（从来源堆高度飞至目标堆高度），绘出立体弧线。
             for (int i = 0, s = pile.size(); i < s; i++) {
-                ClientCard c;
                 try {
-                    c = pile.get(i);
+                    ClientCard c = pile.get(i);
+                    if (c == null) continue;
+                    drawCard(c);
                 } catch (Throwable e) {
-                    continue;
+                    // 单卡隔离：与 drawCardList 同口径
                 }
-                if (c == null) continue;
-                drawCard(c);
             }
         } catch (Throwable ignored) {
         }
