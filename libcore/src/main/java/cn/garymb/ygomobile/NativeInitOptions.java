@@ -43,6 +43,9 @@ public final class NativeInitOptions {
 
     public boolean mIsPendulumScaleEnabled;
 
+    /** 是否读取 expansions/ 下的扩展卡包与散资源 */
+    public boolean mIsReadExpansionsEnabled = true;
+
     public NativeInitOptions() {
         mDbList = new ArrayList<>();
         mArchiveList = new ArrayList<>();
@@ -75,6 +78,7 @@ public final class NativeInitOptions {
         putString(buffer, mBotConfPath);
         putString(buffer, mSingleAssetPrefix);
         putString(buffer, mLflistConfPath);
+        putInt(buffer, mIsReadExpansionsEnabled ? 1 : 0);
         return buffer;
     }
 
@@ -94,6 +98,7 @@ public final class NativeInitOptions {
                 ", mLflistConfPath='" + mLflistConfPath + '\'' +
                 ", mIsFontAntiAliasEnabled=" + mIsFontAntiAliasEnabled +
                 ", mIsPendulumScaleEnabled=" + mIsPendulumScaleEnabled +
+                ", mIsReadExpansionsEnabled=" + mIsReadExpansionsEnabled +
                 '}';
     }
 

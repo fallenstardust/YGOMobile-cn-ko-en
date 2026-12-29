@@ -752,6 +752,8 @@ public:
 	irr::gui::IGUIButton* btnBigCardZoomIn{};
 	irr::gui::IGUIButton* btnBigCardZoomOut{};
 	irr::gui::IGUIButton* btnBigCardClose{};
+	// 是否读取 expansions/ 扩展资源（扩展开关），Initialize 时从 InitOptions 写入
+	bool readExpansions = true;
 #ifdef _IRR_ANDROID_PLATFORM_
 	ANDROID_APP appMain;
 	int glversion;

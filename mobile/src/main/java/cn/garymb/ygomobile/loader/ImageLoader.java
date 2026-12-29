@@ -135,13 +135,16 @@ public class ImageLoader implements Closeable {
     @Nullable
     private static byte[] findImageData(String name, String expansionName) {
         String resourcePath = AppsSettings.get().getResourcePath();
-        byte[] data = readExpansionLooseImage(resourcePath, expansionName);      // ES
-        if (data != null) {
-            return data;
-        }
-        data = readExpansionPackImage(name);                                    // EZ
-        if (data != null) {
-            return data;
+        byte[] data;
+        if (AppsSettings.get().isReadExpansions()) {
+            data = readExpansionLooseImage(resourcePath, expansionName);              // ES
+            if (data != null) {
+                return data;
+            }
+            data = readExpansionPackImage(name);                                    // EZ
+            if (data != null) {
+                return data;
+            }
         }
         data = readLocalLooseImage(resourcePath, name);                         // RS
         if (data != null) {

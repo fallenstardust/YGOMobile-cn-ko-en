@@ -656,14 +656,20 @@ unsigned char* DataManager::ScriptReaderEx(const char* script_path, int* slen) {
 				return data;
 			return nullptr;
 		}
+		if ((mainGame == nullptr || !mainGame->readExpansions)
+			&& std::strncmp(script_path, "./expansions/", 13) == 0)
+			return nullptr;
 		return ReadScriptFromFile(script_path, slen);
 	}
 	const char* script_name = script_path + 2;
+	const bool readExpansions = mainGame != nullptr && mainGame->readExpansions;
 	// 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A）
-	if (unsigned char* data = ReadCardScriptFromExpansionLoose(script_name, slen))
-		return data;
-	if (unsigned char* data = ReadCardScriptFromPackArchives(script_name, slen))
-		return data;
+	if (readExpansions) {
+		if (unsigned char* data = ReadCardScriptFromExpansionLoose(script_name, slen))
+			return data;
+		if (unsigned char* data = ReadCardScriptFromPackArchives(script_name, slen))
+			return data;
+	}
 	if (unsigned char* data = ReadCardScriptFromMainLoose(script_path, slen))
 		return data;
 	if (unsigned char* data = ReadCardScriptFromAssetsArchive(script_name, slen))

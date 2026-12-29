@@ -252,6 +252,7 @@ abstract class AppsSettingsBase {
         options.mCardQuality = getCardQuality();
         options.mIsFontAntiAliasEnabled = isFontAntiAlias();
         options.mIsPendulumScaleEnabled = isPendulumScale();
+        options.mIsReadExpansionsEnabled = isReadExpansions();
         options.mOpenglVersion = getOpenglVersion();
         if (Constants.DEBUG) {
             Log.i("Irrlicht", "option=" + options);

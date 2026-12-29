@@ -265,6 +265,7 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
 //	logger->setLogLevel(ELL_WARNING);
 	// 检查是否启用钟摆刻度显示
 	isPSEnabled = options->isPendulumScaleEnabled();
+	readExpansions = options->isReadExpansionsEnabled();
 
 	// 获取文件系统并设置给数据管理器
 	dataManager.IrrFileSystem = device->getFileSystem();
@@ -1894,6 +1895,8 @@ std::wstring Game::SetStaticText(irr::gui::IGUIStaticText* pControl, irr::u32 cW
  *
  */
 void Game::LoadExpansions() {
+	if (!readExpansions)
+		return;
 	// 统一优先级（低→高，后加载覆盖同名项）：卡包档案（仅 expansions/ 下 zip/ypk）→
 	// expansions 散 cdb（最高）。与 Java CardManager / libygoengine / WindBot 口径一致，
 	// 根目录旧卡包不再识别（用户扩展/覆盖统一放 expansions/）。

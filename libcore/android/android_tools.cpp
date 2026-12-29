@@ -63,6 +63,7 @@ InitOptions::InitOptions(void*data) :
 		ReadString(m_bot_conf_path, rawdata);
 		ReadString(m_single_asset_prefix, rawdata);
 		ReadString(m_lflist_conf_path, rawdata);
+		m_read_expansions = BufferIO::ReadInt32(rawdata) > 0;
 	}
 }
 

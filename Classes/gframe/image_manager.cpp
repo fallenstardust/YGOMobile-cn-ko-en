@@ -100,9 +100,13 @@ irr::video::IImage* loadImageFromMainPicsByFormats(irr::video::IVideoDriver* drv
 
 // ===== 卡图各来源层（GetImage 按统一优先级顺序调用，改顺序只改调用） =====
 irr::video::IImage* LoadCardImageFromExpansionsLoose(irr::video::IVideoDriver* drv, int code) { // ES
+	if (mainGame == nullptr || !mainGame->readExpansions)
+		return nullptr;
 	return loadImageFromLooseByFormats(drv, "expansions/pics", code);
 }
 irr::video::IImage* LoadCardImageFromPackArchives(irr::video::IVideoDriver* drv, int code) { // EZ
+	if (mainGame == nullptr || !mainGame->readExpansions)
+		return nullptr;
 	return loadImageFromPackArchivesByFormats(drv, "pics", code);
 }
 irr::video::IImage* LoadCardImageFromMainLoose(irr::video::IVideoDriver* drv, int code) { // RS
@@ -114,9 +118,13 @@ irr::video::IImage* LoadCardImageFromAssetsPicsZip(irr::video::IVideoDriver* drv
 
 // ===== 场地卡图各来源层（GetTextureField 按统一优先级顺序调用） =====
 irr::video::IImage* LoadFieldImageFromExpansionsLoose(irr::video::IVideoDriver* drv, int code) { // ES
+	if (mainGame == nullptr || !mainGame->readExpansions)
+		return nullptr;
 	return loadImageFromLooseByFormats(drv, "expansions/pics/field", code);
 }
 irr::video::IImage* LoadFieldImageFromPackArchives(irr::video::IVideoDriver* drv, int code) { // EZ
+	if (mainGame == nullptr || !mainGame->readExpansions)
+		return nullptr;
 	return loadImageFromPackArchivesByFormats(drv, "pics/field", code);
 }
 irr::video::IImage* LoadFieldImageFromMainLoose(irr::video::IVideoDriver* drv, int code) { // RS

@@ -111,7 +111,7 @@ public class CardManager {
             Enumeration<ZipEntry> entries = zf.getEntries();
             while (entries.hasMoreElements()) {
                 ZipEntry ze = entries.nextElement();
-                if (ze.isDirectory() || !ze.getName().endsWith(".cdb")) {
+                if (ze.isDirectory() || !ze.getName().toLowerCase(Locale.ROOT).endsWith(".cdb")) {
                     continue;
                 }
                 File file = saveDir != null

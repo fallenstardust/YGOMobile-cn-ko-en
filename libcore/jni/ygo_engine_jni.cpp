@@ -905,7 +905,7 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
     if (cardScript) {
         const std::string bare(rel.substr(7));
         // 统一优先级顺序：改以下调用顺序即可（当前 ES ＞ EZ ＞ RS ＞ A）
-        if (readCardScriptFromExpansionLoose(rel, slen))
+        if (g_readExpansions && readCardScriptFromExpansionLoose(rel, slen))
             return g_scriptBuffer;
         if (uint8_t* data = readCardScriptFromPackArchives(bare, slen))
             return data;
@@ -916,7 +916,7 @@ uint8_t* engineScriptReader(const char* scriptPath, int* slen) {
         return nullptr;
     }
     // 非卡片脚本（残局 ./single/ 等）：统一优先级顺序，改以下调用顺序即可
-    if (readNonCardScriptFromExpansionLoose(rel, slen))
+    if (g_readExpansions && readNonCardScriptFromExpansionLoose(rel, slen))
         return g_scriptBuffer;
     if (readNonCardScriptFromMainLoose(rel, slen))
         return g_scriptBuffer;

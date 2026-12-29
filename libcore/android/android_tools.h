@@ -52,6 +52,9 @@ public:
 	inline bool isPendulumScaleEnabled() {
 		return m_ps_enabled;
 	}
+	inline bool isReadExpansionsEnabled() const {
+		return m_read_expansions;
+	}
 	// 主资料文件 asset 直读路径（带 "asset:" 前缀，Java NativeInitOptions 同序写入）：
 	// native 侧统一 stripAsset 后交给 IFileSystem::createAndOpenFile / AAssetManager_open
 	inline const irr::io::path& getFontPath() const { return m_font_path; }
@@ -89,6 +92,7 @@ private:
 	int zip_count;
     bool m_font_aa_enabled;
     bool m_ps_enabled;
+	bool m_read_expansions = true;
 	irr::io::path m_font_path;
 	irr::io::path m_strings_conf_path;
 	irr::io::path m_bot_conf_path;
