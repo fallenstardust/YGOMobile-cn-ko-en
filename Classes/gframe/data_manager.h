@@ -80,6 +80,8 @@ public:
 	DataManager();
 	bool ReadDB(sqlite3* pDB);
 	bool LoadDB(const char* file);
+	// 直接加载指定档案条目流，接管并在内部 drop reader（避免全局搜档案串包）
+	bool LoadDB(irr::io::IReadFile* reader);
 	bool LoadStrings(const char* file);
 	bool LoadStrings(irr::io::IReadFile* reader);
 	void ReadStringConfLine(const char* linebuf);

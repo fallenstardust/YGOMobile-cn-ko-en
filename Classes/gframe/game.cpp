@@ -1898,14 +1898,20 @@ void Game::LoadExpansions() {
 	// IrrFileSystem 的 FileArchives 按挂载顺序“先挂载者优先”（makeZipList 倒序加入，
 	// 靠后名包先挂载=优先级高），因此按索引倒序遍历，让高优先级包最后加载覆盖。
 	for (irr::u32 i = dataManager.IrrFileSystem->getFileArchiveCount(); i-- > 0; ) {
-		auto archive = dataManager.IrrFileSystem->getFileArchive(i)->getFileList();
+		auto fileArchive = dataManager.IrrFileSystem->getFileArchive(i);
+		if (fileArchive == nullptr || fileArchive->getFileList() == nullptr)
+			continue;
+		auto archive = fileArchive->getFileList();
 		auto packStart = deckBuilder.expansionPacks.size();
 		for(irr::u32 j = 0; j < archive->getFileCount(); ++j) {
 			const char* name = archive->getFullFileName(j).c_str();
 			if (IsExtension(name, ".cdb")) {
-				if (!dataManager.LoadDB(name)) {
+				// 必须直接从当前档案打开条目：全局 createAndOpenFile 会命中最高优先级同名条目串包
+				irr::io::IReadFile* rf = fileArchive->createAndOpenFile(name);
+				bool db_ok = (rf != nullptr) && dataManager.LoadDB(rf);
+				if (!db_ok) {
 					std::string errmsg = "Warning: Failed to load DB file in expansion archive (";
-					errmsg.append(dataManager.IrrFileSystem->getFileArchive(i)->getArchiveName().c_str());
+					errmsg.append(fileArchive->getArchiveName().c_str());
 					errmsg.append(" : ");
 					errmsg.append(name);
 					errmsg.append(")! ");
@@ -1915,7 +1921,7 @@ void Game::LoadExpansions() {
 				continue;
 			}
 			if (IsExtension(name, ".conf")) {
-				auto reader = dataManager.IrrFileSystem->createAndOpenFile(name);
+				auto reader = fileArchive->createAndOpenFile(name);
 				if (reader != nullptr)
 					dataManager.LoadStrings(reader);
 				continue;
@@ -1926,14 +1932,18 @@ void Game::LoadExpansions() {
 				// TODO: zip file may contain non-UTF8 file name. DecodeUTF8 can't parse it and returns 0.
 				if (!len) {
 					std::string errmsg = "Warning: Failed to decode deck file name in expansion archive (";
-					errmsg.append(dataManager.IrrFileSystem->getFileArchive(i)->getArchiveName().c_str());
+					errmsg.append(fileArchive->getArchiveName().c_str());
 					errmsg.append(" : ");
 					errmsg.append(name);
 					errmsg.append(")! Please make sure the file name is UTF-8 encoded in the archive.");
 					ErrorLog(errmsg.c_str());
 					continue;
 				}
-				deckBuilder.expansionPacks.push_back(fname);
+				// 同名 ydk 只列一次：打开时 IrrFileSystem 本来就优先命中高优先级挂载包
+				if (std::find(deckBuilder.expansionPacks.begin(), deckBuilder.expansionPacks.end(), fname)
+					== deckBuilder.expansionPacks.end()) {
+					deckBuilder.expansionPacks.push_back(fname);
+				}
 				continue;
 			}
 		}

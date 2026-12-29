@@ -162,6 +162,17 @@ bool DataManager::LoadDB(const char* file) {
 		mysnprintf(errmsg, "File does not exist or failed to unzip: %s", file);
 		return false;
 	}
+	return LoadDB(reader);
+}
+bool DataManager::LoadDB(irr::io::IReadFile* reader) {
+	if (reader == nullptr)
+		return false;
+	const irr::s32 size = reader->getSize();
+	if (size <= 0) {
+		reader->drop();
+		return false;
+	}
+	const sqlite3_int64 sz = size;
 
 	sqlite3* db_handle = nullptr;
 	if (sqlite3_open(":memory:", &db_handle) != SQLITE_OK) {
@@ -171,7 +182,6 @@ bool DataManager::LoadDB(const char* file) {
 		return false;
 	}
 
-	sqlite3_int64 sz = reader->getSize();
 	unsigned char* buffer = (unsigned char*)sqlite3_malloc64(sz);
 	if (!buffer) {
 		Error(db_handle, nullptr);
@@ -180,8 +190,14 @@ bool DataManager::LoadDB(const char* file) {
 		return false;
 	}
 
-	reader->read(buffer, sz);
+	const irr::s32 nread = reader->read(buffer, size);
 	reader->drop();
+	if (nread != size) {
+		sqlite3_free(buffer);
+		sqlite3_close(db_handle);
+		mysnprintf(errmsg, "Read database file incomplete: %d/%d", nread, size);
+		return false;
+	}
 	// force rollback-journal mode by setting header bytes 18 and 19 to 0x01
 	if (sz >= 20 && buffer[18] == 0x02) {
 		buffer[18] = 0x01;
