@@ -71,6 +71,7 @@ public class CardSelectDialog extends CardSelectDialogMid {
     }
 
     public CardSelectDialog setCards(List<CardItem> cardList) {
+        this.submitted = false;
         this.cards = cardList != null ? cardList : new ArrayList<>();
         this.selected = new boolean[this.cards.size()];
         this.clickOrder.clear();

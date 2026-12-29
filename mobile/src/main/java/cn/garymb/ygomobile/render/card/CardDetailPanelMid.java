@@ -259,6 +259,13 @@ abstract class CardDetailPanelMid extends CardDetailPanelBase {
 
     // 对齐 C++ ClientField::CancelOrFinish：按当前选择类型执行完成/取消
     public void cancelOrFinish() {
+        // 已提交/已收口的选卡窗不再二次应答：快速连点选卡自动提交或「完成选择/取消操作」时，
+        // 弹窗在面板摘除引用前还能被第二下点到，重复应答会被 core 当成后续询问的答复导致错乱
+        if (cardSelectDialog != null && cardSelectDialog.isSubmitted()) {
+            hideCancelOrFinishButton();
+            currentSelectType = -1;
+            return;
+        }
         // 注：selectType 12/13（EFFECTYN/YESNO 是/否询问）不在此列——对齐 gframe wQuery，
         // 该询问只有弹窗内「是/否」两键，cancelOrFinish 按钮不参与也不显示
         switch (currentSelectType) {

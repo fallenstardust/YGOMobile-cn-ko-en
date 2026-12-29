@@ -422,6 +422,7 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
     }
 
     protected void onSlotClicked(int slot) {
+        if (submitted) return; // 已提交/已关闭（含退场期间的连点）：忽略迟到点击，防重复应答与选择回滚
         int displayIdx = pageOffset + slot;
         int index = displayToProto(displayIdx);
         if (index < 0) return;
@@ -429,6 +430,8 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
             case MODE_UNSELECT: {
                 selected[index] = !selected[index];
                 updateSlotView(slot, displayIdx);
+                // 点击即提交 [1, select_seq] 应答：先锁定，连点不再重复发送
+                submitted = true;
                 if (listener != null) listener.onCardClicked(index);
                 dismiss();
                 break;
@@ -451,6 +454,7 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
                         for (int i = 0; i < sortList.length; i++) {
                             respBuf[i] = sortList[i] - 1;
                         }
+                        submitted = true;
                         if (listener != null) listener.onSorted(respBuf);
                         dismiss();
                         return;

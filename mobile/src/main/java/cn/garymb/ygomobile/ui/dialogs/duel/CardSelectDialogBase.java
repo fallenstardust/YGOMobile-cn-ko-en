@@ -175,6 +175,13 @@ abstract class CardSelectDialogBase {
     protected boolean cancelable = false;
     protected boolean finishable = false;
     /**
+     * 本询问是否已提交（应答已发出）或已关闭：选中达到上限自动提交、确定按钮、面板「完成选择」
+     * 以及 {@link #dismiss()} 都会置位。置位后忽略一切迟到点击与重复提交——对同一张卡/相邻卡
+     * 快速连点时，弹窗退场期间仍可能收到后续点击事件，不加防护会把已选卡翻回取消、甚至再次
+     * confirm 重复发送应答（多出的应答会被 core 当作后续询问的答复，导致效果错乱、无法继续选卡）。
+     */
+    protected boolean submitted = false;
+    /**
      * 解放选择（MSG_SELECT_TRIBUTE）标记：CardItem.opParam 存当解放数 t（可贡献 1 或 t 点解放），
      * 就绪判定按 C++ CheckSelectTribute 枚举合计，不再按选中卡张数
      */
@@ -279,15 +286,27 @@ abstract class CardSelectDialogBase {
     }
 
     public void confirm() {
+        if (submitted) return;
         if (mode == MODE_SELECT || mode == MODE_SUM) {
             if (!isReady()) return;
-            if (listener != null) listener.onCardsSelected(new ArrayList<>(clickOrder));
-        } else if (mode == MODE_UNSELECT) {
-            // event_handler.cpp BUTTON_CARD_SEL_OK (MSG_SELECT_UNSELECT_CARD L968-971)：
-            // 完成按钮 = 发送 -1，仅关闭弹窗会导致协议挂起
-            if (listener != null) listener.onCancel();
         }
-        dismiss();
+        submitted = true;
+        try {
+            if (mode == MODE_SELECT || mode == MODE_SUM) {
+                if (listener != null) listener.onCardsSelected(new ArrayList<>(clickOrder));
+            } else if (mode == MODE_UNSELECT) {
+                // event_handler.cpp BUTTON_CARD_SEL_OK (MSG_SELECT_UNSELECT_CARD L968-971)：
+                // 完成按钮 = 发送 -1，仅关闭弹窗会导致协议挂起
+                if (listener != null) listener.onCancel();
+            }
+        } finally {
+            dismiss();
+        }
+    }
+
+    /** 本次询问是否已提交（应答已发出）或已关闭 */
+    public boolean isSubmitted() {
+        return submitted;
     }
 
     protected int getDisplayCount() {
@@ -702,6 +721,7 @@ abstract class CardSelectDialogBase {
     }
 
     public void dismiss() {
+        submitted = true;
         if (popupWindow != null && popupWindow.isShowing()) {
             try {
                 popupWindow.dismiss();
