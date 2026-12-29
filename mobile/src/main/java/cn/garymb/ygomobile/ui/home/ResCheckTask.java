@@ -649,7 +649,7 @@ public class ResCheckTask extends AsyncTask<Void, Integer, Integer> {
         }
     }
 
-    
+    /**
      * 回收旧版落地到 files/ygocore 的主资料副本（交给 {@link AppsSettings#cleanupLegacyLocalResources()}
      * 统一处理），避免两套实现漂移
      */
