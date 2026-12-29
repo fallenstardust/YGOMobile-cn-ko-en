@@ -39,6 +39,7 @@ import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Point;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.Log;
 import android.view.WindowManager;
@@ -693,11 +694,28 @@ abstract class AppsSettingsBase {
         mSharedPreferences.putBoolean(PREF_IMMERSIVE_MODE, immersive);
     }
 
+    /**
+     * 未编译 x86 / armeabi-v7a / x86_64 的 libYGOMobile.so，这些主架构设备必须开启实验室新游戏UI。
+     * 只看 SUPPORTED_ABIS[0]（设备主 ABI），避免 arm64 手机因子列表含 armeabi-v7a 被误判。
+     */
+    public static boolean isForceNativeGameModeAbi() {
+        String[] abis = Build.SUPPORTED_ABIS;
+        if (abis == null || abis.length == 0) {
+            return false;
+        }
+        String primary = abis[0];
+        return "x86".equals(primary) || "armeabi-v7a".equals(primary) || "x86_64".equals(primary);
+    }
+
     public boolean isNativeGameMode() {
-        return mSharedPreferences.getBoolean(Constants.PREF_NATIVE_GAME_MODE, Constants.PREF_DEF_NATIVE_GAME_MODE);
+        return isForceNativeGameModeAbi()
+                || mSharedPreferences.getBoolean(Constants.PREF_NATIVE_GAME_MODE, Constants.PREF_DEF_NATIVE_GAME_MODE);
     }
 
     public void setNativeGameMode(boolean enabled) {
+        if (!enabled && isForceNativeGameModeAbi()) {
+            return;
+        }
         mSharedPreferences.putBoolean(Constants.PREF_NATIVE_GAME_MODE, enabled);
     }
 

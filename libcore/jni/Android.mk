@@ -6,6 +6,8 @@ IRRLICHT_PROJECT_PATH := $(LOCAL_PATH)
 #LOCAL_SRC_FILES := $(IRRLICHT_PROJECT_PATH)/../irrlicht/lib/Android/$(TARGET_ARCH_ABI)/libIrrlicht.a
 #include $(PREBUILT_STATIC_LIBRARY)
 
+# libYGOMobile.so 仅编译 arm64-v8a；armeabi-v7a / x86 / x86_64 只编译下方 libygoengine.so
+ifeq ($(TARGET_ARCH_ABI),arm64-v8a)
 include $(CLEAR_VARS)
 
 LOCAL_MODULE := YGOMobile
@@ -100,6 +102,8 @@ LOCAL_STATIC_LIBRARIES += sqlite3
 LOCAL_STATIC_LIBRARIES += libft2
 
 include $(BUILD_SHARED_LIBRARY)
+endif
+
 $(call import-add-path,$(LOCAL_PATH)/../Classes)
 $(call import-add-path,$(LOCAL_PATH)/../irrlicht/source)
 $(call import-add-path,$(LOCAL_PATH)/android)

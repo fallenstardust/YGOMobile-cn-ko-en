@@ -589,6 +589,7 @@
     <string name="settings_screen_padding_summary">瀑布螢幕邊距</string>
     <string name="settings_native_game_mode">實驗室：新遊戲UI</string>
     <string name="settings_native_game_mode_summary">比原版有更多新功能</string>
+    <string name="native_game_mode_cannot_disable">目前裝置關閉實驗室新遊戲UI將無法進行遊戲</string>
     <string name="solo_mode">純單人模式</string>
     <string name="solo_hide_opponent_info">不自動顯示對方卡片資訊</string>
     <string name="bot_p2_deck_label">P2卡組：</string>

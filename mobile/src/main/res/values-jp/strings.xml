@@ -598,6 +598,7 @@
     <string name="settings_screen_padding_summary">画面の余白</string>
     <string name="settings_native_game_mode">実験室：新ゲームUI</string>
     <string name="settings_native_game_mode_summary">原版より多くの新機能</string>
+    <string name="native_game_mode_cannot_disable">この端末で実験室の新ゲームUIをオフにするとゲームをプレイできなくなります</string>
 
     <!-- System Strings for UI Localization (index 1740+) -->
     <string name="spectator_skip_to_current">現在へ移動</string>

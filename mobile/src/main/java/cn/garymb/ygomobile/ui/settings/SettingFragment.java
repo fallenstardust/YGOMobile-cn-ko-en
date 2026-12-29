@@ -338,6 +338,11 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
             putPrefBool(PREF_PENDULUM_SCALE, checked);
             setPendlumScale(checked);
         } else if (id == R.id.switch_native_game) {
+            if (!checked && AppsSettings.isForceNativeGameModeAbi()) {
+                YGOUtil.show(R.string.native_game_mode_cannot_disable);
+                setSwitchChecked(swNativeGame, true);
+                return;
+            }
 			mSettings.setNativeGameMode(checked);
             updateJniSettingsVisibility();
 			EventBus.getDefault().post(new NativeGameModeChangedEvent(checked));

@@ -60,6 +60,7 @@
     <string name="settings_game_lab_pendulum_scale">Pendulum Scale Images</string>
     <string name="settings_native_game_mode">Lab: New Game UI</string>
     <string name="settings_native_game_mode_summary">More features than the original version</string>
+    <string name="native_game_mode_cannot_disable">Turning off New Game UI on this device will make the game unplayable</string>
     <string name="settings_game_font_antialias_summary">Disable this option can increase the frame rate</string>
     <string name="settings_about_author_pref">Author</string>
     <string name="settings_about_version_pref">Version</string>

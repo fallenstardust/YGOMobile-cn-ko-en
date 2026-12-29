@@ -595,6 +595,7 @@
     <string name="settings_screen_padding_summary">Margen de pantalla</string>
     <string name="settings_native_game_mode">Laboratorio: Nueva UI de juego</string>
     <string name="settings_native_game_mode_summary">Más funciones que la versión original</string>
+    <string name="native_game_mode_cannot_disable">Desactivar la nueva UI de juego en este dispositivo hará que no se pueda jugar</string>
 
     <!-- System Strings for UI Localization (index 1740+) -->
     <string name="spectator_skip_to_current">Al actual</string>
