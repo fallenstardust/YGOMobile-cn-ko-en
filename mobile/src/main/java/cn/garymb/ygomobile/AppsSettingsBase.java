@@ -624,10 +624,9 @@ abstract class AppsSettingsBase {
         }
         // 游戏资源目录可手动指到任意路径，旧版本还允许选公共外部存储。分区存储生效后那条路
         // 会整体读不到也建不了目录（native 与 Java 都拿不到卡组/录像/卡包，表现为“资源全丢”），
-        // 所以这里实测一次：不可用就回落默认位置并忘掉坏值（结果进程内只探一次）。
+        // 所以这里实测一次：暂时不可用仅回落默认位置，保留原路径配置，恢复权限/挂载后重启仍生效。
         if (!SharedStoragePaths.usableDir(saved)) {
-            Log.w(TAG, "PREF_GAME_PATH 指向的目录已不可用，回落默认位置：" + saved);
-            mSharedPreferences.putString(Constants.PREF_GAME_PATH, "");
+            Log.w(TAG, "PREF_GAME_PATH 指向的目录暂不可用，本次回落默认位置：" + saved);
             return defPath;
         }
         return saved;

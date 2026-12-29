@@ -32,7 +32,7 @@ import cn.garymb.ygomobile.Constants;
  */
 public final class SharedStoragePaths {
     private static final String TAG = "SharedStoragePaths";
-    /** 探针文件名（隐藏文件，写完即删，不参与任何列表展示） */
+    /** 探针文件名前缀（每次随机创建，只删本次创建的文件，避免覆盖同名已有文件） */
     private static final String PROBE = ".wprobe";
     /** 私有目录下的卡组备份目录名（必须与 deck 本身不同名，否则复制会自己套自己） */
     private static final String PRIVATE_BACKUP = "deckBackup";
@@ -65,15 +65,20 @@ public final class SharedStoragePaths {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             return false;
         }
-        File probe = new File(dir, PROBE);
-        try (FileOutputStream out = new FileOutputStream(probe)) {
-            out.write(1);
+        File probe = null;
+        try {
+            probe = File.createTempFile(PROBE, ".tmp", dir);
+            try (FileOutputStream out = new FileOutputStream(probe)) {
+                out.write(1);
+            }
             return probe.isFile();
         } catch (Throwable t) {
             return false;
         } finally {
-            //noinspection ResultOfMethodCallIgnored
-            probe.delete();
+            if (probe != null) {
+                //noinspection ResultOfMethodCallIgnored
+                probe.delete();
+            }
         }
     }
 
