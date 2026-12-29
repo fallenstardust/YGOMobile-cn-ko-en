@@ -419,8 +419,11 @@
     <string name="deck_restore">还原</string>
     <string name="deck_backup_n_restore">备份/还原</string>
     <string name="deck_restore_no_backup">没有找到卡组备份，请先执行备份。</string>
-    <string name="deck_explain">备份：将当前所有卡组备份到内存根目录的ygocore文件夹
-        \n还原：将已在上述备份路径的所有卡组还原到此</string>
+    <string name="deck_explain">备份：将当前所有卡组完整备份到公共 ygocore/deck 目录（不可写时备份到应用私有目录）
+        \n还原：将找到的备份还原到卡组目录，同名卡组以最近备份为准</string>
+    <string name="deck_backup_done_path">卡组已备份到：%1$s</string>
+    <string name="deck_backup_private_warn">注意：该位置属于应用私有目录，卸载应用会删除此备份。</string>
+    <string name="deck_backup_path_conflict">备份目录与卡组目录相同或互相包含，已取消备份以保护卡组。</string>
     <string name="restore_deck">发现本机有卡组备份记录，是否还原？</string>
     <string name="explain_permission">
         使用本软件此类功能将申请以下必要权限：

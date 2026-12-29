@@ -13,6 +13,7 @@ import java.util.Map;
 
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
+import cn.garymb.ygomobile.GameApplication;
 
 /**
  * 公共外部目录（{@code /storage/emulated/0/ygocore/}，即 {@code Constants.ORI_*}）与应用私有目录
@@ -36,6 +37,9 @@ public final class SharedStoragePaths {
     private static final String PROBE = ".wprobe";
     /** 私有目录下的卡组备份目录名（必须与 deck 本身不同名，否则复制会自己套自己） */
     private static final String PRIVATE_BACKUP = "deckBackup";
+    /** 最近一次成功备份的目录路径与完成时间（供恢复优先使用新备份） */
+    public static final String KEY_LAST_BACKUP_PATH = "deck_backup_last_path";
+    public static final String KEY_LAST_BACKUP_TIME = "deck_backup_last_time";
     /** 进程内缓存：路径 -&gt; 是否可建可写。授权变化很少，进程内只探一次，避免每次落盘都试 */
     private static final Map<String, Boolean> sUsable = new HashMap<>();
 
@@ -99,12 +103,15 @@ public final class SharedStoragePaths {
         }
     }
 
-    /** 卡组备份的写入落点：公共老目录优先（便于自查），否则落私有目录 */
-    public static File deckBackupDir() {
+    /** 卡组备份的候选写入目录（按优先顺序，调用方需排除与源卡组目录冲突者） */
+    public static List<File> deckBackupWriteCandidates() {
+        List<File> out = new ArrayList<>(3);
         if (publicRootWritable()) {
-            return new File(Constants.ORI_DECK);
+            out.add(new File(Constants.ORI_DECK));
         }
-        return new File(privateRoot(), PRIVATE_BACKUP);
+        out.add(new File(privateRoot(), PRIVATE_BACKUP));
+        addDistinct(out, appFilesBackupDir());
+        return out;
     }
 
     /**
@@ -112,10 +119,50 @@ public final class SharedStoragePaths {
      * 公共老位置在前，私有位置在后，只列出真实存在且非空的目录。
      */
     public static List<File> deckBackupCandidates() {
-        List<File> out = new ArrayList<>(2);
+        List<File> out = new ArrayList<>(3);
         addIfNotEmpty(out, new File(Constants.ORI_DECK));
         addIfNotEmpty(out, new File(privateRoot(), PRIVATE_BACKUP));
+        File extBackup = appFilesBackupDir();
+        if (extBackup != null && !containsPath(out, extBackup)) {
+            addIfNotEmpty(out, extBackup);
+        }
         return out;
+    }
+
+    /** 两个目录规范化后是否相同或互相包含（备份源与目标安全检查） */
+    public static boolean isPathOverlap(File a, File b) {
+        try {
+            String pa = a.getCanonicalPath();
+            String pb = b.getCanonicalPath();
+            return pa.equals(pb) || pa.startsWith(pb + File.separator) || pb.startsWith(pa + File.separator);
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private static File appFilesBackupDir() {
+        try {
+            File extFiles = GameApplication.get().getExternalFilesDir(null);
+            return extFiles != null ? new File(extFiles, PRIVATE_BACKUP) : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean containsPath(List<File> list, File dir) {
+        String target = dir.getAbsolutePath();
+        for (File f : list) {
+            if (f.getAbsolutePath().equals(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void addDistinct(List<File> out, File dir) {
+        if (dir != null && !containsPath(out, dir)) {
+            out.add(dir);
+        }
     }
 
     /** 崩溃日志的首选公共落点；公共根不可写时返回 null，交给调用方的候选链继续降级 */

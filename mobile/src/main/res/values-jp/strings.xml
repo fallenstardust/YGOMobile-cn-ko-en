@@ -391,8 +391,11 @@
     <string name="deck_restore">復元</string>
     <string name="deck_backup_n_restore">バックアップ/復元</string>
     <string name="deck_restore_no_backup">デッキのバックアップが見つかりません。先にバックアップしてください。</string>
-    <string name="deck_explain">バックアップ：すべてのデッキをygocoreの目録に保存します
-        \n復元：すべてのデッキここに復元しました</string>
+    <string name="deck_explain">バックアップ：すべてのデッキをygocore/deck（利用不可時はアプリ内フォルダ）に保存します
+        \n復元：見つかったバックアップから復元します（同名は最新のバックアップ優先）</string>
+    <string name="deck_backup_done_path">デッキの保存先：%1$s</string>
+    <string name="deck_backup_private_warn">注意：アプリ内の非公開フォルダのため、アンインストールすると削除されます。</string>
+    <string name="deck_backup_path_conflict">バックアップ先とデッキフォルダが重複しているため、安全のため中止しました。</string>
     <string name="restore_deck">復元記録を発見しました，復元をしますか？</string>
     <string name="explain_permission">
         このソート使用する為に以下の権限を許してください：

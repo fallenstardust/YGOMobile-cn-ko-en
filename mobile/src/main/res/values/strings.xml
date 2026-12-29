@@ -418,8 +418,11 @@
     <string name="deck_restore">Restore</string>
     <string name="deck_backup_n_restore">BackUp/Restore</string>
     <string name="deck_restore_no_backup">No deck backup was found. Back up the decks first.</string>
-    <string name="deck_explain">BackUp\: back up all decks to Sdcard/ygocore
-        \nRestore\: restore backed up decks</string>
+    <string name="deck_explain">BackUp\: back up all decks to ygocore/deck (or app private folder if public storage is unavailable)
+        \nRestore\: restore found backups (the most recent backup wins for same-name decks)</string>
+    <string name="deck_backup_done_path">Decks backed up to: %1$s</string>
+    <string name="deck_backup_private_warn">Note: this is an app-private folder; uninstalling the app will delete this backup.</string>
+    <string name="deck_backup_path_conflict">Backup folder conflicts with the deck folder, so backup was cancelled to keep your decks safe.</string>
     <string name="restore_deck">found backed up decks in your Device\, restore\?</string>
     <string name="explain_permission">
         Very necessary permissions will be applied\:

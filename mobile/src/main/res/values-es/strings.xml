@@ -394,7 +394,10 @@
     <string name="deck_restore">Restaurar</string>
     <string name="deck_backup_n_restore">Respaldar/Restaurar</string>
     <string name="deck_restore_no_backup">No se encontró ninguna copia de mazos. Haz primero la copia.</string>
-    <string name="deck_explain">Respaldar: Guarda todos los decks en la carpeta ygocore\nRestaurar: Recupera los decks respaldados anteriormente</string>
+    <string name="deck_explain">Respaldar: Guarda todos los decks en ygocore/deck (o en la carpeta privada de la app)\nRestaurar: Recupera los respaldos encontrados (la copia más reciente tiene prioridad)</string>
+    <string name="deck_backup_done_path">Mazos respaldados en: %1$s</string>
+    <string name="deck_backup_private_warn">Nota: esta carpeta es privada de la app; desinstalarla eliminará esta copia.</string>
+    <string name="deck_backup_path_conflict">La carpeta de respaldo coincide con la de mazos; se canceló el respaldo para protegerlos.</string>
     <string name="restore_deck">Se encontró un respaldo, ¿Quieres restaurar?</string>
     <string name="explain_permission">
         Esta función requiere los siguientes permisos:\nPermiso de portapapeles: Para leer códigos de deck y salas\nPermiso de almacenamiento: Para respaldar/restaurar decks y personalizar fondos, avatares y covers.</string>

@@ -71,6 +71,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -727,43 +728,114 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
     }
 
     /**
-     * 备份卡组：落点由 {@link SharedStoragePaths#deckBackupDir()} 按能力选定——外部存储根仍可直写时
-     * 继续留在老位置（{@code /storage/emulated/0/ygocore/deck}，文件管理器里直接能看到），
-     * 分区存储生效后退到应用私有目录。两边都保留，还原时两处都找。
+     * 备份卡组：在候选目录里选第一个与源卡组目录互不相同的目录，先在同级临时目录生成完整副本，
+     * 成功后再替换旧备份，并记录本次成功备份的位置与时间。
      */
     protected void doBackUpDeck() {
-        File target = SharedStoragePaths.deckBackupDir();
+        File tmp = null;
         try {
-            FileUtils.delFile(target.getAbsolutePath());//备份前删除同位置的旧备份
-            FileUtils.copyDir(mSettings.getDeckDir(), target.getAbsolutePath(), true);
-            File[] subYdks = target.listFiles();
-            if (subYdks != null) {
-                for (File files : subYdks) {
-                    if (files.getName().contains("-") && files.getName().contains(" new cards"))
-                        files.delete();
+            File src = new File(mSettings.getDeckDir()).getCanonicalFile();
+            File target = null;
+            for (File candidate : SharedStoragePaths.deckBackupWriteCandidates()) {
+                File canonical = candidate.getCanonicalFile();
+                if (!SharedStoragePaths.isPathOverlap(src, canonical)) {
+                    target = canonical;
+                    break;
                 }
             }
+            if (target == null) {
+                YGOUtil.show(R.string.deck_backup_path_conflict);
+                return;
+            }
+            File parent = target.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                throw new IOException("Cannot create backup parent dir: " + parent);
+            }
+            tmp = createUniqueSibling(parent, ".deck_backup_tmp_");
+            if (!tmp.mkdirs()) {
+                throw new IOException("Cannot create temp backup dir: " + tmp);
+            }
+            FileUtils.copyDir(src.getPath(), tmp.getAbsolutePath(), true);
+            File[] subYdks = tmp.listFiles();
+            if (subYdks != null) {
+                for (File files : subYdks) {
+                    if (files.isFile() && files.getName().contains("-") && files.getName().contains(" new cards")) {
+                        files.delete();
+                    }
+                }
+            }
+            // 旧备份先改名为旁路目录，新备份落位失败时可回滚，避免直接删除旧备份
+            File oldDir = null;
+            if (target.exists()) {
+                oldDir = createUniqueSibling(parent, ".deck_backup_old_");
+                if (!target.renameTo(oldDir)) {
+                    oldDir = null;
+                    FileUtils.deleteDir(target);
+                }
+            }
+            if (!tmp.renameTo(target)) {
+                FileUtils.copyDir(tmp.getAbsolutePath(), target.getAbsolutePath(), true);
+                FileUtils.deleteDir(tmp);
+            }
+            tmp = null;
+            if (!target.isDirectory()) {
+                if (oldDir != null && oldDir.isDirectory()) {
+                    oldDir.renameTo(target);
+                    oldDir = null;
+                }
+                throw new IOException("Backup replace failed: " + target);
+            }
+            if (oldDir != null) {
+                FileUtils.deleteDir(oldDir);
+            }
+            mSettings.getSharedPreferences().putString(SharedStoragePaths.KEY_LAST_BACKUP_PATH, target.getAbsolutePath());
+            mSettings.getSharedPreferences().putLong(SharedStoragePaths.KEY_LAST_BACKUP_TIME, System.currentTimeMillis());
             Log.i(Constants.TAG, "卡组已备份到 " + target.getAbsolutePath());
+            String msg = getString(R.string.deck_backup_done_path, target.getAbsolutePath());
+            if (!target.getCanonicalPath().equals(new File(Constants.ORI_DECK).getCanonicalPath())) {
+                msg += "\n" + getString(R.string.deck_backup_private_warn);
+            }
+            YGOUtil.show(msg);
         } catch (Throwable e) {
-            LogUtil.e(Constants.TAG, "卡组备份失败：" + target, e);
+            LogUtil.e(Constants.TAG, "卡组备份失败", e);
+            if (tmp != null && tmp.exists()) {
+                FileUtils.deleteDir(tmp);
+            }
             YGOUtil.show(e + "");
-            return;
         }
-        YGOUtil.show(R.string.done);
     }
 
-    /** 还原卡组：公共老目录里的历史备份与私有目录的新备份都要能找到 */
+    /** 还原卡组：低优先级先复制、最近备份后复制并允许覆盖同名卡组，避免旧公共备份盖住新备份 */
     protected void doRestoreDeck() {
-        List<File> sources = SharedStoragePaths.deckBackupCandidates();
+        List<File> candidates = SharedStoragePaths.deckBackupCandidates();
+        final File deckDir = new File(mSettings.getDeckDir());
+        final String lastPath = mSettings.getSharedPreferences()
+                .getString(SharedStoragePaths.KEY_LAST_BACKUP_PATH, "");
+        List<File> sources = new ArrayList<>();
+        for (File candidate : candidates) {
+            if (!SharedStoragePaths.isPathOverlap(candidate, deckDir)) {
+                sources.add(candidate);
+            }
+        }
         if (sources.isEmpty()) {
             LogUtil.i(Constants.TAG, "未找到卡组备份（公共与私有位置都没内容）");
             YGOUtil.show(R.string.deck_restore_no_backup);
             return;
         }
+        sources.sort(new Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                boolean aLast = !TextUtils.isEmpty(lastPath) && a.getAbsolutePath().equals(lastPath);
+                boolean bLast = !TextUtils.isEmpty(lastPath) && b.getAbsolutePath().equals(lastPath);
+                if (aLast != bLast) {
+                    return aLast ? 1 : -1;
+                }
+                return Long.compare(newestModified(a), newestModified(b));
+            }
+        });
         try {
             for (File source : sources) {
-                //不覆盖同名：先老备份、后新备份，新备份里同名的卡组自己已经有，不会被旧版本顶掉
-                FileUtils.copyDir(source.getAbsolutePath(), mSettings.getDeckDir(), false);
+                FileUtils.copyDir(source.getAbsolutePath(), mSettings.getDeckDir(), true);
             }
             Log.i(Constants.TAG, "卡组从 " + sources + " 还原完成");
         } catch (Throwable e) {
@@ -772,6 +844,25 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             return;
         }
         YGOUtil.show(R.string.done);
+    }
+
+    private static File createUniqueSibling(File parent, String prefix) throws IOException {
+        File f = File.createTempFile(prefix, ".tmp", parent);
+        if (!f.delete()) {
+            throw new IOException("Cannot reserve temp path: " + f);
+        }
+        return f;
+    }
+
+    private static long newestModified(File file) {
+        long max = file.lastModified();
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                max = Math.max(max, newestModified(child));
+            }
+        }
+        return max;
     }
 
 }

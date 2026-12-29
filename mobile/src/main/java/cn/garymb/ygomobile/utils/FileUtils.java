@@ -218,7 +218,7 @@ public class FileUtils {
             File src = new File(oldPath, path);
             File dst = new File(newPath, path);
             if (src.isDirectory()) {
-                copyDir(src.getPath(), dst.getPath(), false);
+                copyDir(src.getPath(), dst.getPath(), isReplaced);
             } else if (src.isFile()) {
                 if (!dst.exists() || isReplaced) {
                     copyFile(src.getPath(), dst.getPath());

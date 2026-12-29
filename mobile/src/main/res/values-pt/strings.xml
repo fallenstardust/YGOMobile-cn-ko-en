@@ -387,8 +387,11 @@
     <string name="deck_restore">Restaurar</string>
     <string name="deck_backup_n_restore">Backup/Restaurar</string>
     <string name="deck_restore_no_backup">Nenhum backup de decks foi encontrado. Faça o backup primeiro.</string>
-    <string name="deck_explain">Backup: fazer uma cópia de segurança de todos os decks em Sdcard/ygocore.
-        \nRestaurar: restaurar os decks salvos</string>
+    <string name="deck_explain">Backup: fazer uma cópia de segurança de todos os decks em ygocore/deck (ou na pasta privada do app).
+        \nRestaurar: restaurar os backups encontrados (o backup mais recente prevalece)</string>
+    <string name="deck_backup_done_path">Decks salvos em: %1$s</string>
+    <string name="deck_backup_private_warn">Atenção: esta pasta é privada do app; desinstalar o app apagará este backup.</string>
+    <string name="deck_backup_path_conflict">A pasta de backup coincide com a pasta de decks; o backup foi cancelado para protegê-los.</string>
     <string name="restore_deck">Decks salvos foram encontrados em seu dispositivo. Você deseja restaurá-los?</string>
     <string name="explain_permission">
          O uso dessas funções requer os seguintes permissos:
