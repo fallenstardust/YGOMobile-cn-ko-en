@@ -118,16 +118,6 @@ public final class SharedStoragePaths {
         return publicRootWritable() ? Constants.ORI_LOG : null;
     }
 
-    /** 某个公共老位置（如 {@code Constants.ORI_REPLAY}）现在还能读吗——读不到时调用方应跳过而不是报错 */
-    public static boolean legacyDirReadable(String legacyPath) {
-        File dir = new File(legacyPath);
-        if (!dir.isDirectory()) {
-            return false;
-        }
-        String[] names = dir.list();
-        return names != null;
-    }
-
     /** 游戏资源根（应用私有外部目录下的 ygocore，或用户自定义且仍可用的路径） */
     private static File privateRoot() {
         return new File(AppsSettings.get().getResourcePath());

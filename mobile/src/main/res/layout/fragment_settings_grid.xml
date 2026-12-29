@@ -13,7 +13,8 @@
         android:paddingRight="8dp"
         android:paddingBottom="70dp">
 
-        <!-- 第一行：左=检查更新，右=2x2(更新日志/重置资源/机型调试群/关注B站) -->
+        <!-- 第一行：左=检查更新，右=更新日志/机型调试群/关注B站（重置资源入口已移除：
+             其复制/清理均与启动时的 ResCheckTask 资源检查重复） -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -99,36 +100,6 @@
                             android:layout_marginTop="4dp"
                             android:gravity="center"
                             android:text="@string/settings_about_change_log"
-                            android:textColor="@color/item_title"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/cell_reset_res"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_margin="3dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/dialogshort"
-                        android:clickable="true"
-                        android:foreground="?android:attr/selectableItemBackground"
-                        android:gravity="center"
-                        android:orientation="vertical"
-                        android:padding="8dp">
-
-                        <ImageView
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:src="@drawable/ic_refresh"
-                            android:tintMode="multiply"
-                            app:tint="@color/holo_blue_bright" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:gravity="center"
-                            android:text="@string/reset_game_res"
                             android:textColor="@color/item_title"
                             android:textSize="11sp" />
                     </LinearLayout>

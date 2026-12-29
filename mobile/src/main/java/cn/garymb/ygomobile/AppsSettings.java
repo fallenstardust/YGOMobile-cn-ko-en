@@ -301,7 +301,7 @@ public class AppsSettings extends AppsSettingsBase {
      * 内置禁限卡表 lflist.conf、整个 fonts/ 目录，以及卡包 ydk 目录 pack/（Java UI 已改为直接列
      * asset:data/pack）；同时清理本地 single/ 中与内置残局内容完全一致的旧副本（保留用户修改/自建
      * 文件）。用户扩展与覆盖资源统一放 expansions/（散 cdb 优先级最高，所有消费端一致）。
-     * 升级后资源检查与“重置资源”会执行；完成后记标记，不再重复执行。
+     * 升级后资源检查会执行；完成后记标记，不再重复执行。
      */
     public void cleanupLegacyLocalResources() {
         String root = getResourcePath();

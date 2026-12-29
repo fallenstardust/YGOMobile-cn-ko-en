@@ -257,7 +257,6 @@
     <string name="deck_name">デッキ</string>
     <string name="category_name">カテゴリ</string>
     <string name="save_quit">サーブしてゲーム終了します</string>
-    <string name="tip_reset_game_res">ゲームデータチェック完了</string>
     <string name="join_helper_tip1">いつも使っていたサーバーを最前位におきます
         \nショットカットで最前位のサーバーを入ります</string>
     <string name="join_helper_tip2">\nこの機能を使用するには浮く窓を適応してください

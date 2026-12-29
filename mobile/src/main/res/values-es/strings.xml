@@ -263,7 +263,6 @@
     <string name="deck_name">Deck</string>
     <string name="category_name">Categoría</string>
     <string name="save_quit">Guardar y salir</string>
-    <string name="tip_reset_game_res">Verificación de datos completada</string>
     <string name="join_helper_tip1">Puedes arrastrar servidores frecuentes al primer lugar\npara unirte rápidamente a ellos después.</string>
     <string name="join_helper_tip2">\nEsta función requiere activar la ventana flotante\ny asegurarse de que la aplicación esté en segundo plano.</string>
     <string name="EXPAND_STATUS_BAR">Permiso de notificación necesario\npara usar las funciones del asistente de duelo.</string>

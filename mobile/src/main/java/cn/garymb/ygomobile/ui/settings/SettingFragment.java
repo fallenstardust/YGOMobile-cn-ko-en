@@ -3,9 +3,6 @@ package cn.garymb.ygomobile.ui.settings;
 import static cn.garymb.ygomobile.Constants.CORE_SKIN_AVATAR_SIZE;
 import static cn.garymb.ygomobile.Constants.CORE_SKIN_BG_SIZE;
 import static cn.garymb.ygomobile.Constants.CORE_SKIN_CARD_COVER_SIZE;
-import static cn.garymb.ygomobile.Constants.ORI_EXPANSIONS;
-import static cn.garymb.ygomobile.Constants.ORI_PICS;
-import static cn.garymb.ygomobile.Constants.ORI_REPLAY;
 import static cn.garymb.ygomobile.Constants.PREF_CHANGE_LOG;
 import static cn.garymb.ygomobile.Constants.PREF_CHECK_UPDATE;
 import static cn.garymb.ygomobile.Constants.PREF_DATA_LANGUAGE;
@@ -18,7 +15,6 @@ import static cn.garymb.ygomobile.Constants.PREF_LOCK_SCREEN;
 import static cn.garymb.ygomobile.Constants.PREF_OPENGL_VERSION;
 import static cn.garymb.ygomobile.Constants.PREF_PENDULUM_SCALE;
 import static cn.garymb.ygomobile.Constants.PREF_READ_EX;
-import static cn.garymb.ygomobile.Constants.PREF_RESET_GAME_RES;
 import static cn.garymb.ygomobile.Constants.PREF_START_SERVICEDUELASSISTANT;
 import static cn.garymb.ygomobile.Constants.PREF_WINDOW_TOP_BOTTOM;
 import static cn.garymb.ygomobile.Constants.REQUEST_CHOOSE_FILE;
@@ -26,10 +22,8 @@ import static cn.garymb.ygomobile.Constants.REQUEST_CHOOSE_FOLDER;
 import static cn.garymb.ygomobile.Constants.REQUEST_CHOOSE_IMG;
 import static cn.garymb.ygomobile.Constants.URL_BILIBILI_DYNAMIC;
 import static cn.garymb.ygomobile.Constants.URL_HOME_VERSION;
-import static cn.garymb.ygomobile.ui.home.ResCheckTask.getDatapath;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -47,9 +41,7 @@ import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.ImageView;
 import android.widget.ListView;
-import android.widget.ProgressBar;
 import android.widget.Switch;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -90,13 +82,10 @@ import cn.garymb.ygomobile.ui.home.AppSelfUpdateDialog;
 import cn.garymb.ygomobile.ui.home.AppSelfUpdateService;
 import cn.garymb.ygomobile.ui.home.HomeActivity;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
-import cn.garymb.ygomobile.ui.plus.VUiKit;
 import cn.garymb.ygomobile.utils.FileUtils;
-import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
-import cn.garymb.ygomobile.utils.SharedStoragePaths;
 import cn.garymb.ygomobile.utils.SystemUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.hutool.core.util.StrUtil;
@@ -111,8 +100,8 @@ import okhttp3.Response;
  * Keeps the original class name and public API: view creation/wiring,
  * click & switch event handling, delete-expansion dialog, OpenGL/screen
  * padding dialogs, the version upgrade check subsystem (handler,
- * checkUpgrade, parseVersionJson, showBilibiliDialog), resource reset
- * (updateImages), QQ group join and the fragment lifecycle callbacks.
+ * checkUpgrade, parseVersionJson, showBilibiliDialog), QQ group join
+ * and the fragment lifecycle callbacks.
  */
 public class SettingFragment extends SettingFragmentBase implements View.OnClickListener {
 
@@ -145,7 +134,6 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
 
     protected void initViews(View view) {
         //宫格按钮
-        view.findViewById(R.id.cell_reset_res).setOnClickListener(this);
         view.findViewById(R.id.cell_check_update).setOnClickListener(this);
         // 自定义字体入口已删除：native 与 Java 均固定直读 APK assets 里的 data/fonts/ygo.ttf
         view.findViewById(R.id.cell_change_log).setOnClickListener(this);
@@ -217,9 +205,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
     @Override
     public void onClick(View v) {
         int id = v.getId();
-        if (id == R.id.cell_reset_res) {
-            updateImages();
-        } else if (id == R.id.cell_check_update) {
+        if (id == R.id.cell_check_update) {
             FailedCount = 0;
             checkUpgrade(URL_HOME_VERSION);
         } else if (id == R.id.cell_change_log) {
@@ -480,167 +466,6 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
 
         }
     };
-
-    /**
-     * 重置资源进度浮窗（与 ResCheckTask 初始化资源检查同款 view_res_check_banner）：
-     * 挂在 Activity 内容视图根上，非模态、不遮挡其他操作；挂载失败时退回模态对话框
-     */
-    private View resBanner;
-    private TextView resBannerText;
-    private ProgressBar resBannerBar;
-    /** banner 挂载失败时的模态兜底对话框 */
-    private DialogPlus resFallbackDialog;
-
-    /**
-     * 把重置资源进度浮窗挂到 Activity 内容视图根（android.R.id.content）：
-     * 与 ResCheckTask.attachBanner 同一套入场动画与挂载判定
-     */
-    private boolean attachResBanner() {
-        Activity activity = getActivity();
-        if (activity == null || activity.isFinishing()) {
-            return false;
-        }
-        View root = activity.findViewById(android.R.id.content);
-        // 只在已真正装载过界面的 Activity 上挂浮窗
-        if (!(root instanceof ViewGroup) || ((ViewGroup) root).getChildCount() == 0) {
-            return false;
-        }
-        resBanner = LayoutInflater.from(activity)
-                .inflate(R.layout.view_res_check_banner, (ViewGroup) root, false);
-        resBannerText = resBanner.findViewById(R.id.tv_res_check_step);
-        resBannerBar = resBanner.findViewById(R.id.pb_res_check);
-        ((ViewGroup) root).addView(resBanner);
-        // 从屏幕顶沿下滑入场
-        resBanner.setAlpha(0f);
-        resBanner.post(() -> {
-            if (resBanner == null) {
-                return;     // 重置在布局完成前就结束了，交给 hideResBanner 做移除
-            }
-            resBanner.setTranslationY(-resBanner.getHeight());
-            resBanner.animate().alpha(1f).translationY(0f).setDuration(200).start();
-        });
-        return true;
-    }
-
-    /** 更新重置资源进度（后台线程调用，内部切主线程）：文案格式与 ResCheckTask 一致 */
-    private void updateResProgress(String label, int pct) {
-        final String text = label + " " + pct + "%";
-        VUiKit.post(() -> {
-            if (resBannerBar != null) {
-                resBannerBar.setProgress(pct);
-            }
-            if (resBannerText != null) {
-                resBannerText.setText(text);
-            } else if (resFallbackDialog != null) {
-                resFallbackDialog.setMessage(text);
-            }
-        });
-    }
-
-    /** 收起重置资源进度提示：浮窗向上滑出并移出视图树，对话框直接 dismiss */
-    private void hideResBanner() {
-        final View banner = resBanner;
-        resBanner = null;
-        resBannerText = null;
-        resBannerBar = null;
-        if (banner != null) {
-            banner.animate().alpha(0f).translationY(-banner.getHeight()).setDuration(200)
-                    .withEndAction(() -> {
-                        if (banner.getParent() instanceof ViewGroup) {
-                            ((ViewGroup) banner.getParent()).removeView(banner);
-                        }
-                    }).start();
-        }
-        if (resFallbackDialog != null) {
-            try {
-                if (resFallbackDialog.isShowing()) {
-                    resFallbackDialog.dismiss();
-                }
-            } catch (Exception ignored) {
-                // dismiss 异常不影响重置结果提示
-            }
-            resFallbackDialog = null;
-        }
-    }
-
-    /** 回收旧版从 assets 拷到资源根目录的主资源档案（pics.zip / scripts.zip）及其校验文件 */
-    private void deleteLegacyCoreArchive(File zip) {
-        if (zip.isFile() && zip.delete()) {
-            Log.i("SettingFragment", "回收旧版本地主资源档案（已改为直读 assets）: " + zip.getAbsolutePath());
-        }
-        File sig = new File(zip.getParentFile(), "." + zip.getName() + ".sig");
-        if (sig.isFile()) {
-            sig.delete();
-        }
-    }
-
-    /**
-     * 只有公共老目录里确实有东西才搬运；读不到只记日志不报错——分区存储生效、或玩家从来
-     * 没把数据放在那里，都是正常情况（目标目录就是当前资源目录，不能因此把它清掉）。
-     */
-    private void copyLegacyIfReadable(String from, String to) throws IOException {
-        if (!SharedStoragePaths.legacyDirReadable(from)) {
-            Log.i("SettingFragment", "跳过外部目录拾回（无内容或不可读）：" + from);
-            return;
-        }
-        FileUtils.copyDir(from, to, false);
-    }
-
-    public void updateImages() {
-        // 与初始化 app 时的资源检查（ResCheckTask）同款顶部进度条浮窗：
-        // 非模态，重置期间仍可操作其他界面；挂载不上时退回原模态对话框
-        resFallbackDialog = null;
-        if (!attachResBanner()) {
-            resFallbackDialog = DialogPlus.show(getContext(), null, getString(R.string.check_res));
-            resFallbackDialog.show();
-        }
-        VUiKit.defer().when(() -> {
-            try {
-                updateResProgress(getString(R.string.check_things, getString(R.string.images)), 0);
-                //.nomedia
-                IOUtils.createNoMedia(mSettings.getResourcePath());
-                //删掉旧版解压落地的 script/ 目录：主脚本已由 native 直读 scripts.zip，
-                //实体目录只剩兜底档，重建时不必再生成（顺带回收 31.5MB）
-                File scriptDir = new File(mSettings.getResourcePath(), Constants.CORE_SCRIPT_PATH);
-                FileUtils.delFile(scriptDir.getAbsolutePath());
-                // 主资源卡图包 pics.zip / scripts.zip 已改为各端直读 APK assets，重置资源时
-                // 不再复制到 files/ygocore；回收旧版本地副本
-                deleteLegacyCoreArchive(new File(mSettings.getResourcePath(), Constants.CORE_PICS_ZIP));
-                updateResProgress(getString(R.string.check_things, getString(R.string.scripts)), 30);
-                deleteLegacyCoreArchive(new File(mSettings.getResourcePath(), Constants.CORE_SCRIPTS_ZIP));
-                updateResProgress(getString(R.string.check_things, getString(R.string.game_skins)), 55);
-                //复制textures下的贴图文件
-                IOUtils.copyFilesFromAssets(getContext(), getDatapath(Constants.CORE_SKIN_PATH), mSettings.getCoreSkinPath(), false);
-                updateResProgress(getString(R.string.check_things, getString(R.string.font_files)), 70);
-                // 用户确认：字体 / cards.cdb / strings.conf / bot.conf 不再从 assets 拷贝，
-                // native 与 YGOProActivity 侧直读 assets；本处只回收旧版落地副本
-                mSettings.cleanupLegacyLocalResources();
-                updateResProgress(getString(R.string.check_things, getString(R.string.cards_cdb)), 85);
-                // 语言分派已不再拷贝，交给 changeDataLanguage 写 PREF_DATA_LANGUAGE；重置时不再
-                // 自动改写用户当前语言设定，仅回收旧版落地
-                updateResProgress(getString(R.string.check_res), 95);
-                // 从外部存储根的老位置拾回历史数据（旧版本把录像/卡图/卡包落在 /sdcard/ygocore 下）：
-                // 分区存储生效或那里本来就没东西时 list() 为 null，跳过即可——目标位置就是下面的
-                // 资源目录本身，读不到绝不能当成“没有数据”去清空它
-                copyLegacyIfReadable(ORI_REPLAY, mSettings.getResourcePath() + "/" + Constants.CORE_REPLAY_PATH);
-                copyLegacyIfReadable(ORI_PICS, mSettings.getCardImagePath());
-                copyLegacyIfReadable(ORI_EXPANSIONS, mSettings.getExpansionsPath().getAbsolutePath());
-                updateResProgress(getString(R.string.check_res), 100);
-            } catch (IOException e) {
-                e.printStackTrace();
-                Log.e("SettingFragment", "错误" + e);
-            }
-        }).fail((e) -> {
-            // 异常提前退出时也要收起进度浮窗，不让提示停在半途
-            hideResBanner();
-        }).done((rs) -> {
-            hideResBanner();
-            YGOUtil.show(R.string.done);
-            if (isAdded()) {
-                refreshSkinPreviews();
-            }
-        });
-    }
 
     public boolean joinQQGroup(String key) {
         Intent intent = new Intent();

@@ -265,7 +265,6 @@
     <string name="credit_limit">點數上限</string>
     <string name="category_name">卡組分類</string>
     <string name="save_quit">儲存並退出</string>
-    <string name="tip_reset_game_res">遊戲資料檢查完成</string>
     <string name="join_helper_tip1">你可以把常約戰的伺服器拖到第一位
         \n之後快捷加房時就會加入置頂的伺服器</string>
     <string name="join_helper_tip2">\n使用此功能須開啟本軟體懸浮窗

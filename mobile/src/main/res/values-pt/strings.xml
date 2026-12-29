@@ -253,7 +253,6 @@
     <string name="deck_name">Deck</string>
     <string name="category_name">Categoria</string>
     <string name="save_quit">Salvar e sair</string>
-    <string name="tip_reset_game_res">Restauração dos dados do jogo concluída</string>
     <string name="join_helper_tip1">Você pode mover seu servidor favorito para cima,
         \n então o assistente de ajuda confirmará que você iniciará nele.</string>
     <string name="join_helper_tip2">\nPara utilizar esta função, você deve abrir a janela flutuante do YGOMobile
