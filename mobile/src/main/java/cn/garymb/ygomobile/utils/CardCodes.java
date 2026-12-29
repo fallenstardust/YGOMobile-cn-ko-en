@@ -70,6 +70,30 @@ public final class CardCodes {
         return code != to && has.test(to) && officialOf(code) == officialOf(to);
     }
 
+    /** 同一张卡在本机有的所有卡号，先行号在前 */
+    public List<Integer> here(int code) {
+        List<Integer> result = new ArrayList<>();
+        int o = officialOf(code);
+        List<Integer> codes = temporary.get(o);
+        if (codes != null) {
+            for (int t : codes) {
+                if (has.test(t)) {
+                    result.add(t);
+                }
+            }
+        }
+        if (has.test(o)) {
+            result.add(o);
+        }
+        return result;
+    }
+
+    /** 先行卡的正式卡也在本机时为正式号，否则为 code 本身 */
+    public int officialHere(int code) {
+        int o = officialOf(code);
+        return o != code && has.test(o) ? o : code;
+    }
+
     /** 这张卡所属的卡包：先行号的前六位（101307001 与 101307080 同属一个卡包）。从未有过先行号时为空 */
     public Set<Integer> packs(int code) {
         Set<Integer> result = new LinkedHashSet<>();

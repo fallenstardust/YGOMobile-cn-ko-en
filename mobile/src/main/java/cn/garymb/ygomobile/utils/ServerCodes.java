@@ -140,6 +140,18 @@ public final class ServerCodes {
     }
 
     /**
+     * 宣言卡名时服务器拒绝了 code、收下了 taken。只记这张卡，不涉及同卡包的其他卡；
+     * 卡组正是以 code 发出时不记：一场比赛中发出的卡组必须不变。
+     */
+    public synchronized void declared(int code, int taken, List<Integer> deck) {
+        if (toSend(deck).contains(code)) {
+            return;
+        }
+        replaced.remove(taken);
+        replaced.put(code, taken);
+    }
+
+    /**
      * 服务器一次只给出一张不认识的卡，但同一卡包的卡是一起转正的：其中一张不认识，其余的多半也不认识。
      * 实际认识的会再被逐张拒绝，逐张换回。
      */

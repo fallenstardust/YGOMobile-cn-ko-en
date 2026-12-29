@@ -29,6 +29,7 @@ public class MessageUIHandler {
     public void onRetry() {
         if (engine.replayMode) return; // 回放：应答已录制在文件里，重放缓存消息无意义
         Log.w(TAG, "Retry message received");
+        if (engine.gameActions.redeclareAfterRetry()) return;
         // 对齐 duelclient.cpp L1320-1404：无效应答后服务端只回 MSG_RETRY 不重发原 SELECT，重放缓存上一条消息重建选择 UI 供重新应答（否则选择弹窗永久丢失、对局冻结）；桌面端不显示提示栏文本
         engine.replayLastGameMsg();
     }

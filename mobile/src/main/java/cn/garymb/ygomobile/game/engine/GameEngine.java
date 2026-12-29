@@ -841,6 +841,14 @@ public class GameEngine {
         return gameActions.resendRefusedDeck(code);
     }
 
+    public void sendDeclaredCard(int code) {
+        gameActions.sendDeclaredCard(code);
+    }
+
+    public void onServerNotice() {
+        gameActions.onServerNotice();
+    }
+
     public void sendResponse(byte[] responseData) {
         gameActions.sendResponse(responseData);
     }
