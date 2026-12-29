@@ -11,6 +11,7 @@ import java.util.Set;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.network.BufferIO;
 import cn.garymb.ygomobile.network.YGOProtocol;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
 /**
  * LAN game room state machine, middle layer of the split inheritance
@@ -525,6 +526,9 @@ abstract class GameRoomMid extends GameRoomBase {
         int[] buf = new int[mainc + sidec];
         for (int i = 0; i < buf.length; i++) {
             buf[i] = body.getInt();
+            if (againstBots || soloMode) {
+                buf[i] = PreReleaseCodes.get().officialHere(buf[i]);
+            }
         }
         // Solo mode: decks fill seats in submission order 0..required-1 (TAG=4, else 2).
         int targetSlot = soloMode ? (duelCount > 0 ? soloSideCount : soloDeckCount) : dp.type;

@@ -31,7 +31,7 @@ public final class DuelCodes {
     private List<Integer> deck;
     /** 每局一份 */
     private DeclaredCard declared;
-    /** 本次宣言由本机引擎处理（残局） */
+    /** 本次宣言由本机引擎处理，见 {@link #declare} */
     private boolean local;
 
     public DuelCodes(Cards cards, Store store) {
@@ -109,7 +109,7 @@ public final class DuelCodes {
     /**
      * 玩家宣言了这张卡
      *
-     * @param local 残局：在本机引擎中进行，卡库就是本机的
+     * @param local 残局、人机与纯单人：在本机引擎中进行，两个卡号都有，用的是正式号
      * @return 要发出的卡号
      */
     public synchronized int declare(int code, boolean local) {

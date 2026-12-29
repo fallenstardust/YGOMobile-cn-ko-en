@@ -20,6 +20,8 @@ public:
 	static uint32_t Other(uint32_t code);
 	/** 先行卡的正式卡也在本机时为正式号，否则为 code 本身 */
 	static uint32_t OfficialHere(uint32_t code);
+	/** 卡组中的先行号换成正式号：本机引擎把两者视为两张卡 */
+	static void ToOfficial(uint32_t deck[], size_t count);
 	/** 正式卡在本机有的先行卡 */
 	static const std::vector<uint32_t>& TemporaryHere(uint32_t official);
 

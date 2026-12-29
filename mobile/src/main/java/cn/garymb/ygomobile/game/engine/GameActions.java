@@ -74,7 +74,7 @@ public class GameActions {
 
     /** 玩家宣言了这张卡 */
     public void sendDeclaredCard(int code) {
-        sendDeclaredCode(codes.declare(code, engine.isSingleMode));
+        sendDeclaredCode(codes.declare(code, engine.isSingleMode || engine.isBotMode || engine.soloMode));
     }
 
     private void sendDeclaredCode(int code) {

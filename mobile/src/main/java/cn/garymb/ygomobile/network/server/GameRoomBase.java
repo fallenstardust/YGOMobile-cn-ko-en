@@ -222,6 +222,12 @@ abstract class GameRoomBase implements YGOProtocol {
     boolean peerNeedsReplayResync = false;
 
     /**
+     * 人机对战：各席位的卡组都来自本机。本机可能同时有先行卡与它的正式卡，引擎视为两张卡，
+     * 故与纯单人一样，卡组中的先行号一律换成正式号。局域网对局不换：对方的设备可能只有先行卡。
+     */
+    boolean againstBots = false;
+
+    /**
      * 「上一条 /ai 已请求拉起、人机尚未入座」的截止时刻（{@link System#currentTimeMillis()} 基准，
      * 0=无等待中的人机，见 {@code GameRoomMid#handleAiChatCommand}）：同一操作被重复递达时，
      * 两条 /ai 会各拉起一个人机，加入播报与台词在等待界面整组翻倍（用户反馈）；

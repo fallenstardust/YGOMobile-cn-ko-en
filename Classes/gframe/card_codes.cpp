@@ -69,6 +69,10 @@ uint32_t CardCodes::OfficialHere(uint32_t code) {
 	auto o = OfficialOf(code);
 	return Here(o) ? o : code;
 }
+void CardCodes::ToOfficial(uint32_t deck[], size_t count) {
+	for(size_t i = 0; i < count; ++i)
+		deck[i] = OfficialHere(deck[i]);
+}
 const std::vector<uint32_t>& CardCodes::TemporaryHere(uint32_t code) {
 	static const std::vector<uint32_t> none;
 	auto it = temporary.find(code);

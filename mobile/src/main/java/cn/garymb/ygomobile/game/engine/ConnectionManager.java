@@ -234,6 +234,7 @@ public class ConnectionManager {
         }
         // 聊天 “/ai 卡组名” 命令的拉起实现：仅本地建主才有 launcher，加入他人房间时命令由对方主机处理
         server.setChatBotLauncher(this::launchWindBotFromChat);
+        server.setAgainstBots(engine.isBotMode);
         if (server.isRunning()) {
             return true;
         }

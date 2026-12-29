@@ -4,6 +4,7 @@
 #include "single_duel.h"
 #include "netserver.h"
 #include "game.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "deck_manager.h"
 #include "../ocgcore/mtrandom.h"
@@ -302,6 +303,8 @@ void SingleDuel::UpdateDeck(DuelPlayer* dp, unsigned char* pdata, unsigned int l
 	}
 	uint32_t deckbuf[MAINC_MAX + SIDEC_MAX];
 	std::memcpy(deckbuf, pdata, (mainc + sidec) * sizeof(uint32_t));
+	if(mainGame->bot_mode) // 各席位的卡组都来自本机
+		CardCodes::ToOfficial(deckbuf, mainc + sidec);
 	if(duel_count == 0) {
 		deck_error[dp->type] = DeckManager::LoadDeck(pdeck[dp->type], deckbuf, mainc, sidec);
 	} else {

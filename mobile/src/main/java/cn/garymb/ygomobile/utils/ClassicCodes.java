@@ -58,7 +58,7 @@ public final class ClassicCodes {
                 codes.newDuel();
                 return new int[0];
             case "declare":
-                // values：宣言的卡号、是否残局 -> 要发出的卡号
+                // values：宣言的卡号、是否残局或人机 -> 要发出的卡号
                 return new int[]{codes.declare(values[0], values[1] != 0)};
             case "declareRefused":
                 // values：是否限时 -> 见 DuelCodes.declareRefused
