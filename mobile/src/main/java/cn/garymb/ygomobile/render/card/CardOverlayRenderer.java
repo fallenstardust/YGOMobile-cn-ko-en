@@ -309,9 +309,10 @@ public final class CardOverlayRenderer {
             pendulumRight = strip && FieldGeometry.mirrorX(c.curX) < FieldGeometry.FIELD_CENTER_X;
         }
         // 手卡（location 0x02）走相机 billboard、不进下面的四角搜罗，直接用局部角点：
-        // 局部 +x=屏幕右、+y=屏幕上，故 (-0.5,0.5) 为屏幕左上顶点（手卡绿点按要求贴左上角）。
+        // 新 billboard 矩阵（mCamRot·Rz(π)）局部 +x=屏幕左、+y=屏幕下，故 (+0.5,-0.5) 为
+        // 屏幕左上顶点（手卡绿点按要求贴左上角）。
         // 场上卡 cornerX 初值仅作占位，实际由下方按旋转解算出屏幕右上/左上顶点。
-        float cornerX = (c.location == 0x02) ? -0.5f : 0.5f, cornerY = 0.5f;
+        float cornerX = 0.5f, cornerY = (c.location == 0x02) ? -0.5f : 0.5f;
         if (c.location != 0x02) {
             float a = -c.curRotZ; // buildCardModel 实际绕 Z 旋转角为 -curRotZ
             float ca = (float) Math.cos(a), sa = (float) Math.sin(a);

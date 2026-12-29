@@ -211,8 +211,8 @@ public class GameEngine {
     static final long ATTACK_HOLD_MS = 700L;
     public volatile long animHoldUntilMs;
 
-    /** 闸门轮询间隔：16ms 检测动画是否播完（轮询而非 GL 捕捉跳变，避免掉帧漏检） */
-    static final long ANIM_GATE_POLL_MS = 16L;
+    /** 闸门轮询间隔：8ms 检测动画是否播完（轮询而非 GL 捕捉跳变，避免掉帧漏检；高刷屏 90/120/144Hz 下 16ms 会跨 1~2 帧才重开闸门，使后续消息衔接出现可感知停顿） */
+    static final long ANIM_GATE_POLL_MS = 8L;
     final Runnable animGatePoller = new Runnable() {
         @Override
         public void run() {

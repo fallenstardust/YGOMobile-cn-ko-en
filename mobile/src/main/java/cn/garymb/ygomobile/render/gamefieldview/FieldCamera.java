@@ -595,6 +595,23 @@ public final class FieldCamera {
         mCamRot[14] = 0f;
         mCamRot[15] = 1f;
 
+        // 发布手卡 billboard 的场地等价姿态（供 GameFieldMotion 手卡进/出场过渡从真实屏幕
+        // 姿态起步）：手卡 billboard 矩阵为 mCamRot·Rz(π)（局部轴手性与场地卡统一，贴图翻转
+        // 同取默认 flipU=1/flipV=0）。按场地卡欧拉约定 R = Ry(-rotY)·Rx(rotX)·Rz(-rotZ)
+        // 反解角度：mCamRot·Rz(π) 即把 mCamRot 第 0、1 列取反。
+        float r02 = mCamRot[8];
+        float r12 = mCamRot[9];
+        float r22 = mCamRot[10];
+        float r10 = -mCamRot[1];
+        float r11 = -mCamRot[5];
+        float cosB = (float) Math.sqrt(r02 * r02 + r22 * r22);
+        GameField.sHandBillboardRotX = (float) Math.atan2(-r12, cosB);
+        GameField.sHandBillboardRotY = -(float) Math.atan2(r02, r22);
+        GameField.sHandBillboardRotZ = -(float) Math.atan2(r10, r11);
+        GameField.sSelfHandShift = selfHandShift;
+        GameField.sHandUpY = mCamRot[5];
+        GameField.sHandUpZ = mCamRot[6];
+
         // 相机重建完成：通知覆盖层重新定位阶段按钮（post 到主线程执行）
         Runnable camListener = view.onCameraChangedListener;
         if (camListener != null) view.post(camListener);

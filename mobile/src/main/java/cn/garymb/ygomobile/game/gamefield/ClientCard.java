@@ -112,11 +112,34 @@ public class ClientCard {
     public float curRotX, curRotY, curRotZ;
     public float dPosX, dPosY, dPosZ;
     public float dRotX, dRotY, dRotZ;
-    public int aniFrame;
+    /**
+     * 剩余动画帧（浮点）：与 C++ 的整数 aniFrame 不同，本端动画由
+     * {@code dt * 60 * 倍速} 的时间步长推进，必须保持浮点才能在高刷/60Hz 抖动的每帧
+     * 连续递减（整数复合赋值会向零截断：120Hz 下每帧仍掉 1 帧，动画时长减半且只剩
+     * 10 个离散位置；60Hz 帧间隔略大于 16.67ms 时又会一下掉 2 帧跳过插值位）。
+     */
+    public float aniFrame;
     public float curAlpha = 255;
     public float dAlpha;
     /** 手卡点击抬高动画进度（0=原位，1=完全抬高）：渲染线程逐帧线性推进，对齐 client_card.cpp 手卡 MoveCard(5)（约 5 帧）。 */
     public float handLiftAnim;
+    /**
+     * 手卡视觉尺寸过渡：进出手卡时卡片在手卡 billboard 分支（肖像模式我方手卡放大
+     * sSelfHandScale 倍）与场地 3D 分支（倍率 1）之间的绘制倍率必须连续过渡，否则离手/
+     * 入手瞬间会突然缩放。scaleAnim=true 期间由动画引擎把 curScale 从 animFromScale
+     * 线性推进到 animToScale，渲染层优先取 curScale；结束后恢复各分支固有倍率。
+     */
+    public float curScale = 1f;
+    public float animFromScale = 1f;
+    public float animToScale = 1f;
+    public boolean scaleAnim;
+    /**
+     * 入手飞行标记：卡组/墓地/场上→手卡的移动在本端改为「先用场地 3D 分支飞行、落定后
+     * 切回手卡 billboard 分支」。手卡 billboard 旋转已与场地卡同手性（mCamRot*Rz(π)），
+     * 落点姿态/位置/倍率与手卡分支完全等价，切换瞬间零跳变；飞行期间 curX/curY/curZ
+     * 使用手卡视觉坐标（我方手卡 Y 已减 selfHandShift），落定时再还原为几何坐标。
+     */
+    public boolean handEnter3D;
     // 动画插值起点/终点与总帧数（缓动轨迹）
     public float animFromX, animFromY, animFromZ;
     public float animToX, animToY, animToZ;
@@ -334,22 +357,12 @@ public class ClientCard {
             }
         }
         if ((flag & GameField.QUERY_POSITION) != 0 && buf.remaining() >= 4) {
-            int pdata = (buf.getInt() >> 24) & 0xff;
-            // 翻转召唤/位置变更：position 改变需强制客户端重置动画插值状态并重绘。旧实现仅写 position，未清除动画字段，导致卡片仍沿用旧 curRotX/curRotY 插值结果渲染（如仍显示里侧守备），玩家误以为操作未生效；此处清动画字段可让 buildCardModel 立即用新姿态计算正确旋转角。
-            if (position != pdata && code > 0) {
-                position = pdata;
-                /** 重置动画插值起点/终点与帧数，确保下帧立即用新姿态目标值，不继续旧动画 */
-                animFromX = animToX = curX;
-                animFromY = animToY = curY;
-                animFromZ = animToZ = curZ;
-                animFromRotX = animToRotX = dRotX;
-                animFromRotY = animToRotY = dRotY;
-                animFromRotZ = animToRotZ = dRotZ;
-                animTotalFrame = 0;
-            } else {
-                position = pdata;
-            }
-            // 曾经表侧表示（手卡以外区域）即规则上公开：之后即使被效果盖回里侧，身份对双方仍为已知
+            position = (buf.getInt() >> 24) & 0xff;
+            // 对齐 client_card.cpp ClientCard::UpdateInfo L61-68：姿态查询只写入 position。
+            // 额外卡组/除外区的落点刷新由 CommandDataParser.applyQuery 比较前后姿态后按
+            // MoveCard(1) 处理；此处绝不可重置 animFrom/animTo/curRot，否则正在进行的
+            // 移动/旋转动画目标会被改写成当前插值位置（卡片半途定住）或归零（朝向跳变）。
+            // 曾经表侧表示（手卡以外区域）即规则上公开：之后盖回里侧身份对双方仍为已知
             if (isFaceUp() && (location & 0x02) == 0) publicKnown = true;
         }
         if ((flag & GameField.QUERY_ALIAS) != 0 && buf.remaining() >= 4) alias = buf.getInt();

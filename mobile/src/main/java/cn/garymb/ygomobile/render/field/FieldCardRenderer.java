@@ -18,8 +18,8 @@ import cn.garymb.ygomobile.utils.YGOUtil;
  */
 public class FieldCardRenderer {
 
-    // 选中手卡抬高量
-    private static final float HAND_LIFT = 0.3f;
+    // 选中手卡抬高量（与 GameField.HAND_VISUAL_LIFT 同一真值，供离手起点还原）
+    private static final float HAND_LIFT = GameField.HAND_VISUAL_LIFT;
 
     // 卡片光晕色（每帧每卡调用，类级缓存资源色值）
     private static final int GLOW_YELLOW = YGOUtil.c(R.color.yellow);
@@ -69,12 +69,18 @@ public class FieldCardRenderer {
 
     private void buildCardModel(ClientCard c, float[] out, float zBias) {
         Matrix.setIdentityM(out, 0);
-        if (effectiveLocation(c) == 0x02) {
-            float hs = handScale(c);
+        if (effectiveLocation(c) == 0x02 && !c.handEnter3D) {
+            // 手卡 billboard：相机矩阵之后绕卡片法线再转 180°（mCamRot·Rz(π)），使局部
+            // 轴手性与场地卡一致（局部 +X→世界 +X、局部 +Y→朝向场地远端），贴图翻转随之
+            // 与场地卡统一为默认 (flipU=1, flipV=0)。视觉结果与旧 billboard 完全一致，
+            // 但矩阵在场地欧拉角下只是纯 X 轴俯仰（≈ -(90°-相机仰角)），手卡离手时可由
+            // 3D 分支从同一姿态连续插值到场地姿态，不再出现朝向/贴图瞬间跳变。
+            float hs = c.scaleAnim ? c.curScale : handScale(c);
             Matrix.translateM(out, 0, FieldGeometry.mirrorX(c.curX),
                     handY(c) + view.cam.mCamRot[5] * handLift(c), c.curZ + handLiftZ(c));
             Matrix.multiplyMM(view.mModelTmp, 0, out, 0, view.cam.mCamRot, 0);
             System.arraycopy(view.mModelTmp, 0, out, 0, 16);
+            Matrix.rotateM(out, 0, 180f, 0f, 0f, 1f);
             Matrix.scaleM(out, 0, FieldGeometry.CARD_W * handFlipSqueeze(c) * hs, FieldGeometry.CARD_H * hs, 1f);
         } else {
             int zoneLoc = effectiveLocation(c);
@@ -86,7 +92,8 @@ public class FieldCardRenderer {
             Matrix.rotateM(out, 0, (float) Math.toDegrees(-c.curRotY), 0f, 1f, 0f);
             Matrix.rotateM(out, 0, (float) Math.toDegrees(c.curRotX), 1f, 0f, 0f);
             Matrix.rotateM(out, 0, (float) Math.toDegrees(-c.curRotZ), 0f, 0f, 1f);
-            Matrix.scaleM(out, 0, FieldGeometry.CARD_W, FieldGeometry.CARD_H, 1f);
+            float cs = c.scaleAnim ? c.curScale : 1f;
+            Matrix.scaleM(out, 0, FieldGeometry.CARD_W * cs, FieldGeometry.CARD_H * cs, 1f);
         }
     }
 
@@ -182,7 +189,7 @@ public class FieldCardRenderer {
         float alpha = Math.max(0f, Math.min(1f, c.curAlpha / 255f));
         if (alpha <= 0.01f) return;
 
-        boolean isHand = effectiveLocation(c) == 0x02;
+        boolean isHand = effectiveLocation(c) == 0x02 && !c.handEnter3D;
         buildCardModel(c, view.mModel, zBias);
         boolean front = isFrontFacing(view.mModel);
 
@@ -214,7 +221,9 @@ public class FieldCardRenderer {
             if (code > 0 && handShowsFace(c)) {
                 int tex = obtainTexture(code, FieldGeometry.pendulumMode(c), FieldGeometry.pendulumScale(c));
                 if (tex > 0) {
-                    view.quad.drawQuadTex(view.mModel, tex, alpha, 0f, 1f);
+                    // 新 billboard 矩阵（mCamRot·Rz(π)）的局部轴已反转过 180°，贴图翻转与场地卡
+                    // 统一为默认 (flipU=1, flipV=0)；与旧 (0,1) 渲染结果逐像素一致
+                    view.quad.drawQuadTex(view.mModel, tex, alpha);
                 } else {
                     view.quad.drawQuadColor(view.mModel, 0.35f, 0.35f, 0.40f, alpha);
                 }
@@ -222,7 +231,7 @@ public class FieldCardRenderer {
                 // 卡背按本卡所在半场（本地索引 controler）取图，对齐 drawing.cpp L628
                 // imageManager.tCover[pcard->controler]：旧实现写死为对方卡背，使本方未公开的手卡
                 //（观战视角下双方手卡、或被对方拿去的本方卡）一律显示对方卡背
-                drawCoverQuad(view.mModel, c.controler != 0, alpha, 0f, 1f);
+                drawCoverQuad(view.mModel, c.controler != 0, alpha, 1f, 0f);
             }
             return;
         }
@@ -252,14 +261,16 @@ public class FieldCardRenderer {
                 //（用户反馈：观战跳到当前后，里侧公开卡的呼吸动画显示 unknown）
                 drawBreathReveal(c, c.displayCode(), alpha, wave);
             }
-        } else if (code > 0) {
+        } else if (code > 0 && (!c.handEnter3D || handShowsFace(c))) {
             // 正面朝向相机且已拿到卡码即贴卡面（对齐 C++ Game::DrawCard 只看 m22 与卡码）：
             // 顶卡揭示中的卡组/额外卡（top_reveal）虽非表侧但已转到面朝相机且携真实卡码，须亮出卡面；
             // 天变地异翻转后的卡组顶卡同理——它的 position 仍是里侧（ocgcore 翻转不改姿态，
             // 朝向全由 deckReversed != is_reversed 的 rotY 决定），旧的 faceUp||top_reveal 判据
             // 使它即便拿到卡码也画成卡背，故此处只按「朝向 + 有码」判定。
             // 放宽不影响任何背面卡：MZONE/SZONE 盖放、EXTRA 里侧、未翻转卡组在几何上恒为
-            // !front，全部由上方卡背分支消化
+            // !front，全部由上方卡背分支消化。
+            // 入手飞行中的卡（handEnter3D）落定即交给手卡分支，正/背面还受 handFlipT 约束
+            // （对方揭示入手时先背后面再翻正），与落定后的手卡绘制判据保持一致。
             int tex = obtainTexture(code, FieldGeometry.pendulumMode(c), FieldGeometry.pendulumScale(c));
             if (tex > 0) {
                 // 抬跳同步卡图提亮（用户规格：与边缘发光/抬高同步的亮度明显提高，峰值 +25%，

@@ -140,6 +140,11 @@ public class TagSwapApplier {
                 // 手卡：仅按新布局落位，不产生飞入（见 applyTagSwapPiles 的说明）
                 c.is_moving = false;
                 c.aniFrame = 0;
+                c.scaleAnim = false;
+                c.curScale = 1f;
+                c.animFromScale = 1f;
+                c.animToScale = 1f;
+                c.handEnter3D = false;
                 continue;
             }
             // 飞回起点：我方向屏幕外（+Y）/对方向场地深处（-Y）偏移（C++ L4262-4263

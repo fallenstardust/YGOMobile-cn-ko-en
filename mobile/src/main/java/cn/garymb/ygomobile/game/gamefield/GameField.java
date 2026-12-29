@@ -397,6 +397,26 @@ public class GameField {
      */
     public static volatile float sSelfHandScale = 1f;
 
+    /**
+     * 手卡 billboard 视觉参数静态镜像（由 FieldCamera.updateCamera 每次解算相机后写入）：
+     * 手卡离手/入场动画需要从「屏幕上真实绘制的手卡姿态」起步，而 GameFieldMotion 位于
+     * game 包、无法直接读取渲染层相机矩阵。故把以下等价量发布到场地模型侧：
+     * <ul>
+     *   <li>{@link #sSelfHandShift}：我方手卡行沿 Y 的视觉后移量（billboard 分支在 curY 上减去的量）；</li>
+     *   <li>{@link #sHandBillboardRotX}/{@code Y}/{@code Z}：手卡 billboard 矩阵（mCamRot·Rz(π)）
+     *       在场地欧拉角约定 R=Ry(-rotY)·Rx(rotX)·Rz(-rotZ) 下的等价角，可直接作为 3D 动画端点线性插值；</li>
+     *   <li>{@link #sHandUpY}/{@code Z}：相机 up 轴在世界 Y/Z 分量（手卡选中抬升沿相机 up 轴）。</li>
+     * </ul>
+     */
+    public static volatile float sSelfHandShift = 0f;
+    public static volatile float sHandBillboardRotX = -0.6632251f;
+    public static volatile float sHandBillboardRotY = 0f;
+    public static volatile float sHandBillboardRotZ = 0f;
+    public static volatile float sHandUpY = 0f;
+    public static volatile float sHandUpZ = 1f;
+    /** 手卡选中抬高高度（与 FieldCardRenderer.handLift 同一真值，供离手起点还原屏幕上真实位置） */
+    public static final float HAND_VISUAL_LIFT = 0.3f;
+
     /** 同包协作类：坐标几何 / 卡片增删改 / 动画与 HUD。构造注入门面引用，经包级私有直连共享状态。 */
     final GameFieldGeometry geometry;
     final GameFieldCards cards;
@@ -436,6 +456,14 @@ public class GameField {
 
     // 动画速度倍率：1 为原速，2 即 2 倍速
     public float animationSpeed = 1f;
+    /**
+     * 卡片动画状态锁：GL 线程逐帧推进动画（updateCardAnimation）与主线程启动/重定向动画
+     * （moveCardAnimated/moveCardFromHand/moveCardEnterHand/洗牌/揭示/落定等）互斥。
+     * 动画由十数个字段（animFrom/animTo/curX/curY/curZ 与各标志）协同构成，主线程写入期间若与渲染线程
+     * 并发读取，会短暂读到半新半旧的端点（卡片一帧抖动）；与 C++ 在 MoveCard 外层持
+     * gMutex 保护一致。锁内只做纯字段/几何计算，不调用任何阻塞或跨线程等待操作。
+     */
+    public final Object animLock = new Object();
 
     public GameField() {
         players[0] = new PlayerField();
@@ -1194,6 +1222,16 @@ public class GameField {
     /** 带同区滑出抖动（±0.3/帧，对齐 duelclient.cpp MSG_MOVE L3025-3033）的移动动画，jitterX 与动画启动原子设置，消除渲染线程抢先以 jitter=0 收敛的竞态 */
     public void moveCardAnimated(ClientCard pcard, int frame, int delay, float jitterX) {
         motion.moveCardAnimated(pcard, frame, delay, jitterX);
+    }
+
+    /** 手卡→其他区域移动：起点取手卡 billboard 在屏幕上的真实位置/朝向/倍率，并平滑过渡到场地 3D 姿态 */
+    public void moveCardFromHand(ClientCard pcard, int frame) {
+        motion.moveCardFromHand(pcard, frame);
+    }
+
+    /** 其他区域→手卡移动（抽卡/检索入手）：以 3D 姿态飞行并平滑过渡到手卡 billboard，落定切换零跳变 */
+    public void moveCardEnterHand(ClientCard pcard, int frame) {
+        motion.moveCardEnterHand(pcard, frame);
     }
 
     /** 发动效果抬跳小动画（用户规格：卡片矩形明显抬高后落回原高度，幅度见

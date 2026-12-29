@@ -184,6 +184,12 @@ abstract class GameFieldMotionBase {
     }
 
     public void updateCardAnimation(int frame) {
+        synchronized (field.animLock) {
+            updateCardAnimationLocked();
+        }
+    }
+
+    private void updateCardAnimationLocked() {
         // 渲染循环心跳（GL 线程每帧只到这里一次，见 GameFieldView.onDrawFrame）：回放投喂侧据此区分
         // 「动画真在推进但队列长」与「渲染缺位、aniFrame 永不递减」两种情形，见 GameField.animBeatMs
         field.animBeatMs = System.currentTimeMillis();
@@ -205,9 +211,12 @@ abstract class GameFieldMotionBase {
         // RemoveCard+DestroyCard），单独驱动并在动画结束后从暂存列表移除
         updateListAnimation(field.fadingCards);
         for (int i = field.fadingCards.size() - 1; i >= 0; i--) {
-            ClientCard c = field.fadingCards.get(i);
-            if (c == null || c.aniFrame <= 0)
-                field.fadingCards.remove(i);
+            try {
+                ClientCard c = field.fadingCards.get(i);
+                if (c == null || c.aniFrame <= 0f)
+                    field.fadingCards.remove(i);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -216,7 +225,7 @@ abstract class GameFieldMotionBase {
      * 遍历与 updateCardAnimation 完全相同的区域列表，任一 ClientCard 的 aniFrame>0 即视为动画进行中。
      * 供 GameEngine 统一动画屏障判断「GameFieldView 卡片移动是否播完」，实现与特效/弹窗相同的串行序列。
      * 说明：aniFrame 由 GL 渲染线程逐帧递减，本方法在主线程读取，属良性数据竞争
-     * （最坏多等一个轮询周期即 16ms），无需加锁以免与渲染线程争用。
+     * （最坏多等一个轮询周期即 8ms），无需加锁以免与渲染线程争用。
      */
     public boolean isAnimating() {
         try {
@@ -238,67 +247,107 @@ abstract class GameFieldMotionBase {
     }
 
     protected void updateListAnimation(List<ClientCard> list) {
-        for (ClientCard pcard : list) {
-            // 抬跳动画用独立计数器，不占 aniFrame：循环门控放宽到两者之一进行中
-            if (pcard == null || (pcard.aniFrame <= 0 && !pcard.is_bounce)) continue;
-            // 启动延迟：对齐 C++ 素材先飞、本体/后续卡 WaitFrameSignal 后再动的串行时序；
-            // 延迟期内 aniFrame 不扣减，统一动画屏障（isAnimating）持续等待，消息不会提前推进
-            if (pcard.animDelayFrame > 0) {
-                pcard.animDelayFrame -= field.animationSpeed;
+        if (list == null) return;
+        // 索引式遍历 + 单卡隔离：GL 线程与主线程并发读写 ArrayList（增删卡）时，foreach
+        // 会抛 ConcurrentModificationException，被 GameFieldView 整段 catch 吞掉后本帧
+        // 全部卡片的动画推进都被跳过（整帧冻结）；改为逐索引取卡、单卡异常独立丢弃，
+        // 最坏只漏一张卡的这一帧。
+        final int n = list.size();
+        for (int i = 0; i < n; i++) {
+            ClientCard pcard;
+            try {
+                pcard = list.get(i);
+            } catch (Throwable ignored) {
                 continue;
             }
+            if (pcard == null) continue;
+            try {
+                updateOneCardAnimation(pcard);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
+     * 单卡动画推进（等效 drawing.cpp Game::DrawCard）：先按本帧时间步长推进 aniFrame，
+     * 再用推进后的已过帧数插值——与 C++「curPos += dPos; aniFrame--」同序，首帧即前进
+     * step/total，末帧精确到达终点；旧实现先按剩余帧求值（比 C++ 慢一帧）再扣减并在同帧
+     * snap，既跳过了最后一个插值位，又因 aniFrame 为 int 在 dt*60 非整数时被截断
+     * （120Hz 下每帧增速 2 倍且只剩 10 个离散位置、60Hz 帧间隔略超 16.67ms 时一帧掉 2 帧）。
+     * 全部常规移动/淡入淡出均为 60fps 帧单位上的纯线性插值（MoveCard/FadeCard），无缓动。
+     */
+    protected void updateOneCardAnimation(ClientCard pcard) {
+        // 抬跳动画用独立计数器，不占 aniFrame：循环门控放宽到两者之一进行中
+        if (pcard.aniFrame <= 0f && !pcard.is_bounce) return;
+        float speed = field.animationSpeed;
+        if (!(speed > 0f)) speed = 1f;
+        float step = speed;
+        // 启动延迟：对齐 C++ 素材先飞、本体/后续卡 WaitFrameSignal 后再动的串行时序；
+        // 延迟期内 aniFrame 不扣减。浮点递减并把越过 0 的余量结转到本帧动画推进。
+        if (pcard.animDelayFrame > 0f) {
+            pcard.animDelayFrame -= step;
+            if (pcard.animDelayFrame > 0f) return;
+            step = -pcard.animDelayFrame;
+            pcard.animDelayFrame = 0f;
+        }
+        boolean frameAnimated = pcard.aniFrame > 0f;
+        float total = Math.max(1, pcard.animTotalFrame);
+        float elapsed = 0f;
+        float t = 0f;
+        if (frameAnimated) {
+            // 先推进本帧时钟（纯浮点，绝不截断为整帧）：剩 0 时 elapsed=total → t=1
+            pcard.aniFrame -= step;
+            if (pcard.aniFrame < 0f) pcard.aniFrame = 0f;
+            elapsed = total - pcard.aniFrame;
+            if (elapsed < 0f) elapsed = 0f;
+            else if (elapsed > total) elapsed = total;
+            t = elapsed / total;
             // 卡组抖动（duelclient.cpp MSG_SHUFFLE_DECK L2637-2650）：5 轮 ×(3 帧随机位移抖开
-            // + 3 帧 MoveCard(3) 回基线)，三角波 u 乘每轮随机量 deckShakeDx[round]
+            // + 3 帧回位)，三角波用连续 elapsed 计算，任意刷新率下平滑往返且轮末精确回基线
             if (pcard.is_deck_shake) {
-                int total = Math.max(1, pcard.animTotalFrame);
-                int el = Math.max(0, Math.min(total, total - (int) pcard.aniFrame));
-                int round = Math.min(4, el / 6);
-                int f = el % 6;
-                // 三角波：f 0..2 抖开(0.33→1)，f 3..5 回基线(0.67→0)，每轮末精确回到 animToX
-                float u = f < 3 ? (f + 1) / 3f : (5 - f) / 3f;
+                int round = Math.min(4, (int) (elapsed / 6f));
+                float local = elapsed - round * 6f;
+                if (local < 0f) local = 0f;
+                else if (local > 6f) local = 6f;
+                float u = local < 3f ? local / 3f : (6f - local) / 3f;
                 pcard.curX = pcard.animToX + pcard.deckShakeDx[round] * u;
             }
-            // 洗手卡（duelclient.cpp MSG_SHUFFLE_HAND L2662-2699）：全局时序——初始停顿 5 帧
-            // → 向中线 X=3.9 聚拢 5 帧 → 停留(主线程换入新卡面) → 回新布局 5 帧，共 26 帧。
-            // 位置仅沿 X 移动（C++ dPos Y=0,Z=0），旋转保持布局基准；对手手卡的「翻面盖回」
-            // 不再叠加 curRot* 关键帧（手卡渲染是相机 billboard，curRot* 无视觉意义），
-            // 而由 updateHandFlip 依换入后的卡码推进 handFlipT 自动翻回卡背。
+            // 洗手卡（duelclient.cpp MSG_SHUFFLE_HAND L2662-2699）：初始停顿 5 帧 →
+            // 向中线 X=3.9 聚拢 5 帧 → 停留(主线程换入新卡面) → 回新布局 5 帧，共 26 帧。
+            // 分段界限按连续 elapsed 浮点计算，与 C++ 每帧等速位移一致（无整帧量化）。
             if (pcard.is_hand_shuffle) {
-                int total = Math.max(1, pcard.animTotalFrame);
-                int el = Math.max(0, Math.min(total, total - (int) pcard.aniFrame));
-                int gatherStart = 5;
-                int holdStart = gatherStart + 5;
-                int returnStart = total - 5;
+                final float gatherStart = 5f;
+                final float holdStart = 10f;
+                final float returnStart = total - 5f;
                 float curv;
-                if (el <= gatherStart) curv = 0f;
-                else if (el <= holdStart) curv = (el - gatherStart) / 5f;
-                else if (el <= returnStart) curv = 1f;
-                else curv = 1f - (el - returnStart) / (float) Math.max(1, total - returnStart);
+                if (elapsed <= gatherStart) curv = 0f;
+                else if (elapsed <= holdStart) curv = (elapsed - gatherStart) / 5f;
+                else if (elapsed <= returnStart) curv = 1f;
+                else curv = 1f - (elapsed - returnStart) / 5f;
+                if (curv < 0f) curv = 0f;
+                else if (curv > 1f) curv = 1f;
                 pcard.curX = pcard.hsToX + (pcard.hsGatherX - pcard.hsToX) * curv;
                 pcard.curY = pcard.hsToY;
                 pcard.curZ = pcard.hsToZ;
                 pcard.curRotX = pcard.hsToRotX;
                 pcard.curRotY = pcard.hsToRotY;
             }
-            // 线性插值：严格对齐 drawing.cpp DrawCard 的 curPos += dPos（dPos=(target-cur)/frame）——
-            // gframe 卡片移动/淡入淡出均为每帧等速线性累加，无缓动。按剩余帧比例线性求值以在
-            // 变帧率下保持恒定速度（dt*60 驱动的 aniFrame 递减）。
+            // 线性插值：严格对齐 drawing.cpp DrawCard 的 curPos += dPos / curRot += dRot
+            // （dPos=(target-cur)/frame）——gframe 卡片移动/淡入淡出均为每帧等速线性累加，无缓动。
             if (pcard.is_moving && !pcard.is_deck_shake && !pcard.is_hand_shuffle) {
-                int total = Math.max(1, pcard.animTotalFrame);
                 if (pcard.animJitterX != 0f) {
                     // 同区重排抖动（duelclient.cpp MSG_MOVE L3022-3030）：前 5 帧每帧恒定横移
                     // dPos=animJitterX（±0.3，方向随控制方）且 Y/Z/旋转保持原位，
-                    // 后 5 帧从偏移终点线性回到目标位（MoveCard(5)）
-                    int el = Math.max(0, Math.min(total, total - (int) pcard.aniFrame));
-                    if (el <= 5) {
-                        pcard.curX = pcard.animFromX + pcard.animJitterX * el;
+                    // 后段从偏移终点线性回到目标位（MoveCard）
+                    if (elapsed <= 5f) {
+                        pcard.curX = pcard.animFromX + pcard.animJitterX * elapsed;
                         pcard.curY = pcard.animFromY;
                         pcard.curZ = pcard.animFromZ;
                         pcard.curRotX = pcard.animFromRotX;
                         pcard.curRotY = pcard.animFromRotY;
                         pcard.curRotZ = pcard.animFromRotZ;
                     } else {
-                        float e = Math.min(1f, (el - 5) / 5f);
+                        float e = Math.min(1f, Math.max(0f, (elapsed - 5f) / Math.max(1f, total - 5f)));
                         float jx = pcard.animFromX + pcard.animJitterX * 5f;
                         pcard.curX = jx + (pcard.animToX - jx) * e;
                         pcard.curY = pcard.animFromY + (pcard.animToY - pcard.animFromY) * e;
@@ -308,84 +357,102 @@ abstract class GameFieldMotionBase {
                         pcard.curRotZ = pcard.animFromRotZ + (pcard.animToRotZ - pcard.animFromRotZ) * e;
                     }
                 } else {
-                    float t = Math.min(1f, Math.max(0f, 1f - pcard.aniFrame / (float) total));
-                    float e = t;
-                    pcard.curX = pcard.animFromX + (pcard.animToX - pcard.animFromX) * e;
-                    pcard.curY = pcard.animFromY + (pcard.animToY - pcard.animFromY) * e;
-                    pcard.curZ = pcard.animFromZ + (pcard.animToZ - pcard.animFromZ) * e;
-                    pcard.curRotX = pcard.animFromRotX + (pcard.animToRotX - pcard.animFromRotX) * e;
-                    pcard.curRotY = pcard.animFromRotY + (pcard.animToRotY - pcard.animFromRotY) * e;
-                    pcard.curRotZ = pcard.animFromRotZ + (pcard.animToRotZ - pcard.animFromRotZ) * e;
+                    pcard.curX = pcard.animFromX + (pcard.animToX - pcard.animFromX) * t;
+                    pcard.curY = pcard.animFromY + (pcard.animToY - pcard.animFromY) * t;
+                    pcard.curZ = pcard.animFromZ + (pcard.animToZ - pcard.animFromZ) * t;
+                    pcard.curRotX = pcard.animFromRotX + (pcard.animToRotX - pcard.animFromRotX) * t;
+                    pcard.curRotY = pcard.animFromRotY + (pcard.animToRotY - pcard.animFromRotY) * t;
+                    pcard.curRotZ = pcard.animFromRotZ + (pcard.animToRotZ - pcard.animFromRotZ) * t;
                 }
             }
             if (pcard.is_fading) {
-                int total = Math.max(1, pcard.animTotalFrame);
-                float t = Math.min(1f, Math.max(0f, 1f - pcard.aniFrame / (float) total));
                 pcard.curAlpha = pcard.animFromAlpha
                         + (pcard.animToAlpha - pcard.animFromAlpha) * t;
             }
-            // 发动效果抬跳（用户规格：明显抬高后落回原高度的短暂小动画，幅度见 BOUNCE_LIFT_Z）：
-            // 独立于 aniFrame 的正弦半周期叠加在 bounceBaseZ 上，峰值居中、两端精确回基准。
-            // 抬高量与发光强度 bounceGlow 取同一条正弦曲线：围绕卡片矩形边缘的外发光
-            // 与抬高同步亮、回落同步淡出（用户规格，颜色随卡种见 FieldCardRenderer）。
-            // 必须放在 is_moving 写 curZ 之后：同帧用「基准+抬高」覆盖插值结果——场上卡
-            // 移动前后 Z 同为权威位（animFromZ==animToZ==基准），覆盖不破坏移动轨迹。
-            if (pcard.is_bounce) {
-                pcard.bounceFrame -= field.animationSpeed;
+            if (pcard.scaleAnim) {
+                pcard.curScale = pcard.animFromScale
+                        + (pcard.animToScale - pcard.animFromScale) * t;
+            }
+        }
+        // 发动效果抬跳（用户规格：明显抬高后落回原高度的短暂小动画，幅度见 BOUNCE_LIFT_Z）：
+        // 独立于 aniFrame 的正弦半周期叠加在 bounceBaseZ 上，先推进再求值，峰值居中、两端
+        // 精确回基准；必须放在 is_moving 写 curZ 之后，同帧以「基准+抬高」覆盖插值结果。
+        if (pcard.is_bounce) {
+            if (step > 0f) pcard.bounceFrame -= step;
+            if (pcard.bounceFrame <= 0f) {
+                pcard.bounceFrame = 0f;
+                pcard.is_bounce = false;
+                pcard.curZ = pcard.bounceBaseZ;
+                pcard.bounceGlow = 0f;
+            } else {
                 float bt = pcard.bounceTotal > 0
                         ? 1f - pcard.bounceFrame / (float) pcard.bounceTotal : 1f;
-                if (bt >= 1f) {
-                    pcard.is_bounce = false;
-                    pcard.curZ = pcard.bounceBaseZ;
-                    pcard.bounceGlow = 0f;
-                } else {
-                    float lift = (float) Math.sin(Math.PI * Math.max(0f, bt));
-                    pcard.curZ = pcard.bounceBaseZ + BOUNCE_LIFT_Z * lift;
-                    pcard.bounceGlow = lift;
-                }
+                if (bt < 0f) bt = 0f;
+                else if (bt > 1f) bt = 1f;
+                float lift = (float) Math.sin(Math.PI * bt);
+                pcard.curZ = pcard.bounceBaseZ + BOUNCE_LIFT_Z * lift;
+                pcard.bounceGlow = lift;
             }
-            pcard.aniFrame -= field.animationSpeed;
-            if (pcard.aniFrame <= 0) {
-                pcard.aniFrame = 0;
-                if (pcard.is_moving) {
-                    pcard.curX = pcard.animToX;
-                    pcard.curY = pcard.animToY;
-                    pcard.curZ = pcard.animToZ;
-                    pcard.curRotX = pcard.animToRotX;
-                    pcard.curRotY = pcard.animToRotY;
-                    pcard.curRotZ = pcard.animToRotZ;
-                }
-                if (pcard.is_fading) {
-                    pcard.curAlpha = pcard.animToAlpha;
-                }
-                pcard.is_moving = false;
-                pcard.is_fading = false;
-                pcard.animJitterX = 0f;
-                if (pcard.is_deck_shake) {
-                    // 抖动结束精确回基线（防 animationSpeed>1 跳过 u=0 帧）
-                    pcard.is_deck_shake = false;
-                    pcard.curX = pcard.animToX;
-                    pcard.curY = pcard.animToY;
-                    pcard.curZ = pcard.animToZ;
-                }
-                if (pcard.is_hand_shuffle) {
-                    // 洗手卡结束：精确落回新布局（聚拢段未走 is_moving，此处统一 snap）
-                    pcard.is_hand_shuffle = false;
-                    pcard.curX = pcard.hsToX;
-                    pcard.curY = pcard.hsToY;
-                    pcard.curZ = pcard.hsToZ;
-                    pcard.curRotX = pcard.hsToRotX;
-                    pcard.curRotY = pcard.hsToRotY;
-                }
-                pcard.chain_code = 0;
+        }
+        if (frameAnimated && pcard.aniFrame <= 0f) {
+            pcard.aniFrame = 0f;
+            if (pcard.is_moving) {
+                pcard.curX = pcard.animToX;
+                pcard.curY = pcard.animToY;
+                pcard.curZ = pcard.animToZ;
+                pcard.curRotX = pcard.animToRotX;
+                pcard.curRotY = pcard.animToRotY;
+                pcard.curRotZ = pcard.animToRotZ;
             }
+            if (pcard.is_fading) {
+                pcard.curAlpha = pcard.animToAlpha;
+            }
+            if (pcard.scaleAnim) {
+                pcard.curScale = pcard.animToScale;
+                pcard.scaleAnim = false;
+            }
+            pcard.is_moving = false;
+            pcard.is_fading = false;
+            pcard.animJitterX = 0f;
+            if (pcard.is_deck_shake) {
+                // 抖动结束精确回基线（防大步长跳过 u=0 帧）
+                pcard.is_deck_shake = false;
+                pcard.curX = pcard.animToX;
+                pcard.curY = pcard.animToY;
+                pcard.curZ = pcard.animToZ;
+            }
+            if (pcard.is_hand_shuffle) {
+                // 洗手卡结束：精确落回新布局（聚拢段未走 is_moving，此处统一 snap）
+                pcard.is_hand_shuffle = false;
+                pcard.curX = pcard.hsToX;
+                pcard.curY = pcard.hsToY;
+                pcard.curZ = pcard.hsToZ;
+                pcard.curRotX = pcard.hsToRotX;
+                pcard.curRotY = pcard.hsToRotY;
+            }
+            // 入手飞行落定：3D 分支画在手卡视觉坐标（Y=几何位-shift），手卡分支画在
+            // curY-shift；切换分支前把 curY 补回 shift，两分支在同一屏幕位置无缝交接。
+            if (pcard.handEnter3D) {
+                if (pcard.location == 0x02 && pcard.controler == 0) {
+                    pcard.curY += GameField.sSelfHandShift;
+                }
+                pcard.handEnter3D = false;
+            }
+            pcard.chain_code = 0;
         }
     }
 
     protected static boolean isListAnimating(List<ClientCard> list) {
         if (list == null) return false;
-        for (ClientCard pcard : list) {
-            if (pcard != null && pcard.aniFrame > 0) return true;
+        final int n = list.size();
+        for (int i = 0; i < n; i++) {
+            ClientCard pcard;
+            try {
+                pcard = list.get(i);
+            } catch (Throwable ignored) {
+                continue;
+            }
+            if (pcard != null && pcard.aniFrame > 0f) return true;
         }
         return false;
     }
@@ -402,6 +469,12 @@ abstract class GameFieldMotionBase {
      * displayCode() 回退读到，导致点击详情串卡。
      */
     public void refreshAllCards() {
+        synchronized (field.animLock) {
+            refreshAllCardsLocked();
+        }
+    }
+
+    private void refreshAllCardsLocked() {
         for (int p = 0; p < 2; p++) {
             for (ClientCard c : field.players[p].deck) {
                 if (c != null) settleCard(c);
@@ -436,12 +509,23 @@ abstract class GameFieldMotionBase {
 
     /** 单卡落定：吸附权威几何并退出全部瞬态动画标记（refreshAllCards 的统一执行体） */
     protected void settleCard(ClientCard c) {
+        synchronized (field.animLock) {
+            settleCardLocked(c);
+        }
+    }
+
+    private void settleCardLocked(ClientCard c) {
         setCardPos(c);
         c.is_moving = false;
         c.chain_code = 0;
         c.aniFrame = 0;
         c.animDelayFrame = 0;
         c.animJitterX = 0f;
+        c.scaleAnim = false;
+        c.curScale = 1f;
+        c.animFromScale = 1f;
+        c.animToScale = 1f;
+        c.handEnter3D = false;
         c.is_fading = false;
         c.is_deck_shake = false;
         c.is_hand_shuffle = false;
@@ -492,6 +576,38 @@ abstract class GameFieldMotionBase {
      * animJitterX，渲染线程可能抢先以 jitter=0 线性收敛，滑出被吞。
      */
     public void moveCardAnimated(ClientCard pcard, int frame, int delay, float jitterX) {
+        synchronized (field.animLock) {
+            moveCardTo(pcard, frame, delay, jitterX, false, false);
+        }
+    }
+
+    /** 手卡→其他区域：起点取手卡 billboard 真实屏幕位置/朝向/倍率，平滑过渡到场地 3D 姿态 */
+    public void moveCardFromHand(ClientCard pcard, int frame) {
+        synchronized (field.animLock) {
+            moveCardTo(pcard, frame, 0, 0f, true, false);
+        }
+    }
+
+    /** 其他区域→手卡（抽卡/检索入手）：3D 姿态飞行并旋转/缩放到手卡 billboard，落定切换零跳变 */
+    public void moveCardEnterHand(ClientCard pcard, int frame) {
+        synchronized (field.animLock) {
+            moveCardTo(pcard, frame, 0, 0f, false, true);
+        }
+    }
+
+    /**
+     * 移动动画统一入口。常规移动与 C++ MoveCard 同构（线性插值 pos/rot）；
+     * 额外处理两类跨渲染分支的过渡，消除视觉跳变：
+     * <ul>
+     *   <li>{@code fromHandVisual}：手卡离手时起点取手卡分支的真实绘制变换（billboard 平移
+     *       含 selfHandShift/选中抬升、旋转取手卡 billboard 的场地等价欧拉角、尺寸取手卡倍率），
+     *       首帧与手卡最后一帧逐像素连续；</li>
+     *   <li>{@code enterFlight}（{@code toHandVisual} 或仍处上一段入手飞行的卡）：先用场地 3D
+     *       分支飞行、旋转/缩放到手卡 billboard 的等价姿态，落定当帧补回 Y 偏移并切回手卡分支。</li>
+     * </ul>
+     */
+    private void moveCardTo(ClientCard pcard, int frame, int delay, float jitterX,
+                            boolean fromHandVisual, boolean toHandVisual) {
         if (pcard == null || frame <= 0) return;
         if (field.instantPlace) {
             // 回放快进重排：直接落位不产生 aniFrame，动画闸门天然不阻塞
@@ -499,7 +615,12 @@ abstract class GameFieldMotionBase {
             pcard.is_moving = false;
             pcard.animDelayFrame = 0;
             pcard.animJitterX = 0f;
-            // 与常规动画收尾（updateCardAnimation 中 aniFrame 归零分支 pcard.chain_code=0，
+            pcard.scaleAnim = false;
+            pcard.curScale = 1f;
+            pcard.animFromScale = 1f;
+            pcard.animToScale = 1f;
+            pcard.handEnter3D = false;
+            // 与常规动画收尾（updateOneCardAnimation 中 aniFrame 归零分支 pcard.chain_code=0，
             // 对齐 drawing.cpp DrawCard L604）保持同一落定语义：chain_code 只是飞行途中
             // （is_moving）继续绘旧卡面的瞬时备份，卡片落定即失效。快进落位不产生 aniFrame，
             // 若不在此清零，本对象先前一次飞行经 setCode(0) 备份进 chain_code 的卡码会残留到
@@ -527,19 +648,77 @@ abstract class GameFieldMotionBase {
 
         pcard.animJitterX = jitterX;
         pcard.animDelayFrame = Math.max(0, delay);
-        pcard.animFromX = pcard.curX;
-        pcard.animFromY = pcard.curY;
-        pcard.animFromZ = pcard.curZ;
+
+        final boolean wasHandEnter3D = pcard.handEnter3D;
+        final boolean toHand = (pcard.location & 0x7f) == 0x02;
+        // 入手飞行：显式入场，或卡片仍处上一段入手飞行中（开局逐张抽卡每张都会重排全部手卡，
+        // 上一张仍在飞入的卡会再次进入本方法，此时以当前 3D 视觉坐标为起点续飞）。
+        final boolean enterFlight = toHand && (toHandVisual || wasHandEnter3D);
+
+        float fromX = pcard.curX;
+        float fromY = pcard.curY;
+        float fromZ = pcard.curZ;
+        float fromRotX = pcard.curRotX;
+        float fromRotY = pcard.curRotY;
+        float fromRotZ = pcard.curRotZ;
+        float fromScale = 1f;
+        float toScale = 1f;
+        boolean useScaleAnim = false;
+
+        if (enterFlight) {
+            pcard.handEnter3D = true;
+            float shift = pcard.controler == 0 ? GameField.sSelfHandShift : 0f;
+            // 3D 飞行期目标为「手卡视觉坐标」（手卡分支绘制在 curY - selfHandShift），
+            // 落定当帧再把手卡几何坐标补回；目标旋转取手卡 billboard 的场地等价欧拉角。
+            loc[1] = loc[1] - shift;
+            loc[3] = GameField.sHandBillboardRotX;
+            loc[4] = GameField.sHandBillboardRotY;
+            loc[5] = GameField.sHandBillboardRotZ;
+            fromScale = pcard.scaleAnim ? pcard.curScale : 1f;
+            toScale = pcard.controler == 0 ? GameField.sSelfHandScale : 1f;
+            useScaleAnim = true;
+        } else if (fromHandVisual && !wasHandEnter3D) {
+            // 手卡离手：起点还原手卡分支的真实绘制变换。手卡在屏幕上绘制于
+            // (curX, curY - selfHandShift + camUpY*lift, curZ + camUpZ*lift)，朝向为
+            // billboard 等价欧拉角，尺寸为手卡倍率；从这里起步再线性插值到场地目标。
+            float shift = pcard.controler == 0 ? GameField.sSelfHandShift : 0f;
+            float lift = GameField.HAND_VISUAL_LIFT * pcard.handLiftAnim;
+            fromY = pcard.curY - shift + GameField.sHandUpY * lift;
+            fromZ = pcard.curZ + GameField.sHandUpZ * lift;
+            fromRotX = GameField.sHandBillboardRotX;
+            fromRotY = GameField.sHandBillboardRotY;
+            fromRotZ = GameField.sHandBillboardRotZ;
+            fromScale = pcard.controler == 0 ? GameField.sSelfHandScale : 1f;
+            toScale = 1f;
+            useScaleAnim = true;
+            pcard.handEnter3D = false;
+        } else {
+            // 常规移动（场地↔场地/堆叠、手卡内部让位等）：沿用当前视觉坐标；若上一段入手
+            // 飞行尚未落定就改道去场地，当前 cur* 即 3D 分支的真实视觉坐标，直接用
+            fromScale = pcard.scaleAnim ? pcard.curScale : 1f;
+            toScale = 1f;
+            useScaleAnim = pcard.scaleAnim || Math.abs(fromScale - toScale) > 1e-4f;
+            pcard.handEnter3D = false;
+        }
+
+        pcard.scaleAnim = useScaleAnim;
+        pcard.curScale = fromScale;
+        pcard.animFromScale = fromScale;
+        pcard.animToScale = toScale;
+
+        pcard.animFromX = fromX;
+        pcard.animFromY = fromY;
+        pcard.animFromZ = fromZ;
         pcard.animToX = loc[0];
         pcard.animToY = loc[1];
         pcard.animToZ = loc[2];
 
-        pcard.animFromRotX = pcard.curRotX;
-        pcard.animFromRotY = pcard.curRotY;
-        pcard.animFromRotZ = pcard.curRotZ;
-        pcard.animToRotX = normalizeAngleTarget(pcard.curRotX, loc[3]);
-        pcard.animToRotY = normalizeAngleTarget(pcard.curRotY, loc[4]);
-        pcard.animToRotZ = normalizeAngleTarget(pcard.curRotZ, loc[5]);
+        pcard.animFromRotX = fromRotX;
+        pcard.animFromRotY = fromRotY;
+        pcard.animFromRotZ = fromRotZ;
+        pcard.animToRotX = normalizeAngleTarget(fromRotX, loc[3]);
+        pcard.animToRotY = normalizeAngleTarget(fromRotY, loc[4]);
+        pcard.animToRotZ = normalizeAngleTarget(fromRotZ, loc[5]);
 
         pcard.animTotalFrame = frame;
         pcard.is_moving = true;
@@ -575,17 +754,19 @@ abstract class GameFieldMotionBase {
      */
     public void bounceCard(ClientCard pcard) {
         if (pcard == null || field.instantPlace) return;
-        if (pcard.is_deck_shake || pcard.is_hand_shuffle) return;
-        if (pcard.is_bounce) {
-            // 动画途中再次发动：以原基准重新起跳，不重采基准（此刻 curZ 带拾高量）
-            pcard.bounceFrame = pcard.bounceTotal;
-            return;
+        synchronized (field.animLock) {
+            if (pcard.is_deck_shake || pcard.is_hand_shuffle) return;
+            if (pcard.is_bounce) {
+                // 动画途中再次发动：以原基准重新起跳，不重采基准（此刻 curZ 带拾高量）
+                pcard.bounceFrame = pcard.bounceTotal;
+                return;
+            }
+            // 基准取移动终态高度（飞行途中发动）或当前高度；场上卡两种情形 Z 都等于权威位
+            pcard.bounceBaseZ = pcard.is_moving ? pcard.animToZ : pcard.curZ;
+            pcard.bounceTotal = BOUNCE_FRAMES;
+            pcard.bounceFrame = BOUNCE_FRAMES;
+            pcard.is_bounce = true;
         }
-        // 基准取移动终态高度（飞行途中发动）或当前高度；场上卡两种情形 Z 都等于权威位
-        pcard.bounceBaseZ = pcard.is_moving ? pcard.animToZ : pcard.curZ;
-        pcard.bounceTotal = BOUNCE_FRAMES;
-        pcard.bounceFrame = BOUNCE_FRAMES;
-        pcard.is_bounce = true;
     }
 
     /** 未消费快照中按 (code, owner) 匹配、位置距离最近的一条；无匹配返回 null（就地标记消费） */
@@ -630,17 +811,27 @@ abstract class GameFieldMotionBase {
     protected void updateHandFlip(List<ClientCard> hand) {
         if (hand == null) return;
         float step = 0.2f * field.animationSpeed;
-        for (ClientCard pcard : hand) {
-            if (pcard == null) continue;
-            float target = pcard.code != 0 ? 1f : 0f;
-            if (pcard.handFlipT < 0f) {
-                pcard.handFlipT = target;
+        final int n = hand.size();
+        for (int i = 0; i < n; i++) {
+            ClientCard pcard;
+            try {
+                pcard = hand.get(i);
+            } catch (Throwable ignored) {
                 continue;
             }
-            if (pcard.handFlipT < target) {
-                pcard.handFlipT = Math.min(target, pcard.handFlipT + step);
-            } else if (pcard.handFlipT > target) {
-                pcard.handFlipT = Math.max(target, pcard.handFlipT - step);
+            if (pcard == null) continue;
+            try {
+                float target = pcard.code != 0 ? 1f : 0f;
+                if (pcard.handFlipT < 0f) {
+                    pcard.handFlipT = target;
+                    continue;
+                }
+                if (pcard.handFlipT < target) {
+                    pcard.handFlipT = Math.min(target, pcard.handFlipT + step);
+                } else if (pcard.handFlipT > target) {
+                    pcard.handFlipT = Math.max(target, pcard.handFlipT - step);
+                }
+            } catch (Throwable ignored) {
             }
         }
     }

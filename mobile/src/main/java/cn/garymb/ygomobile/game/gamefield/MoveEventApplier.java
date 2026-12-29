@@ -79,7 +79,11 @@ public class MoveEventApplier {
             ClientCard olcard = engine.field.attachOverlayMaterial(card, oldCtrl, oldLoc & 0x7f, oldSeq,
                     newCtrl, newLoc & 0x7f, newSeq);
             if (olcard != null && olcard.location == CardLocation.MonsterZone.value()) {
-                engine.field.moveCardAnimated(card, 10);
+                if ((oldLoc & 0x7f) == CardLocation.Hand.value()) {
+                    engine.field.moveCardFromHand(card, 10);
+                } else {
+                    engine.field.moveCardAnimated(card, 10);
+                }
             }
         } else if (oldOverlay && !newOverlay) {
             // 超量素材离场（duelclient.cpp L3096-3124）：oldSeq=超量怪兽格、oldPos=素材序号；
@@ -244,7 +248,19 @@ public class MoveEventApplier {
                 if (freezeForConfirm) {
                     card.pendingFaceupAdd = true;
                 } else {
-                    engine.field.moveCardAnimated(card, 10);
+                    // 手卡进出场走专用过渡：手卡渲染是相机 billboard（含 selfHandShift/肖像
+                    // 放大倍率），与场地 3D 分支的姿态/坐标/倍率不同——离手/入手首帧必须从
+                    // 对端分支的真实绘制变换起步，否则会出现瞬移/瞬转/瞬缩的跳变（C++ 手卡
+                    // 与场地同属 3D 姿态，天然由 MoveCard 线性插值完成过渡）
+                    boolean oldHand = (oldLoc & 0x7f) == CardLocation.Hand.value();
+                    boolean newHand = (newLoc & 0x7f) == CardLocation.Hand.value();
+                    if (oldHand && !newHand) {
+                        engine.field.moveCardFromHand(card, 10);
+                    } else if (!oldHand && newHand) {
+                        engine.field.moveCardEnterHand(card, 10);
+                    } else {
+                        engine.field.moveCardAnimated(card, 10);
+                    }
                 }
             }
         }

@@ -311,7 +311,7 @@ final class FieldTouchPicker {
      */
     private void buildCardModelForPicking(ClientCard c, float[] out) {
         Matrix.setIdentityM(out, 0);
-        if (c.location == 0x02) {
+        if (c.location == 0x02 && !c.handEnter3D) {
             float[] cam = new float[16];
             synchronized (view.cam.camLock) {
                 System.arraycopy(view.cam.mCamRot, 0, cam, 0, 16);
@@ -321,14 +321,17 @@ final class FieldTouchPicker {
             float[] tmp = new float[16];
             Matrix.multiplyMM(tmp, 0, out, 0, cam, 0);
             System.arraycopy(tmp, 0, out, 0, 16);
-            float hs = view.handScale(c);
+            // 与 FieldCardRenderer 手卡 billboard 同步：绕卡片法线 180°（mCamRot·Rz(π)）
+            Matrix.rotateM(out, 0, 180f, 0f, 0f, 1f);
+            float hs = c.scaleAnim ? c.curScale : view.handScale(c);
             Matrix.scaleM(out, 0, FieldGeometry.CARD_W * hs, FieldGeometry.CARD_H * hs, 1f);
         } else {
             Matrix.translateM(out, 0, FieldGeometry.mirrorX(c.curX), c.curY, c.curZ);
             Matrix.rotateM(out, 0, (float) Math.toDegrees(-c.curRotY), 0f, 1f, 0f);
             Matrix.rotateM(out, 0, (float) Math.toDegrees(c.curRotX), 1f, 0f, 0f);
             Matrix.rotateM(out, 0, (float) Math.toDegrees(-c.curRotZ), 0f, 0f, 1f);
-            Matrix.scaleM(out, 0, FieldGeometry.CARD_W, FieldGeometry.CARD_H, 1f);
+            float cs = c.scaleAnim ? c.curScale : 1f;
+            Matrix.scaleM(out, 0, FieldGeometry.CARD_W * cs, FieldGeometry.CARD_H * cs, 1f);
         }
     }
 

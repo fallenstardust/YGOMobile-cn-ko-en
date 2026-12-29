@@ -77,17 +77,19 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void applyReverseAnimation(List<ReplayPosSnap> snapN) {
         if (snapN == null || snapN.isEmpty()) return;
-        boolean[] consumed = new boolean[snapN.size()];
-        for (int p = 0; p < 2; p++) {
-            reverseList(field.players[p].deck, snapN, consumed);
-            reverseList(field.players[p].hand, snapN, consumed);
-            reverseList(field.players[p].monsterZone, snapN, consumed);
-            reverseList(field.players[p].spellZone, snapN, consumed);
-            reverseList(field.players[p].grave, snapN, consumed);
-            reverseList(field.players[p].removed, snapN, consumed);
-            reverseList(field.players[p].extra, snapN, consumed);
+        synchronized (field.animLock) {
+            boolean[] consumed = new boolean[snapN.size()];
+            for (int p = 0; p < 2; p++) {
+                reverseList(field.players[p].deck, snapN, consumed);
+                reverseList(field.players[p].hand, snapN, consumed);
+                reverseList(field.players[p].monsterZone, snapN, consumed);
+                reverseList(field.players[p].spellZone, snapN, consumed);
+                reverseList(field.players[p].grave, snapN, consumed);
+                reverseList(field.players[p].removed, snapN, consumed);
+                reverseList(field.players[p].extra, snapN, consumed);
+            }
+            reverseList(field.overlayCards, snapN, consumed);
         }
-        reverseList(field.overlayCards, snapN, consumed);
     }
 
     protected void reverseList(List<ClientCard> list, List<ReplayPosSnap> snapN, boolean[] consumed) {
@@ -129,6 +131,11 @@ public class GameFieldMotion extends GameFieldMotionBase {
             c.curRotZ = snap.rotZ;
             c.animJitterX = 0f;
             c.animDelayFrame = 0f;
+            c.scaleAnim = false;
+            c.curScale = 1f;
+            c.animFromScale = 1f;
+            c.animToScale = 1f;
+            c.handEnter3D = false;
             c.is_fading = false;
             c.is_moving = true;
             c.animTotalFrame = REVERSE_FRAMES;
@@ -145,23 +152,25 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void startDeckShake(ClientCard pcard) {
         if (pcard == null) return;
-        if (field.instantPlace) {
-            setCardPos(pcard);
-            pcard.is_deck_shake = false;
-            return;
+        synchronized (field.animLock) {
+            if (field.instantPlace) {
+                setCardPos(pcard);
+                pcard.is_deck_shake = false;
+                return;
+            }
+            float[] loc = field.getCardLocation(pcard);
+            pcard.animToX = loc[0];
+            pcard.animToY = loc[1];
+            pcard.animToZ = loc[2];
+            Random rnd = new Random();
+            for (int i = 0; i < pcard.deckShakeDx.length; i++) {
+                pcard.deckShakeDx[i] = (rnd.nextFloat() * 0.4f - 0.2f) * 3f;
+            }
+            pcard.is_deck_shake = true;
+            pcard.animDelayFrame = 0;
+            pcard.animTotalFrame = 30;
+            pcard.aniFrame = 30;
         }
-        float[] loc = field.getCardLocation(pcard);
-        pcard.animToX = loc[0];
-        pcard.animToY = loc[1];
-        pcard.animToZ = loc[2];
-        Random rnd = new Random();
-        for (int i = 0; i < pcard.deckShakeDx.length; i++) {
-            pcard.deckShakeDx[i] = (rnd.nextFloat() * 0.4f - 0.2f) * 3f;
-        }
-        pcard.is_deck_shake = true;
-        pcard.animDelayFrame = 0;
-        pcard.animTotalFrame = 30;
-        pcard.aniFrame = 30;
     }
 
     /**
@@ -174,22 +183,24 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void startHandShuffle(ClientCard pcard) {
         if (pcard == null) return;
-        if (field.instantPlace) {
-            setCardPos(pcard);
-            pcard.is_hand_shuffle = false;
-            return;
+        synchronized (field.animLock) {
+            if (field.instantPlace) {
+                setCardPos(pcard);
+                pcard.is_hand_shuffle = false;
+                return;
+            }
+            float[] loc = field.getCardLocation(pcard);
+            pcard.hsToX = loc[0];
+            pcard.hsToY = loc[1];
+            pcard.hsToZ = loc[2];
+            pcard.hsToRotX = loc[3];
+            pcard.hsToRotY = loc[4];
+            pcard.hsGatherX = 3.9f;
+            pcard.is_hand_shuffle = true;
+            pcard.animDelayFrame = 0;
+            pcard.animTotalFrame = 26;
+            pcard.aniFrame = 26;
         }
-        float[] loc = field.getCardLocation(pcard);
-        pcard.hsToX = loc[0];
-        pcard.hsToY = loc[1];
-        pcard.hsToZ = loc[2];
-        pcard.hsToRotX = loc[3];
-        pcard.hsToRotY = loc[4];
-        pcard.hsGatherX = 3.9f;
-        pcard.is_hand_shuffle = true;
-        pcard.animDelayFrame = 0;
-        pcard.animTotalFrame = 26;
-        pcard.aniFrame = 26;
     }
 
     /**
@@ -202,15 +213,17 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void startHandReveal(ClientCard pcard, boolean flip) {
         if (pcard == null) return;
-        if (field.instantPlace) {
-            // 回放快进重排：不产生翻面过程，直接按卡码吸附终态
-            pcard.handFlipT = pcard.code != 0 ? 1f : 0f;
-            return;
-        }
-        if (flip) {
-            pcard.handFlipT = 0f;
-        } else if (pcard.handFlipT < 0f) {
-            pcard.handFlipT = pcard.code != 0 ? 1f : 0f;
+        synchronized (field.animLock) {
+            if (field.instantPlace) {
+                // 回放快进重排：不产生翻面过程，直接按卡码吸附终态
+                pcard.handFlipT = pcard.code != 0 ? 1f : 0f;
+                return;
+            }
+            if (flip) {
+                pcard.handFlipT = 0f;
+            } else if (pcard.handFlipT < 0f) {
+                pcard.handFlipT = pcard.code != 0 ? 1f : 0f;
+            }
         }
     }
 
@@ -224,32 +237,34 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void revealTopCardOut(ClientCard pcard, float shiftX, int frame) {
         if (pcard == null || frame <= 0) return;
-        if (field.instantPlace) {
-            setCardPos(pcard);
-            pcard.top_reveal = false;
-            return;
+        synchronized (field.animLock) {
+            if (field.instantPlace) {
+                setCardPos(pcard);
+                pcard.top_reveal = false;
+                return;
+            }
+            float[] loc = field.getCardLocation(pcard);
+            pcard.top_reveal = true;
+            pcard.animJitterX = 0f;
+            pcard.animDelayFrame = 0;
+            pcard.animFromX = pcard.curX;
+            pcard.animFromY = pcard.curY;
+            pcard.animFromZ = pcard.curZ;
+            // 横向滑出堆叠 + 抬高 0.06 使揭示卡凸出，避免与堆顶共面被遮挡
+            pcard.animToX = loc[0] + shiftX;
+            pcard.animToY = loc[1];
+            pcard.animToZ = loc[2] + 0.06f;
+            pcard.animFromRotX = pcard.curRotX;
+            pcard.animFromRotY = pcard.curRotY;
+            pcard.animFromRotZ = pcard.curRotZ;
+            pcard.animToRotX = loc[3];
+            // 转到面朝相机（rotY=0）露出卡面：卡背起点 rotY≈π→0 为线性最短路径，无需归一化
+            pcard.animToRotY = 0f;
+            pcard.animToRotZ = loc[5];
+            pcard.animTotalFrame = frame;
+            pcard.is_moving = true;
+            pcard.aniFrame = frame;
         }
-        float[] loc = field.getCardLocation(pcard);
-        pcard.top_reveal = true;
-        pcard.animJitterX = 0f;
-        pcard.animDelayFrame = 0;
-        pcard.animFromX = pcard.curX;
-        pcard.animFromY = pcard.curY;
-        pcard.animFromZ = pcard.curZ;
-        // 横向滑出堆叠 + 抬高 0.06 使揭示卡凸出，避免与堆顶共面被遮挡
-        pcard.animToX = loc[0] + shiftX;
-        pcard.animToY = loc[1];
-        pcard.animToZ = loc[2] + 0.06f;
-        pcard.animFromRotX = pcard.curRotX;
-        pcard.animFromRotY = pcard.curRotY;
-        pcard.animFromRotZ = pcard.curRotZ;
-        pcard.animToRotX = loc[3];
-        // 转到面朝相机（rotY=0）露出卡面：卡背起点 rotY≈π→0 为线性最短路径，无需归一化
-        pcard.animToRotY = 0f;
-        pcard.animToRotZ = loc[5];
-        pcard.animTotalFrame = frame;
-        pcard.is_moving = true;
-        pcard.aniFrame = frame;
     }
 
     /**
@@ -266,43 +281,45 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void revealFieldCard(ClientCard pcard, int frame) {
         if (pcard == null || frame <= 0) return;
-        if (field.instantPlace) {
-            // 回放快进重排：只同步落位，不排程翻开动画
-            setCardPos(pcard);
-            pcard.top_reveal = false;
-            return;
+        synchronized (field.animLock) {
+            if (field.instantPlace) {
+                // 回放快进重排：只同步落位，不排程翻开动画
+                setCardPos(pcard);
+                pcard.top_reveal = false;
+                return;
+            }
+            float[] loc = field.getCardLocation(pcard);
+            pcard.top_reveal = true;
+            pcard.animJitterX = 0f;
+            pcard.animDelayFrame = 0;
+            pcard.animFromX = pcard.curX;
+            pcard.animFromY = pcard.curY;
+            pcard.animFromZ = pcard.curZ;
+            // 原地翻开：不平移（本格展示），仅微抬 Z 防与底板共面
+            pcard.animToX = pcard.curX;
+            pcard.animToY = pcard.curY;
+            pcard.animToZ = loc[2] + 0.03f;
+            pcard.animFromRotX = pcard.curRotX;
+            pcard.animFromRotY = pcard.curRotY;
+            pcard.animFromRotZ = pcard.curRotZ;
+            // 翻开轴向对齐 duelclient.cpp MSG_CONFIRM_CARDS field_confirm L2580-2597：只绕单轴转 π，
+            // 其余两轴保持当前值——里侧盖放 rotY≈π（守备另带 rotZ=±π/2 横置）：
+            // 怪兽区里侧守备（position==0x8）绕 X 轴转 π（C++ dRot=(π/5,0,0)），卡面朝向相机但
+            // 保持横置展示，绝不归零 rotZ 把横卡扶正（用户反馈：翻开确认被竖着展示）；
+            // 怪兽区里侧攻击（position==0x2，C++ dRot=(0,π/5,0)）与魔陷区（L2594 同）绕 Y 轴转 π 竖着翻开
+            if (pcard.location == 0x04 && pcard.position == 0x8) {
+                pcard.animToRotX = pcard.curRotX + (float) Math.PI;
+                pcard.animToRotY = normalizeAngleTarget(pcard.curRotY, pcard.curRotY);
+                pcard.animToRotZ = normalizeAngleTarget(pcard.curRotZ, pcard.curRotZ);
+            } else {
+                pcard.animToRotX = normalizeAngleTarget(pcard.curRotX, pcard.curRotX);
+                pcard.animToRotY = normalizeAngleTarget(pcard.curRotY, 0f);
+                pcard.animToRotZ = normalizeAngleTarget(pcard.curRotZ, pcard.curRotZ);
+            }
+            pcard.animTotalFrame = frame;
+            pcard.is_moving = true;
+            pcard.aniFrame = frame;
         }
-        float[] loc = field.getCardLocation(pcard);
-        pcard.top_reveal = true;
-        pcard.animJitterX = 0f;
-        pcard.animDelayFrame = 0;
-        pcard.animFromX = pcard.curX;
-        pcard.animFromY = pcard.curY;
-        pcard.animFromZ = pcard.curZ;
-        // 原地翻开：不平移（本格展示），仅微抬 Z 防与底板共面
-        pcard.animToX = pcard.curX;
-        pcard.animToY = pcard.curY;
-        pcard.animToZ = loc[2] + 0.03f;
-        pcard.animFromRotX = pcard.curRotX;
-        pcard.animFromRotY = pcard.curRotY;
-        pcard.animFromRotZ = pcard.curRotZ;
-        // 翻开轴向对齐 duelclient.cpp MSG_CONFIRM_CARDS field_confirm L2580-2597：只绕单轴转 π，
-        // 其余两轴保持当前值——里侧盖放 rotY≈π（守备另带 rotZ=±π/2 横置）：
-        // 怪兽区里侧守备（position==0x8）绕 X 轴转 π（C++ dRot=(π/5,0,0)），卡面朝向相机但
-        // 保持横置展示，绝不归零 rotZ 把横卡扶正（用户反馈：翻开确认被竖着展示）；
-        // 怪兽区里侧攻击（position==0x2，C++ dRot=(0,π/5,0)）与魔陷区（L2594 同）绕 Y 轴转 π 竖着翻开
-        if (pcard.location == 0x04 && pcard.position == 0x8) {
-            pcard.animToRotX = pcard.curRotX + (float) Math.PI;
-            pcard.animToRotY = normalizeAngleTarget(pcard.curRotY, pcard.curRotY);
-            pcard.animToRotZ = normalizeAngleTarget(pcard.curRotZ, pcard.curRotZ);
-        } else {
-            pcard.animToRotX = normalizeAngleTarget(pcard.curRotX, pcard.curRotX);
-            pcard.animToRotY = normalizeAngleTarget(pcard.curRotY, 0f);
-            pcard.animToRotZ = normalizeAngleTarget(pcard.curRotZ, pcard.curRotZ);
-        }
-        pcard.animTotalFrame = frame;
-        pcard.is_moving = true;
-        pcard.aniFrame = frame;
     }
 
     /** 盖放卡洗牌的中场聚拢目标 X（C++ L2829 直接用世界中线 3.95f；与 startHandShuffle 的 3.9f 同构不同值） */
@@ -321,29 +338,31 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void startSetCardGather(ClientCard pcard) {
         if (pcard == null) return;
-        if (field.instantPlace) {
-            setCardPos(pcard);
-            pcard.is_moving = false;
-            pcard.aniFrame = 0;
-            return;
+        synchronized (field.animLock) {
+            if (field.instantPlace) {
+                setCardPos(pcard);
+                pcard.is_moving = false;
+                pcard.aniFrame = 0;
+                return;
+            }
+            pcard.animJitterX = 0f;
+            pcard.animDelayFrame = 0;
+            pcard.animFromX = pcard.curX;
+            pcard.animFromY = pcard.curY;
+            pcard.animFromZ = pcard.curZ;
+            pcard.animToX = SET_CARD_GATHER_X;
+            pcard.animToY = pcard.curY;
+            pcard.animToZ = pcard.curZ + SET_CARD_GATHER_Z_STEP * SET_CARD_GATHER_FRAMES;
+            pcard.animFromRotX = pcard.curRotX;
+            pcard.animFromRotY = pcard.curRotY;
+            pcard.animFromRotZ = pcard.curRotZ;
+            pcard.animToRotX = pcard.curRotX;
+            pcard.animToRotY = pcard.curRotY;
+            pcard.animToRotZ = pcard.curRotZ;
+            pcard.animTotalFrame = SET_CARD_GATHER_FRAMES;
+            pcard.is_moving = true;
+            pcard.aniFrame = SET_CARD_GATHER_FRAMES;
         }
-        pcard.animJitterX = 0f;
-        pcard.animDelayFrame = 0;
-        pcard.animFromX = pcard.curX;
-        pcard.animFromY = pcard.curY;
-        pcard.animFromZ = pcard.curZ;
-        pcard.animToX = SET_CARD_GATHER_X;
-        pcard.animToY = pcard.curY;
-        pcard.animToZ = pcard.curZ + SET_CARD_GATHER_Z_STEP * SET_CARD_GATHER_FRAMES;
-        pcard.animFromRotX = pcard.curRotX;
-        pcard.animFromRotY = pcard.curRotY;
-        pcard.animFromRotZ = pcard.curRotZ;
-        pcard.animToRotX = pcard.curRotX;
-        pcard.animToRotY = pcard.curRotY;
-        pcard.animToRotZ = pcard.curRotZ;
-        pcard.animTotalFrame = SET_CARD_GATHER_FRAMES;
-        pcard.is_moving = true;
-        pcard.aniFrame = SET_CARD_GATHER_FRAMES;
     }
 
     public void setAnimationSpeed(float speed) {
@@ -356,23 +375,32 @@ public class GameFieldMotion extends GameFieldMotionBase {
      */
     public void updateHandLayout(int controler, int frame) {
         List<ClientCard> hand = field.players[controler].hand;
-        for (ClientCard c : hand) {
-            if (c == null) continue;
-            float[] loc = field.getCardLocation(c);
-            // 正在移动/淡入淡出的卡不打断：淡入卡（pl==0 登场）保持自己的淡入节奏，
-            // 位置由手牌布局重排动画接管会在下次重排时自然对齐；冻结待码的入手卡
-            // （pendingFaceupAdd，客机遮蔽入手等确认码）保持在卡组顶坐标不被拽入手牌
-            if (c.is_moving || c.is_fading || c.pendingFaceupAdd) continue;
-            if (frame > 0 && (Math.abs(loc[0] - c.curX) > 0.001f
-                    || Math.abs(loc[1] - c.curY) > 0.001f)) {
-                moveCardAnimated(c, frame);
-            } else {
-                c.curX = loc[0];
-                c.curY = loc[1];
-                c.curZ = loc[2];
-                c.curRotX = loc[3];
-                c.curRotY = loc[4];
-                c.curRotZ = loc[5];
+        synchronized (field.animLock) {
+            int n = hand.size();
+            for (int i = 0; i < n; i++) {
+                ClientCard c;
+                try {
+                    c = hand.get(i);
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (c == null) continue;
+                float[] loc = field.getCardLocation(c);
+                // 正在移动/淡入淡出的卡不打断：淡入卡（pl==0 登场）保持自己的淡入节奏，
+                // 位置由手牌布局重排动画接管会在下次重排时自然对齐；冻结待码的入手卡
+                // （pendingFaceupAdd，客机遮蔽入手等确认码）保持在卡组顶坐标不被拽入手牌
+                if (c.is_moving || c.is_fading || c.pendingFaceupAdd) continue;
+                if (frame > 0 && (Math.abs(loc[0] - c.curX) > 0.001f
+                        || Math.abs(loc[1] - c.curY) > 0.001f)) {
+                    moveCardAnimated(c, frame);
+                } else {
+                    c.curX = loc[0];
+                    c.curY = loc[1];
+                    c.curZ = loc[2];
+                    c.curRotX = loc[3];
+                    c.curRotY = loc[4];
+                    c.curRotZ = loc[5];
+                }
             }
         }
     }

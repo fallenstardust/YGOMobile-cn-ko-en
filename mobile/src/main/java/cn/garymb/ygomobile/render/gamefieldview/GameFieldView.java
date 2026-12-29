@@ -128,12 +128,21 @@ public class GameFieldView extends GameFieldViewBase {
     @Override
     public void onDrawFrame(GL10 gl) {
         // 冻结兜底：即便渲染请求被错误调度（CONTINUOUSLY 切换竞态），也不推进动画、不清屏重绘，
-        // 让双缓冲上一帧（步骤 N）继续显示；须在更新 lastFrameNs/animationSpeed 之前早退
-        if (renderHold) return;
+        // 让双缓冲上一帧（步骤 N）继续显示；须在更新 lastFrameNs/animationSpeed 之前早退。
+        // 同时清空 lastFrameNs：解冻后的首帧按 1/60s 重新计时，不把冻结时长算成一帧大步长。
+        if (renderHold) {
+            lastFrameNs = 0;
+            return;
+        }
         long now = System.nanoTime();
         float dt = lastFrameNs == 0 ? 1f / 60f : (now - lastFrameNs) / 1e9f;
         lastFrameNs = now;
-        if (dt > 0.1f) dt = 0.1f;
+        // 帧间隔上限：时间驱动动画以 dt*60 为步长，若暂停/切后台恢复或单帧卡顿产生
+        // 100ms 间隔，旧上限 0.1s 会让动画一次推进 6 帧（画面瞬跳）。长间隔按一帧正常
+        // 时长重启计时，短卡顿最多补 3 帧，保证观感连续。
+        if (dt > 0.1f) dt = 1f / 60f;
+        else if (dt > 0.05f) dt = 0.05f;
+        if (dt <= 0f) dt = 1f / 60f;
         animTimeMs = System.currentTimeMillis();
 
         // 帧率统计窗口，每累计满 1 秒把整窗口平均帧率回调到主线程

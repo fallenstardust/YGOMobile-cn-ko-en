@@ -739,8 +739,10 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
                 engine.postDelayedOnSession(idx * stepMs,
                         () -> drawOneCard(p, deckLoc, handLoc, codes, idx));
             }
-            // 抽卡展示动画持闸：最后一张延迟 (count-1)*5 帧启动 + 10 帧飞行 + 尾帧余量
-            engine.animHoldUntilMs = System.currentTimeMillis() + ((count - 1) * 5L + 15L) * 17L;
+            // 抽卡展示动画持闸：最后一张延迟 (count-1)*5 帧启动 + 10 帧飞行，最后一张落定即放开
+            // 闸门（尾帧余量旧值 +15 会让最后一卡落定后仍静置约 5 帧，且与 C++ WaitFrameSignal
+            // 的 5 帧节拍相比整体偏拖沓）
+            engine.animHoldUntilMs = System.currentTimeMillis() + ((count - 1) * 5L + 10L) * 17L;
         }
         engine.hintManager.setEventString(p == 0 ? 1611 : 1612, p == 0 ? "我方抽了%d张卡" : "对方抽了%d张卡", count);
         engine.mainHandler.post(() -> {
@@ -792,9 +794,14 @@ abstract class DuelEventHandlerBase implements GameMessageParser.MessageHandler 
         // 卡背白白压窄展开一次。
         pcard.handFlipT = pcard.code != 0 ? 1f : 0f;
         engine.field.addCard(p, handLoc, 0, pcard);
+        // 新入手卡用入场过渡（3D 姿态从卡组顶旋转/缩放到手卡 billboard 姿态，落定无缝切回
+        // 手卡分支）；其余手卡按新布局 10 帧重排让位（上一张仍在飞入的卡由 moveCardAnimated
+        // 内部按入手飞行续飞重定向，不打断其 3D 视觉坐标）
+        engine.field.moveCardEnterHand(pcard, 10);
         for (ClientCard hc : engine.field.players[p].hand) {
             // 冻结待码的入手卡不参与让位重排，避免被提前拽离卡组顶坐标
-            if (hc != null && !hc.pendingFaceupAdd) engine.field.moveCardAnimated(hc, 10);
+            if (hc != null && hc != pcard && !hc.pendingFaceupAdd)
+                engine.field.moveCardAnimated(hc, 10);
         }
         engine.soundManager.playSoundEffect(SoundManager.SFX.DRAW);
         engine.mainHandler.post(() -> {
