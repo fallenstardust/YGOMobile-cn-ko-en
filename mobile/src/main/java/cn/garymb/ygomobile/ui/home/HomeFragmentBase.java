@@ -572,9 +572,9 @@ abstract class HomeFragmentBase extends BaseFragemnt implements OnDuelAssistantL
             YGOUtil.show("卡组解析失败，原因为：" + exception);
             return;
         }
-        PreReleaseCodes.knownAll(mainList);
-        PreReleaseCodes.knownAll(exList);
-        PreReleaseCodes.knownAll(sideList);
+        PreReleaseCodes.imported(mainList);
+        PreReleaseCodes.imported(exList);
+        PreReleaseCodes.imported(sideList);
 
         if (isShowDialog) {
             DialogPlus dialog = new DialogPlus(getContext());

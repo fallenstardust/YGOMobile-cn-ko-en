@@ -15,6 +15,8 @@ android {
         buildConfigField 'int', 'PRO_VERSION', '0x1362'
         // 先行卡增量更新总开关；false 时先行卡一律走原来的完整下载
         buildConfigField 'boolean', 'SUPERPRE_INCREMENTAL', 'true'
+        // 先行卡转正后两个卡号视为同一张卡、按服务器自动换号的总开关（两种对局界面）；false 时走原来的单向换号，也不在本机存任何记录
+        buildConfigField 'boolean', 'PRERELEASE_BOTH_CODES', 'true'
         flavorDimensions "versionCode"
         vectorDrawables.useSupportLibrary = true
         ndkVersion "29.0.14206865"

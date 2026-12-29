@@ -48,6 +48,7 @@ import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
@@ -531,8 +532,10 @@ abstract class PlayerWaitingDialogBase {
                 updateDuelistModeButtonState();
                 // 服务器告知的状态不是玩家的点击，不得触发监听再发一次准备/取消准备：
                 // 卡组被拒绝后自动换号重发时，两者会互相触发，没完没了
-                syncSelfCheckboxAndStartState(checkboxes);
-                return;
+                if (PreReleaseCodes.ON) {
+                    syncSelfCheckboxAndStartState(checkboxes);
+                    return;
+                }
             }
             checkboxes[pos].setChecked(ready);
         }

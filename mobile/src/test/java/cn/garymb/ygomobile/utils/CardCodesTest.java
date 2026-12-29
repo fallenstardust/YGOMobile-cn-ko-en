@@ -195,6 +195,23 @@ public class CardCodesTest {
         assertEquals("", codes.toString());
     }
 
+    /** 设备时间曾经调快，后来改正：调快时留下的记录同样会清除 */
+    @Test
+    public void aRecordFromTheFutureIsNotKeptForever() {
+        Set<Integer> official = new HashSet<>(OFFICIAL);
+        ServerCodes codes = new ServerCodes(packClient(), "");
+        now = 5000 * DAY;
+        ready(codes, "one", PACK, official);
+        now = 5000 * DAY - 60;
+        codes = new ServerCodes(packClient(), codes.toString());
+        assertEquals(OFFICIAL, ready(codes, "one", PACK, official));
+        assertEquals("a minute back changes nothing", 0, refusals);
+        now = 1000 * DAY;
+        codes = new ServerCodes(packClient(), codes.toString());
+        codes.begin("two", now);
+        assertEquals("", codes.toString());
+    }
+
     @Test
     public void savedJunkIsNothing() {
         for (String junk : new String[]{null, "", "x", "a|b", "s|1=", "s|=2,3", "s|1=2=3", "|",

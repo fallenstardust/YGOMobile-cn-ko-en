@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
+import cn.garymb.ygomobile.utils.ComparisonTableUtil;
 import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
@@ -257,6 +258,16 @@ public final class ReplayCodeMapper {
 
     private static Map<Integer, Integer> buildTable(boolean oldToNew) {
         Map<Integer, Integer> m = new HashMap<>();
+        if (!PreReleaseCodes.ON) {
+            int[] oldIds = ComparisonTableUtil.oldIDsArray;
+            int[] newIds = ComparisonTableUtil.newIDsArray;
+            int n = Math.min(oldIds.length, newIds.length);
+            for (int i = 0; i < n; i++) {
+                if (oldIds[i] == 0 || newIds[i] == 0) continue;
+                m.put(oldToNew ? oldIds[i] : newIds[i], oldToNew ? newIds[i] : oldIds[i]);
+            }
+            return m;
+        }
         for (Map.Entry<Integer, Integer> e : PreReleaseCodes.table().entrySet()) {
             m.put(oldToNew ? e.getKey() : e.getValue(), oldToNew ? e.getValue() : e.getKey());
         }

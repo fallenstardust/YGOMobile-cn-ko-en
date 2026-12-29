@@ -92,7 +92,8 @@ public final class ServerCodes {
         refused.clear();
         packs.clear();
         for (Iterator<Server> it = servers.values().iterator(); it.hasNext(); ) {
-            if (now - it.next().used > KEPT) {
+            // 绝对值：设备时间往回调过时，记录的时间在将来
+            if (Math.abs(now - it.next().used) > KEPT) {
                 it.remove();
             }
         }

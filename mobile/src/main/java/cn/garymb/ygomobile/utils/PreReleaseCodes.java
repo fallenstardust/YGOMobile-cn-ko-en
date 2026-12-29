@@ -1,5 +1,10 @@
 package cn.garymb.ygomobile.utils;
 
+import static cn.garymb.ygomobile.ui.home.HomeActivity.pre_code_list;
+import static cn.garymb.ygomobile.ui.home.HomeActivity.released_code_list;
+import static cn.garymb.ygomobile.utils.ComparisonTableUtil.newIDsArray;
+import static cn.garymb.ygomobile.utils.ComparisonTableUtil.oldIDsArray;
+
 import android.util.SparseArray;
 
 import java.util.HashMap;
@@ -8,6 +13,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.lite.BuildConfig;
+import cn.hutool.core.util.ArrayUtil;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 
@@ -15,6 +22,12 @@ import ocgcore.data.Card;
  * 应用使用的先行号/正式号对照：内置对照表（{@link ComparisonTableUtil}），加上在线对照表里更新的条目。
  */
 public final class PreReleaseCodes {
+
+    /**
+     * 编译开关（mobile/build.gradle）。关闭时对照表为空，所有卡号原样进出；
+     * 读取卡组与收藏改用 {@link #fromFile} 里原来的单向换号，录像用内置对照表。
+     */
+    public static final boolean ON = BuildConfig.PRERELEASE_BOTH_CODES;
 
     private static volatile Map<Integer, Integer> sTable;
     private static volatile CardCodes sCodes;
@@ -32,40 +45,43 @@ public final class PreReleaseCodes {
         return codes;
     }
 
-    /** 在线对照表（ver_code.json 的 pre_release_code）：先行号与正式号，按下标对应 */
+    /** 在线对照表（ver_code.json 的 pre_release_code）：先行号与正式号，按下标对应。上一次的在线条目全部由它取代 */
     public static void setOnline(List<Integer> temporary, List<Integer> official) {
+        if (!ON) {
+            return;
+        }
         synchronized (PreReleaseCodes.class) {
-            Map<Integer, Integer> table = new HashMap<>(table());
+            Map<Integer, Integer> online = new HashMap<>();
             for (int i = 0; i < Math.min(temporary.size(), official.size()); i++) {
-                table.put(temporary.get(i), official.get(i));
+                online.put(temporary.get(i), official.get(i));
             }
-            sTable = table;
+            Map<Integer, Integer> builtIn = builtIn();
+            String saved = toSave(builtIn, online);
+            AppsSettings.get().saveSettings(KEY_SAVED, saved);
+            sTable = withSaved(builtIn, saved);
             sCodes = null;
-            save(table);
         }
         DataManager.get().getCardManager().onPreReleaseCodes();
     }
 
     /**
-     * 在线对照表比内置多出的条目存在本机（先行号=正式号,...）：经典界面在另一个进程里，收不到在线对照表；
+     * 在线对照表与内置不同的条目存在本机（先行号=正式号,...）：经典界面在另一个进程里，收不到在线对照表；
      * 重启应用后回到对局时，也要在它下载完之前就能用。
      */
-    private static final String KEY_SAVED = "pre_release_codes";
+    public static final String KEY_SAVED = "pre_release_codes";
 
-    private static void save(Map<Integer, Integer> table) {
-        Map<Integer, Integer> builtIn = builtIn();
+    static String toSave(Map<Integer, Integer> builtIn, Map<Integer, Integer> online) {
         StringBuilder sb = new StringBuilder();
-        for (Map.Entry<Integer, Integer> e : new TreeMap<>(table).entrySet()) {
-            if (!builtIn.containsKey(e.getKey())) {
+        for (Map.Entry<Integer, Integer> e : new TreeMap<>(online).entrySet()) {
+            if (!e.getValue().equals(builtIn.get(e.getKey()))) {
                 sb.append(sb.length() == 0 ? "" : ",").append(e.getKey()).append('=').append(e.getValue());
             }
         }
-        AppsSettings.get().saveSettings(KEY_SAVED, sb.toString());
+        return sb.toString();
     }
 
-    private static Map<Integer, Integer> saved() {
-        Map<Integer, Integer> table = new HashMap<>();
-        String saved = AppsSettings.get().getSettings(KEY_SAVED);
+    static Map<Integer, Integer> withSaved(Map<Integer, Integer> builtIn, String saved) {
+        Map<Integer, Integer> table = new HashMap<>(builtIn);
         for (String pair : (saved == null ? "" : saved).split(",")) {
             String[] codes = pair.split("=", -1);
             try {
@@ -83,9 +99,36 @@ public final class PreReleaseCodes {
         return get().known(code);
     }
 
-    public static void knownAll(List<Integer> codes) {
-        for (int i = 0; i < codes.size(); i++) {
-            codes.set(i, known(codes.get(i)));
+    /** 从卡组、收藏文件读出的卡号 */
+    public static int fromFile(int id) {
+        if (ON) {
+            return known(id);
+        }
+        if (released_code_list.contains(id)) {//先查看id对应的卡片密码是否在正式数组中存在
+            id = pre_code_list.get(released_code_list.indexOf(id));//替换成对应先行数组里的code
+        }//执行完后变成先行密码，如果constants对照表里存在该密码，则如下又转换一次，所以发布app后必须及时更新在线对照表
+        if (ArrayUtil.contains(oldIDsArray, id)) {
+            id = ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, id));
+        }
+        return id;
+    }
+
+    /** 导入的卡组 */
+    public static void imported(List<Integer> codes) {
+        if (ON) {
+            for (int i = 0; i < codes.size(); i++) {
+                codes.set(i, known(codes.get(i)));
+            }
+            return;
+        }
+        for (Integer id : codes) {
+            if (released_code_list.contains(id)) {//先查看id对应的卡片密码是否在正式数组中存在
+                codes.set(codes.indexOf(id), pre_code_list.get(released_code_list.indexOf(id)));//使用set而不是用remove和add为了避免Arraylist的ConcurrentModificationException异常
+            }
+            //执行完后变成先行密码，如果constants对照表里存在该密码，则如下又转换一次，确保正式更新后不会出错，最好发布app后必须及时更新在线对照表
+            if (ArrayUtil.contains(oldIDsArray, id)) {
+                codes.set(codes.indexOf(id), ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, id)));
+            }
         }
     }
 
@@ -107,9 +150,7 @@ public final class PreReleaseCodes {
         if (table == null) {
             synchronized (PreReleaseCodes.class) {
                 if (sTable == null) {
-                    table = saved();
-                    table.putAll(builtIn());
-                    sTable = table;
+                    sTable = ON ? withSaved(builtIn(), AppsSettings.get().getSettings(KEY_SAVED)) : new HashMap<>();
                 }
                 table = sTable;
             }

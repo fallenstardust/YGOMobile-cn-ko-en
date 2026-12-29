@@ -110,7 +110,7 @@ public class CardFavorites {
         for (String line : lines) {
             String tmp = line.trim();
             if (!tmp.isEmpty() && TextUtils.isDigitsOnly(tmp)) {
-                mList.add(PreReleaseCodes.known(Integer.parseInt(tmp)));
+                mList.add(PreReleaseCodes.fromFile(Integer.parseInt(tmp)));
             }
         }
         Log.d(TAG, "load favorites success:" + mList.size());

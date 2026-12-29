@@ -15,7 +15,12 @@ namespace {
 	// 从宣言发出到决斗继续为止；其余时候不必询问 Java
 	std::atomic<bool> declaring{ false };
 
+	// 对照表为空时关闭（编译开关 PRERELEASE_BOTH_CODES，见 mobile/build.gradle）：所有卡号原样进出，不询问 Java
+	bool enabled = false;
+
 	std::vector<int> Ask(const char* request, const std::vector<int>& values = {}, const char* server = "") {
+		if(!enabled)
+			return {};
 		return irr::android::cardCodes(mainGame->appMain, request, server, values);
 	}
 	int AskOne(const char* request, const std::vector<int>& values, int failed) {
@@ -35,7 +40,9 @@ namespace {
 void CardCodes::Load() {
 	official.clear();
 	temporary.clear();
+	enabled = true;
 	auto table = Ask("table");
+	enabled = !table.empty();
 	std::vector<int> here;
 	for(size_t i = 0; i + 1 < table.size(); i += 2) {
 		official[table[i]] = table[i + 1];

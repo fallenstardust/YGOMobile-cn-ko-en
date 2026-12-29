@@ -667,7 +667,7 @@ public class DeckUtil {
                         Log.w("kk", "read not number " + line);
                     continue;
                 }
-                return PreReleaseCodes.known(Integer.parseInt(line));
+                return PreReleaseCodes.fromFile(Integer.parseInt(line));
             }
         } catch (IOException e) {
             Log.e("deckreader", "read 2", e);

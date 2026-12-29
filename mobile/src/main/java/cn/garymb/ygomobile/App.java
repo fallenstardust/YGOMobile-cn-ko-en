@@ -73,6 +73,9 @@ public class App extends GameApplication {
         // ensureEngineReady 同步幂等，与 YGOProActivity 启动预热/建主引导并发时
         // 串行合并互不重复
         if (!ProcessUtils.getCurrentProcessName(this).contains(":")) {
+            if (!PreReleaseCodes.ON) {
+                AppsSettings.get().removeKeptCardCodes();
+            }
             //对局页面开没开；应用内更新据此在对局中暂停下载、通知不切出对局
             DuelPresence.watch(this);
             AppSelfUpdate.init(this);
@@ -164,6 +167,9 @@ public class App extends GameApplication {
 
     @Override
     public int[] cardCodes(String request, String server, int[] values) {
+        if (!PreReleaseCodes.ON) {
+            return new int[0]; // 对照表为空：经典界面不再询问
+        }
         synchronized (this) {
             if (classicCodes == null) {
                 classicCodes = new ClassicCodes(PreReleaseCodes.table(), AppsSettings.SERVER_CARD_CODES);
