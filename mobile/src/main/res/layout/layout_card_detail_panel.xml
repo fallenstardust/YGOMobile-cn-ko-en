@@ -372,13 +372,17 @@
                         android:scaleType="fitCenter"
                         android:src="@drawable/selector_favorite" />
 
-                    <TextView
+                    <!-- 卡名用单行跑马灯文本（AlwaysMarqueeTextView，isFocused 恒 true 不抢焦点）：
+                         卡名超长时自动滚动显示完整名称，单行不换行（用户规格：只显示一行） -->
+                    <cn.garymb.ygomobile.ui.widget.AlwaysMarqueeTextView
                         android:id="@+id/tv_card_name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:gravity="center"
+                        android:maxLines="1"
                         android:padding="2dp"
+                        android:singleLine="true"
                         android:text="Unknown[999999999]"
                         android:textColor="@color/white"
                         android:textIsSelectable="true"
