@@ -2,6 +2,7 @@
 #include <array>
 #include "config.h"
 #include "deck_con.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "deck_manager.h"
 #include "file_system.h"
@@ -1986,8 +1987,12 @@ bool DeckBuilder::check_limit(const CardDataC* pointer) {
 	// 注意：原生 C++ 加载 cards.cdb 时会把 DB 原始 alias 拆到两个字段（见 data_manager.cpp）：
 	//   异画卡（|alias-code|<=OFFSET）保留在 alias；同名不同效果卡（|alias-code|>OFFSET）移到 rule_code 且把 alias 置 0。
 	// 因此“DB 原始 alias”= alias!=0 ? alias : rule_code，这样 Java getGameCode() 读取的 Alias 在本端就对应此值。
+	// 先行卡与它的正式卡是同一张卡，合计投入张数、同受禁限卡表限制（对应 Java PreReleaseCodes.nameCards）
 	auto raw_alias = [](const CardDataC* card) -> uint32_t {
-		return card->alias ? card->alias : card->rule_code;
+		if(card->alias || card->rule_code)
+			return card->alias ? card->alias : card->rule_code;
+		auto official = CardCodes::OfficialHere(card->code);
+		return official == card->code ? 0 : official;
 	};
 	// 严格同名：用于最大投入数量判断。对应 Java getGameCode()，沿 alias 链一直上溯到根卡（raw_alias==0 的那张），
 	// 保证所有通过 alias 关联的卡都归为同一组共享投入上限——

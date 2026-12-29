@@ -1,0 +1,118 @@
+#include <algorithm>
+#include <atomic>
+#include <unordered_map>
+#include "card_codes.h"
+#include "data_manager.h"
+#include "game.h"
+#include <android/android_tools.h>
+
+namespace ygo {
+
+namespace {
+	std::unordered_map<uint32_t, uint32_t> official;                  // 先行号 -> 正式号
+	std::unordered_map<uint32_t, std::vector<uint32_t>> temporary;    // 正式号 -> 本机有的先行号（升序）
+	// 从宣言发出到决斗继续为止；其余时候不必询问 Java
+	std::atomic<bool> declaring{ false };
+
+	std::vector<int> Ask(const char* request, const std::vector<int>& values = {}, const char* server = "") {
+		return irr::android::cardCodes(mainGame->appMain, request, server, values);
+	}
+	int AskOne(const char* request, const std::vector<int>& values, int failed) {
+		auto result = Ask(request, values);
+		return result.empty() ? failed : result[0];
+	}
+	bool Here(uint32_t code) {
+		auto& datas = dataManager.GetDataTable();
+		return datas.find(code) != datas.end();
+	}
+	uint32_t OfficialOf(uint32_t code) {
+		auto it = official.find(code);
+		return it == official.end() ? code : it->second;
+	}
+}
+
+void CardCodes::Load() {
+	official.clear();
+	temporary.clear();
+	auto table = Ask("table");
+	std::vector<int> here;
+	for(size_t i = 0; i + 1 < table.size(); i += 2) {
+		official[table[i]] = table[i + 1];
+		if(Here(table[i])) {
+			here.push_back(table[i]);
+			temporary[table[i + 1]].push_back(table[i]);
+		}
+		if(Here(table[i + 1]))
+			here.push_back(table[i + 1]);
+	}
+	for(auto& entry : temporary)
+		std::sort(entry.second.begin(), entry.second.end());
+	Ask("here", here);
+}
+uint32_t CardCodes::Known(uint32_t code) {
+	if(Here(code))
+		return code;
+	auto other = Other(code);
+	return other ? other : code;
+}
+uint32_t CardCodes::Other(uint32_t code) {
+	auto o = OfficialOf(code);
+	if(o != code && Here(o))
+		return o;
+	for(auto t : TemporaryHere(o)) {
+		if(t != code)
+			return t;
+	}
+	return 0;
+}
+uint32_t CardCodes::OfficialHere(uint32_t code) {
+	auto o = OfficialOf(code);
+	return Here(o) ? o : code;
+}
+const std::vector<uint32_t>& CardCodes::TemporaryHere(uint32_t code) {
+	static const std::vector<uint32_t> none;
+	auto it = temporary.find(code);
+	return it == temporary.end() ? none : it->second;
+}
+std::vector<int> CardCodes::Deck(const std::string& server, const std::vector<int>& deck) {
+	auto result = Ask("deck", deck, server.c_str());
+	return result.size() == deck.size() ? result : deck;
+}
+std::vector<int> CardCodes::DeckRefused(uint32_t code) {
+	return Ask("deckRefused", { (int)code });
+}
+void CardCodes::NewDuel() {
+	declaring = false;
+	Ask("newDuel");
+}
+int CardCodes::Declare(int code, bool local) {
+	declaring = true;
+	return AskOne("declare", { code, local }, code);
+}
+int CardCodes::DeclareRefused(bool timed) {
+	return declaring ? AskOne("declareRefused", { timed }, 0) : 0;
+}
+int CardCodes::DeclareAsked(const unsigned char* question, size_t len, bool timed) {
+	std::vector<int> values{ timed };
+	values.insert(values.end(), question, question + len);
+	return AskOne("declareAsked", values, 0);
+}
+void CardCodes::Notice() {
+	if(declaring)
+		Ask("notice");
+}
+void CardCodes::Answering() {
+	if(declaring)
+		Ask("answering");
+}
+int CardCodes::TimerConfirmed() {
+	return declaring ? AskOne("timerConfirmed", {}, 0) : 0;
+}
+void CardCodes::WentOn() {
+	if(declaring) {
+		declaring = false;
+		Ask("wentOn");
+	}
+}
+
+}

@@ -7,6 +7,7 @@
 #include <irrlicht.h>
 #include <android_native_app_glue.h>
 #include <signal.h>
+#include <vector>
 #include <android/log.h>
 #include <Android/CIrrDeviceAndroid.h>
 
@@ -207,6 +208,9 @@ extern void setLastCategory(ANDROID_APP app, const char* catename);
 extern void saveIntSetting(ANDROID_APP app, const char* key, int value);
 
 extern void saveSetting(ANDROID_APP app, const char* key, const char* value);
+
+//Pre-release and official card codes, see ClassicCodes.java.
+extern std::vector<int> cardCodes(ANDROID_APP app, const char* request, const char* server, const std::vector<int>& values);
 
 //Retrive font antialias options
 extern bool getFontAntiAlias(ANDROID_APP app);

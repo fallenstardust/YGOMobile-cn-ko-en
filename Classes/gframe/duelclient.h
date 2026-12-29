@@ -38,6 +38,7 @@ public:
 	static void SetResponseB(void* respB, size_t len);
 	static void SendResponse();
 	static void SendUpdateDeck(const Deck& deck);
+	static void SendDeckCodes(const std::vector<int>& codes);
 	static void SendPacketToServer(unsigned char proto) {
 		auto p = duel_client_write;
 		BufferIO::Write<uint16_t>(p, 1);

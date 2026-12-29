@@ -4,6 +4,7 @@
 #include "client_field.h"
 #include "client_card.h"
 #include "duelclient.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "image_manager.h"
 #include "game.h"
@@ -1500,10 +1501,26 @@ static bool is_declarable(const T& cd, const std::vector<unsigned int>& opcode) 
 }
 void ClientField::UpdateDeclarableList() {
 	const wchar_t* pname = mainGame->ebANCard->getText();
-	int trycode = BufferIO::GetVal(pname);
-	CardData cd;
-	if (dataManager.GetData(trycode, &cd) && is_declarable(cd, declare_opcodes)) {
-		auto& _strings = dataManager.GetStringTable();
+	auto& _datas = dataManager.GetDataTable();
+	auto& _strings = dataManager.GetStringTable();
+	// 先行卡与它的正式卡是同一张卡，只列出正式卡；服务器按先行卡的卡号或系列询问时也列出它
+	auto declarable = [&](uint32_t code, const CardDataC& data) {
+		if(is_declarable(data, declare_opcodes))
+			return true;
+		for(auto twin : CardCodes::TemporaryHere(code)) {
+			if(is_declarable(_datas.find(twin)->second, declare_opcodes))
+				return true;
+		}
+		return false;
+	};
+	auto setcodes = dataManager.GetSetCodes(pname);
+	auto matches = [&](uint32_t code, const CardDataC& data) {
+		auto str = _strings.find(code);
+		return (str != _strings.end() && DataManager::CardNameContains(str->second.name.c_str(), pname)) || data.is_setcodes(setcodes);
+	};
+	int trycode = CardCodes::OfficialHere(BufferIO::GetVal(pname));
+	auto tried = _datas.find(trycode);
+	if (tried != _datas.end() && declarable(trycode, tried->second)) {
 		auto it = _strings.find(trycode);
 		mainGame->lstANCard->clear();
 		ancard.clear();
@@ -1515,21 +1532,21 @@ void ClientField::UpdateDeclarableList() {
 		int sel = mainGame->lstANCard->getSelected();
 		trycode = (sel == -1) ? 0 : ancard[sel];
 	}
-	auto setcodes = dataManager.GetSetCodes(pname);
 	mainGame->lstANCard->clear();
 	ancard.clear();
-	auto& _datas = dataManager.GetDataTable();
-	auto& _strings = dataManager.GetStringTable();
 	for(auto& entry : _strings) {
 		auto& code = entry.first;
 		auto& str = entry.second;
 		auto cp = _datas.find(code);
-		if (cp == _datas.end())
+		if (cp == _datas.end() || CardCodes::OfficialHere(code) != code)
 			continue;
 		auto& data = cp->second;
-		if(DataManager::CardNameContains(str.name.c_str(), pname) || data.is_setcodes(setcodes)) {
-			if(is_declarable(data, declare_opcodes)) {
-				if(pname == str.name || trycode == code) { //exact match or last used
+		bool hit = matches(code, data);
+		for(auto twin : CardCodes::TemporaryHere(code))
+			hit = hit || matches(twin, _datas.find(twin)->second);
+		if(hit) {
+			if(declarable(code, data)) {
+				if(pname == str.name || trycode == (int)code) { //exact match or last used
 					mainGame->lstANCard->insertItem(0, str.name.c_str(), -1);
 					ancard.insert(ancard.begin(), code);
 				} else {

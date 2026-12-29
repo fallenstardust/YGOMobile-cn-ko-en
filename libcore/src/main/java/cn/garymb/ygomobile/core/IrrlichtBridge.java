@@ -159,6 +159,9 @@ public final class IrrlichtBridge {
 
         void saveIntSetting(String key, int value);
 
+        /** 先行号与正式号，由 gframe/card_codes.cpp 调用 */
+        int[] cardCodes(String request, String server, int[] values);
+
         float getScreenWidth();
 
         float getScreenHeight();
