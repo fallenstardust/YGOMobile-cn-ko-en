@@ -434,6 +434,16 @@ abstract class PlayerWaitingDialogMid extends PlayerWaitingDialogBase {
         selfPos = selfType;
         this.isHost = isHost;
         this.isTagMode = isTag;
+        // 对齐 duelclient.cpp STOC_TYPE_CHANGE（L766-770 / L787-790）：收到自身席位/身份变更时
+        // 清空自己席位的准备勾选。原房主退房、自己被选为新房主就是走这条：服务端已把新房主的
+        // 准备重置回未准备，本地若继续保留勾选会与服务端错位——勾着准备却开不了局，必须手动
+        // “取消准备→再准备”才能把 READY 重新发出去；这里直接静默复位（同 C++ 只清 checkbox，
+        // 不另发 NOTREADY），玩家随后点一次准备即可正常开局。
+        // solo 除外：solo 席位勾选语义是“该席位已选卡组”，不随身份变更复位；一键人机为自动
+        // 准备流程，也不能清掉 autoReady 刚置的准备态。
+        if (!soloMode && !autoStartBotDuel && selfType < 4) {
+            resetSelfReadySilently();
+        }
         updateSelfCheckboxInteractivity();
 
         if (selfType < 4) {

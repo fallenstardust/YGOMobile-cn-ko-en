@@ -535,6 +535,27 @@ abstract class PlayerWaitingDialogBase {
         updateStartButtonState();
     }
 
+    /**
+     * 静默复位自身准备态（不触发监听、不发 CTOS_HS_NOTREADY）：清自己席位的准备勾选、
+     * 按钮回到“点击准备”、恢复卡组选择。用于 STOC_TYPE_CHANGE 后与 C++ 对齐的状态复位
+     * （原房主退房、自己被选为新房主等）：服务端此时已把新房主准备重置回未准备，本地若继续
+     * 保留勾选会与服务端错位——勾着却开不了局，必须手动取消再勾选一次才能把 READY 重新发出。
+     */
+    protected void resetSelfReadySilently() {
+        isSelfReady = false;
+        if (btnPwReady != null) {
+            btnPwReady.setText(mStringManager.getSystemString(1218, "点击准备"));
+            btnPwReady.setPressed(false);
+            btnPwReady.setBackground(context.getDrawable(R.drawable.sbutton));
+        }
+        CheckBox[] checkboxes = {chkPwPlayer1Ready, chkPwPlayer2Ready, chkPwPlayer3Ready, chkPwPlayer4Ready};
+        if (selfPos >= 0 && selfPos < checkboxes.length && checkboxes[selfPos] != null) {
+            checkboxes[selfPos].setOnCheckedChangeListener(null);
+            checkboxes[selfPos].setChecked(false);
+        }
+        updateDeckSelectButtonState();
+    }
+
     public void clearPlayerPos(int pos) {
         setPlayerName(pos, "");
         setPlayerReady(pos, false);
