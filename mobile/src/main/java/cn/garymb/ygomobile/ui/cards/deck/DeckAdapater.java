@@ -79,8 +79,22 @@ public class DeckAdapater extends DeckAdapaterBase {
         mBatchMode = batchMode;
         mBatchChecked.clear();
         mBatchCheckOrder.clear();
-        notifyDataSetChanged();
+        applyBatchCheckToVisible();
         notifyBatchCheckChanged();
+    }
+
+    /** 只切当前可见卡片的勾选角标显隐，不走 onBindViewHolder、不清图不重载卡图（对齐 DeckEditorManager） */
+    private void applyBatchCheckToVisible() {
+        for (int i = 0; i < recyclerView.getChildCount(); i++) {
+            RecyclerView.ViewHolder vh = recyclerView.getChildViewHolder(recyclerView.getChildAt(i));
+            if (!(vh instanceof DeckViewHolder)) continue;
+            int pos = vh.getAdapterPosition();
+            if (pos < 0 || pos >= mItems.size()) continue;
+            DeckItem item = mItems.get(pos);
+            boolean checked = mBatchMode && item != null && item.getCardInfo() != null
+                    && mBatchChecked.contains(pos);
+            ((DeckViewHolder) vh).setBatchChecked(checked);
+        }
     }
 
     public boolean isBatchChecked(int pos) {
@@ -105,23 +119,23 @@ public class DeckAdapater extends DeckAdapaterBase {
         if (batchCardAt(pos) == null) return false;
         if (mBatchChecked.remove(pos)) {
             mBatchCheckOrder.remove(Integer.valueOf(pos));
-            notifyItemChanged(pos);
+            applyBatchCheckToVisible();
             notifyBatchCheckChanged();
             return false;
         }
         mBatchChecked.add(pos);
         mBatchCheckOrder.add(pos);
-        notifyItemChanged(pos);
+        applyBatchCheckToVisible();
         notifyBatchCheckChanged();
         return true;
     }
 
-    /** 保证该格处于已勾选状态（按住未勾选的卡准备整组拖动时先补勾上） */
+    /** 保证该格处于已勾选状态（按住未勾选的卡准备整组拖动或长按补勾时先勾上） */
     public void ensureBatchChecked(int pos) {
         if (batchCardAt(pos) == null) return;
         if (mBatchChecked.add(pos)) {
             mBatchCheckOrder.add(pos);
-            notifyItemChanged(pos);
+            applyBatchCheckToVisible();
             notifyBatchCheckChanged();
         }
     }
@@ -129,25 +143,19 @@ public class DeckAdapater extends DeckAdapaterBase {
     /** 清空勾选但保留批量模式（整组搬运后下标己变，无法逐位映射） */
     public void clearBatchChecks() {
         if (mBatchChecked.isEmpty()) return;
-        List<Integer> old = new ArrayList<>(mBatchChecked);
         mBatchChecked.clear();
         mBatchCheckOrder.clear();
-        for (Integer pos : old) notifyItemChanged(pos);
+        applyBatchCheckToVisible();
         notifyBatchCheckChanged();
     }
 
-    /**
-     * 撤销刚误入的批量模式，<b>不做整表重建</b>：{@link #setBatchMode} 里的 notifyDataSetChanged
-     * 会把 ItemTouchHelper 正在拖着的条目回收掉，卡片当场定在手指下既换不了位也松不掉，
-     * 故「长按进了模式、手指随即又变成拖卡」这条路径只翻模式位 + 按位归位勾选。
-     */
+    /** 撤销本次手势刚进的批量模式：只翻模式位并局部归位勾选角标，不整表刷新、不打断在飞的拖拽会话 */
     public void rollbackBatchMode() {
         if (!mBatchMode && mBatchChecked.isEmpty()) return;
-        List<Integer> old = new ArrayList<>(mBatchChecked);
         mBatchMode = false;
         mBatchChecked.clear();
         mBatchCheckOrder.clear();
-        for (Integer pos : old) notifyItemChanged(pos);
+        applyBatchCheckToVisible();
         notifyBatchCheckChanged();
     }
 

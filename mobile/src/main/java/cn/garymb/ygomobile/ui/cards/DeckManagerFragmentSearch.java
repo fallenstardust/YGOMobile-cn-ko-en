@@ -236,11 +236,7 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
 
     @Override
     public void onItemLongClick(View view, int pos) {
-        // 卡组网格的另一条长按链（GestureDetector）：与 ItemTouchHelperPlus 那条同走控制器，
-        // 同一手势两条先后到达由控制器的 300ms 防抖只认第一次；进模式与模式内删除同样在内分流
-        if (mDeckBatchController != null) {
-            mDeckBatchController.onDeckCardLongPress(pos);
-        }
+        // GestureDetector 长按链不再进多选：多选统一由 DeckBatchEditController 的 500ms 计时器结算
     }
 
     @Override

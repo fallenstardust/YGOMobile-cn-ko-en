@@ -3,6 +3,10 @@ package cn.garymb.ygomobile.ui.cards.deck;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -22,8 +26,7 @@ import cn.garymb.ygomobile.Constants;
 /**
  * 卡组编辑页“批量勾选模式”的控制器（长按进入 / 点击勾选 / 按住整组拖动）。
  * <p>
- * 手势分工：进入模式由 {@code ItemTouchHelperPlus} 的长按回调转交（见
- * {@code DeckManagerFragmentBase#onDragLongPress}）；模式激活后
+ * 手势分工：进入模式由本类自管的 500ms 长按计时器触发（对齐 DeckEditorManager）；模式激活后
  * {@link DeckItemTouchHelper#getMovementFlags} 一律返回 0 标志位，单卡拖拽不再 grab 手势，
  * 本类以 {@link RecyclerView.OnItemTouchListener} 的身份接管“按住已勾选卡片移动超过阈值”
  * 的整组拖动，点击则回到 {@code RecyclerViewItemListener} 由上层转成勾选切换。
@@ -44,14 +47,7 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
          */
         boolean isBatchModeAllowed();
 
-        /**
-         * 卡组网格的单卡拖拽是否已经真的拖动起来（位移超过长按手抖容差）。
-         * <p>
-         * 本控制器自己的 {@code onInterceptTouchEvent} 在拖拽被 ItemTouchHelper 接管后就拿不到
-         * 后续事件了，而宿主的另一条长按链（{@code RecyclerViewItemListener} 的 GestureDetector）
-         * 定时器按按下时刻起算、不能取消，仍会在拖动过程中到点回调长按；因此“本次手势其实是
-         * 拖卡”这个结论必须由宿主递进来，在批量模式入口当场拒绝。
-         */
+        /** 单卡拖拽是否已经位移超 touchSlop 真的动起来（长按计时到点时的兜底拒绝条件） */
         boolean isDeckCardDragging();
 
         /**
@@ -67,10 +63,7 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
          */
         void onBatchMoved(DeckAdapater.DragInsertResult result, DeckDragDropHelper.DropTarget target);
 
-        /**
-         * 请求删除当前全部已勾选的卡：由“整组松手在删除区（垃圾桶所在行）上”或
-         * “批量模式下再次长按卡片”触发。宿主完成删除、计入历史并退出批量模式。
-         */
+        /** 请求删除当前全部已勾选的卡：由“整组松手在删除区（垃圾桶所在行）上”或垃圾桶按钮触发 */
         void onBatchDeleteRequested();
 
         /**
@@ -105,20 +98,28 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
     /** hitPoint 的复用容器，避免每次 MOVE 新建数组 */
     private final float[] hit = new float[2];
     private float downRawX, downRawY;
-    /** 本次按下的事件时间戳（长按门槛判定基准；0 = 手指已抬起或本监听没收到过 DOWN） */
-    private long downEventTime;
     private int anchorPos = RecyclerView.NO_POSITION;
     private boolean dragging;
-    /**
-     * 本次手势是否刚把批量模式从「关」开到（用户新规格：进模式是长按当场触发，不是抬手才触发）。
-     * <p>手指在进模式之后又起拖，说明本次手势其实是要拖这张卡：本标志是该撤销的唯一依据，
-     * 撤销走 {@link #rollbackGestureBatchMode()}（不整表重建，避免打断 ItemTouchHelper 己抢到的拖拽），
-     * 而不会走成整组拖动。手势结束（UP/CANCEL/新 DOWN）即复位。
-     */
+    /** 本次手势是否刚由长按进多选：之后位移超 touchSlop 时回滚多选并交回单卡拖拽，手势结束即复位 */
     private boolean enteredBatchByCurrentGesture;
-    /** 上一条长按的处理时刻，用于吃掉同一次手势的重复长按回调 */
-    private long lastLongPressHandledAt;
-    private static final long LONG_PRESS_DEBOUNCE_MS = 300L;
+    /** 单卡长按计时（与 DeckEditorManager 同口径：按 DOWN 事件时间戳折算剩余时长，满 500ms 当场结算） */
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private float holdDownX, holdDownY;
+    private long holdDownEventTime;
+    private boolean holdMoved;
+    private boolean holdSettled;
+    private int holdPos = RecyclerView.NO_POSITION;
+    private DeckItemTouchHelper itemTouchHelper;
+
+    private final Runnable enterBatchHold = new Runnable() {
+        @Override
+        public void run() {
+            if (holdMoved || holdSettled || holdDownEventTime <= 0 || dragging) return;
+            if (callback != null && callback.isDeckCardDragging()) return;
+            holdSettled = true;
+            performLongPress(holdPos);
+        }
+    };
 
     public DeckBatchEditController(Activity activity, RecyclerView deckGrid, DeckAdapater deckAdapater,
                                    Callback callback) {
@@ -136,8 +137,50 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
 
     /** 视图销毁时摘除监听并收起残留浮层 */
     public void uninstall() {
+        endHold();
         cancelDrag();
         deckGrid.removeOnItemTouchListener(this);
+    }
+
+    /** 外部拖拽会话结束（IDLE，可能由 ItemTouchHelper 拦截了 UP）时清掉未结算的长按计时 */
+    public void onExternalDragSessionEnd() {
+        endHold();
+    }
+
+    private void beginHold(int pos, MotionEvent event) {
+        if (pos == RecyclerView.NO_POSITION || deckAdapater.batchCardAt(pos) == null
+                || callback == null || !callback.isBatchModeAllowed()) {
+            endHold();
+            enteredBatchByCurrentGesture = false;
+            return;
+        }
+        holdPos = pos;
+        holdDownX = event.getX();
+        holdDownY = event.getY();
+        holdDownEventTime = event.getEventTime();
+        holdMoved = false;
+        holdSettled = false;
+        enteredBatchByCurrentGesture = false;
+        mainHandler.removeCallbacks(enterBatchHold);
+        long remaining = Constants.LONG_PRESS_DRAG - (SystemClock.uptimeMillis() - holdDownEventTime);
+        mainHandler.postDelayed(enterBatchHold, Math.max(0L, remaining));
+    }
+
+    private void updateHoldMove(MotionEvent event) {
+        if (holdMoved || holdDownEventTime <= 0) return;
+        if (Math.abs(event.getX() - holdDownX) <= touchSlop
+                && Math.abs(event.getY() - holdDownY) <= touchSlop) return;
+        holdMoved = true;
+        mainHandler.removeCallbacks(enterBatchHold);
+    }
+
+    private void endHold() {
+        holdDownEventTime = 0L;
+        mainHandler.removeCallbacks(enterBatchHold);
+    }
+
+    public void setItemTouchHelper(DeckItemTouchHelper helper) {
+        this.itemTouchHelper = helper;
     }
 
     public boolean isBatchMode() {
@@ -156,6 +199,8 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
      */
     public void rollbackGestureBatchMode() {
         enteredBatchByCurrentGesture = false;
+        holdSettled = true;
+        mainHandler.removeCallbacks(enterBatchHold);
         if (!deckAdapater.isBatchMode()) return;
         deckAdapater.rollbackBatchMode();
         if (callback != null) callback.onBatchModeChanged(false);
@@ -205,47 +250,30 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
         if (callback != null) callback.onBatchDeleteZoneHoverChanged(inside);
     }
 
-    /**
-     * 长按卡组网格卡片：
-     * <ul>
-     * <li>未进模式：进入批量模式并勾选该卡（该路径由 ItemTouchHelperPlus 的长按回调转交）；</li>
-     * <li>已在模式：再次长按即删除当前全部已勾选的卡（该路径由 RecyclerViewItemListener
-     * 的长按回调转交，此时单卡拖拽标志位已置 0，两条路径不会重叠）。</li>
-     * </ul>
-     *
-     * @return 是否已消费本次长按
-     */
-    public boolean onDeckCardLongPress(int pos) {
+    /** 长按计时到点结算（与 DeckEditorManager 同口径：进模式勾该卡；模式内只补勾，不删除） */
+    private boolean performLongPress(int pos) {
         if (callback == null || !callback.isBatchModeAllowed() || dragging) return false;
-        // 本次手势（或上一次拖卡遗留的同类手势）已经把卡片拖动了：语义是「拖这张卡」，
-        // 不是「按住不动进批量」。这里既不能进模式，还要把刚刚被另一条长按链误置上的批量模式
-        // 当场撤销（不整表重建，不打断正跟着手指的拖拽）；不走下面的防抖，否则拖完紧接着的
-        // 一次真长按会被 300ms 窗口误吃掉
-        if (callback.isDeckCardDragging()) {
-            rollbackGestureBatchMode();
-            return false;
-        }
-        //同一手势可能被两条长按链路先后回调，短窗口内只认第一次
-        long now = android.os.SystemClock.uptimeMillis();
-        // 长按门槛闸门：GestureDetector 那条按系统长按超时到点（默认 500ms，无障碍设置可调短），
-        // 未达门槛一律不认，保证生效门槛恒为 Constants.LONG_PRESS_DRAG；门槛内起拖的手势由下面的
-        // isDeckCardDragging / enteredBatchByCurrentGesture 撤销，不会留在多选里
-        if (downEventTime <= 0L || now - downEventTime < Constants.LONG_PRESS_DRAG) return false;
-        if (now - lastLongPressHandledAt < LONG_PRESS_DEBOUNCE_MS) return false;
+        if (pos < 0 || deckAdapater.batchCardAt(pos) == null) return false;
         if (!deckAdapater.isBatchMode()) {
-            if (pos < 0 || deckAdapater.batchCardAt(pos) == null) return false;
-            lastLongPressHandledAt = now;
+            // 收掉 ItemTouchHelperPlus 自己那条 ~600ms 的旧长按定时器，避免之后置位 mLongPressMode 干扰本次拖拽
+            if (itemTouchHelper != null) itemTouchHelper.cancelLongPress();
             deckAdapater.setBatchMode(true);
             callback.onBatchModeChanged(true);
             deckAdapater.ensureBatchChecked(pos);
-            //长按当场进模式：记下「本次手势刚进模式」，手指随即起拖时据此撤销
             enteredBatchByCurrentGesture = true;
-            return true;
+        } else {
+            deckAdapater.ensureBatchChecked(pos);
         }
-        if (!deckAdapater.hasBatchChecked()) return false;
-        lastLongPressHandledAt = now;
-        callback.onBatchDeleteRequested();
+        vibrateLongPress(pos);
         return true;
+    }
+
+    /** 震动对齐 500ms 长按确认时刻（提前 select 时的震动已在 ItemTouchHelperPlus 移除） */
+    private void vibrateLongPress(int pos) {
+        View target = deckGrid;
+        RecyclerView.ViewHolder holder = deckGrid.findViewHolderForAdapterPosition(pos);
+        if (holder != null && holder.itemView != null) target = holder.itemView;
+        target.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
     }
 
     /**
@@ -270,6 +298,7 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
     /** 退出批量模式：收起浮层与删除区高亮、清空勾选并通知宿主（返回键专用） */
     public void exitBatchMode() {
         enteredBatchByCurrentGesture = false;
+        endHold();
         cancelDrag();
         if (deckAdapater.isBatchMode()) {
             deckAdapater.setBatchMode(false);
@@ -280,6 +309,7 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
     /** 卡组被外部整体替换（撤销/重做/重载）后同步退出批量模式，不通知宿主以免多余弹窗 */
     public void reset() {
         enteredBatchByCurrentGesture = false;
+        endHold();
         cancelDrag();
         cancelDeleteZoneHover();
         deckAdapater.setBatchMode(false);
@@ -293,12 +323,12 @@ public class DeckBatchEditController implements RecyclerView.OnItemTouchListener
             return true;
         }
         final int action = e.getActionMasked();
-        // 按住时长基准任何模式都要记：非批量模式下下面会提前 return，而 GestureDetector
-        // 那条固定 500ms 的长按链正是靠这里的时间戳被上面的门槛拦下
         if (action == MotionEvent.ACTION_DOWN) {
-            downEventTime = e.getEventTime();
+            beginHold(resolveAnchorPos(e), e);
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            updateHoldMove(e);
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            downEventTime = 0L;
+            endHold();
         }
         // 抬手兜底：部分 RecyclerView 版本只把 UP/CANCEL 回灌给 onInterceptTouchEvent（见
         // ItemTouchHelperPlus 的同样写法），此处一并交给 onTouchEvent 收尾；

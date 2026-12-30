@@ -5,6 +5,7 @@ import static androidx.recyclerview.widget.ItemTouchHelperPlus.ACTION_STATE_IDLE
 
 import android.graphics.Canvas;
 import android.util.Log;
+import android.view.ViewConfiguration;
 
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -14,27 +15,26 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.List;
 
 import cn.garymb.ygomobile.Constants;
-import cn.garymb.ygomobile.lite.R;
 
 public class DeckItemTouchHelper extends ItemTouchHelperPlus.Callback2 {
     private final DeckDrager mDeckDrager;
     private static final String TAG = "drag";
     private static final boolean DEBUG = false;
     private final DeckAdapater deckAdapater;
-    /** 长按手抖容差（与父类判“真拖动”的阈值同源，即 {@code R.dimen.drag_rect}）：位移超过它，本次手势就是拖卡而不是按住不动 */
-    private final int dragRectPx;
+    /** 长按手抖容差：与 DeckEditorManager 一致按系统 touchSlop 判移动，超过它即算拖卡并取消长按计时 */
+    private final int touchSlopPx;
     /** 本次拖拽会话是否已经把卡片真的拖动起来（见 {@link #isCardDragging()}） */
     private boolean cardDragging;
-    /** 拖动那一瞬间的回调：宿主据此把本次手势的长按语义（当场进批量勾选）当场撤销 */
+    /** 拖动那一瞬间的回调：宿主据此取消未结算的长按，并把本次手势刚进的批量模式撤销 */
     private Runnable onDragMovedListener;
+    /** 拖拽会话结束（IDLE，含抬手/取消）回调：宿主据此清理可能收不到 UP 的长按计时 */
+    private Runnable onDragSessionEndListener;
 
     public DeckItemTouchHelper(DeckAdapater deckAdapater, RecyclerView recyclerView) {
         this.mDeckDrager = new DeckDrager(deckAdapater, recyclerView);
         this.deckAdapater = deckAdapater;
-        int size = (int) deckAdapater.getContext().getResources().getDimension(R.dimen.drag_rect);
-        this.dragRectPx = size;
-        //长按手抖范围
-        setDragSize(size, size);
+        this.touchSlopPx = ViewConfiguration.get(deckAdapater.getContext()).getScaledTouchSlop();
+        setDragSize(touchSlopPx, touchSlopPx);
         //长按时间
         setLongTime(Constants.LONG_PRESS_DRAG);
 //        setDragSize();
@@ -45,6 +45,10 @@ public class DeckItemTouchHelper extends ItemTouchHelperPlus.Callback2 {
      */
     public void setOnDragMovedListener(Runnable listener) {
         this.onDragMovedListener = listener;
+    }
+
+    public void setOnDragSessionEndListener(Runnable listener) {
+        this.onDragSessionEndListener = listener;
     }
 
     /**
@@ -153,11 +157,11 @@ public class DeckItemTouchHelper extends ItemTouchHelperPlus.Callback2 {
             if (Constants.DEBUG)
                 Log.d("kk", "start drag");
         } else if (actionState == ACTION_STATE_IDLE) {
-            // 会话收尾（含回弹动画）：这里不能把 cardDragging 抹回 false——
-            // RecyclerViewItemListener 那条链的长按定时器是按上一次按下的时刻起算的，
-            // 拖卡抬手后它仍可能在几百毫秒后到点；留着 true 才能让这次陈旧的长按回调被拒绝，
-            // 下一次真正按下时会由上面的 ACTION_STATE_DRAG 分支当场重置
+            // cardDragging 不在 IDLE 抹回 false：拖拽被接管期间长按计时可能收不到 UP，留到下次 DRAG 会话重置
             mDeckDrager.onDragEnd();
+            if (onDragSessionEndListener != null) {
+                onDragSessionEndListener.run();
+            }
         }
     }
 
@@ -174,7 +178,7 @@ public class DeckItemTouchHelper extends ItemTouchHelperPlus.Callback2 {
         if (!isCurrentlyActive || actionState != ACTION_STATE_DRAG || cardDragging) {
             return;
         }
-        if (Math.abs(dX) <= dragRectPx && Math.abs(dY) <= dragRectPx) {
+        if (Math.abs(dX) <= touchSlopPx && Math.abs(dY) <= touchSlopPx) {
             return;
         }
         cardDragging = true;

@@ -27,7 +27,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.util.Log;
 import android.view.GestureDetector;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -187,10 +186,6 @@ public class ItemTouchHelperPlus extends ItemTouchHelperPlusMiddle {
             mSelectedStartX = selected.itemView.getLeft();
             mSelectedStartY = selected.itemView.getTop();
             mSelected = selected;
-
-            if (actionState == ACTION_STATE_DRAG) {
-                mSelected.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            }
         }
         final ViewParent rvParent = mRecyclerView.getParent();
         if (rvParent != null) {
