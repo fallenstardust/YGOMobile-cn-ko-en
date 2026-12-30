@@ -225,21 +225,25 @@ public class StringManager implements Closeable {
     }
 
     public List<CardSet> getCardSets() {
-        return new ArrayList<>(mCardSets);
+        List<CardSet> cardSets = mCardSets;
+        return new ArrayList<>(cardSets);
     }
 
     public String getSetName(long key) {
+        //方法入口保存局部引用，避免 indexOf 与 get 之间后台重载替换列表导致越界
+        List<CardSet> cardSets = mCardSets;
         CardSet cardSet = new CardSet(key, null);
-        int i = mCardSets.indexOf(cardSet);
+        int i = cardSets.indexOf(cardSet);
         if (i >= 0) {
-            return mCardSets.get(i).getName();
+            return cardSets.get(i).getName();
         }
         return String.format("0x%x", key);
     }
 
     public long getSetCode(String key, boolean fuzzy) {
-        for (int i = 0; i < mCardSets.size(); i++) {
-            CardSet cardSet = mCardSets.get(i);
+        List<CardSet> cardSets = mCardSets;
+        for (int i = 0; i < cardSets.size(); i++) {
+            CardSet cardSet = cardSets.get(i);
             String[] setNames = cardSet.getName().split("\\|");
             if (fuzzy) {
                 if (setNames[0].contains(key)) {
@@ -264,7 +268,8 @@ public class StringManager implements Closeable {
             return def;
         }
         try {
-            String str = mSystem.get(index);
+            SparseArray<String> system = mSystem;
+            String str = system.get(index);
             if (TextUtils.isEmpty(str)) {
                 return def;
             }
@@ -280,9 +285,10 @@ public class StringManager implements Closeable {
      */
     public String getCounterName(int code, String def) {
         try {
-            String str = mCounter.get(code);
+            SparseArray<String> counter = mCounter;
+            String str = counter.get(code);
             if (TextUtils.isEmpty(str) && (code & 0x1000) != 0) {
-                str = mCounter.get(code & 0xfff);
+                str = counter.get(code & 0xfff);
             }
             if (TextUtils.isEmpty(str)) {
                 return def;
@@ -300,7 +306,8 @@ public class StringManager implements Closeable {
      */
     public String getVictoryString(int code, String def) {
         try {
-            String str = mVictory.get(code);
+            SparseArray<String> victory = mVictory;
+            String str = victory.get(code);
             if (TextUtils.isEmpty(str)) {
                 return def;
             }

@@ -38,18 +38,54 @@ public class LimitManager implements Closeable {
     /** 历史遗留的占位表名：{@code new LimitList()} 的默认名，本来就解析不到任何表，等同 N/A */
     private static final String LIMIT_NAME_PLACEHOLDER = "?";
     /* key为时间，如“2023.7” ，value为禁止卡、限制卡、准限制卡的列表 */
-    // volatile 引用：load 在临时实例完整构建后一次性替换，旧容器发布后不再原地修改
-    private volatile Map<String, LimitList> mLimitLists = new HashMap<>();
+    // 以下实例字段仅在 load()/loadFile() 构建期写入，完成后打包为单一不可变 Snapshot 原子发布
+    private Map<String, LimitList> mLimitLists = new HashMap<>();
     // Genesys禁卡表单独整合为一个列表
-    private volatile Map<String, LimitList> mGenesys_LimitLists = new HashMap<>();
+    private Map<String, LimitList> mGenesys_LimitLists = new HashMap<>();
     /* 只存储key的列表，其元素形如“2023.7” */
-    private volatile List<String> mLimitNames = new ArrayList<>();
-    private volatile List<String> mGenesys_LimitNames = new ArrayList<>();
-    private volatile int mCount;
-    private volatile int mGenesys_Count;
+    private List<String> mLimitNames = new ArrayList<>();
+    private List<String> mGenesys_LimitNames = new ArrayList<>();
+    private int mCount;
+    private int mGenesys_Count;
     /** 无禁限（N/A）空表的兜底引用：禁卡表目录还没加载出来时也能把 N/A 解析成空表 */
-    private volatile LimitList mNaLimit;
-    private volatile LimitList mNaGenesysLimit;
+    private LimitList mNaLimit;
+    private LimitList mNaGenesysLimit;
+
+    /** 禁卡表完整快照：名称列表、映射、计数与 N/A 兜底表始终来自同一次加载，杜绝跨快照混读 */
+    private static final class Snapshot {
+        final Map<String, LimitList> limitLists;
+        final Map<String, LimitList> genesysLimitLists;
+        final List<String> limitNames;
+        final List<String> genesysLimitNames;
+        final int count;
+        final int genesysCount;
+        final LimitList naLimit;
+        final LimitList naGenesysLimit;
+
+        Snapshot() {
+            limitLists = new HashMap<>();
+            genesysLimitLists = new HashMap<>();
+            limitNames = new ArrayList<>();
+            genesysLimitNames = new ArrayList<>();
+            count = 0;
+            genesysCount = 0;
+            naLimit = null;
+            naGenesysLimit = null;
+        }
+
+        Snapshot(LimitManager m) {
+            limitLists = m.mLimitLists;
+            genesysLimitLists = m.mGenesys_LimitLists;
+            limitNames = m.mLimitNames;
+            genesysLimitNames = m.mGenesys_LimitNames;
+            count = m.mCount;
+            genesysCount = m.mGenesys_Count;
+            naLimit = m.mNaLimit;
+            naGenesysLimit = m.mNaGenesysLimit;
+        }
+    }
+
+    private volatile Snapshot mSnapshot = new Snapshot();
 
     public LimitManager() {
 
@@ -57,70 +93,67 @@ public class LimitManager implements Closeable {
 
     @Override
     public void close() {
-        mLimitNames = new ArrayList<>();
-        mGenesys_LimitNames = new ArrayList<>();
-        mLimitLists = new HashMap<>();
-        mGenesys_LimitLists = new HashMap<>();
-        mCount = 0;
-        mGenesys_Count = 0;
-        mNaLimit = null;
-        mNaGenesysLimit = null;
+        mSnapshot = new Snapshot();
     }
 
     public int getCount() {
-        return mCount;
+        return mSnapshot.count;
     }
     public int getGenesysCount() {
-        return mGenesys_Count;
+        return mSnapshot.genesysCount;
     }
 
     public Map<String, LimitList> getLimitLists() {
-        return new HashMap<>(mLimitLists);
+        return new HashMap<>(mSnapshot.limitLists);
     }
     public Map<String, LimitList> getGenesys_LimitLists() {
-        return new HashMap<>(mGenesys_LimitLists);
+        return new HashMap<>(mSnapshot.genesysLimitLists);
     }
 
     public List<String> getLimitNames() {
-        return new ArrayList<>(mLimitNames);
+        return new ArrayList<>(mSnapshot.limitNames);
     }
     public List<String> getGenesysLimitNames() {
-        return new ArrayList<>(mGenesys_LimitNames);
+        return new ArrayList<>(mSnapshot.genesysLimitNames);
     }
 
     public LimitList getLimit(String name) {
-        return mLimitLists.get(name);
+        return mSnapshot.limitLists.get(name);
     }
     public LimitList getGenesysLimit(String name) {
-        return mGenesys_LimitLists.get(name);
+        return mSnapshot.genesysLimitLists.get(name);
     }
 
     public int getLimitHash(String name) {
-        LimitList list = mLimitLists.get(name);
+        LimitList list = mSnapshot.limitLists.get(name);
         return list != null ? list.getLfHash() : 0;
     }
 
     public int getGenesysLimitHash(String name) {
-        LimitList list = mGenesys_LimitLists.get(name);
+        LimitList list = mSnapshot.genesysLimitLists.get(name);
         return list != null ? list.getLfHash() : 0;
     }
 
     public String getLimitNameByHash(int hash) {
-        for (Map.Entry<String, LimitList> entry : mLimitLists.entrySet()) {
+        for (Map.Entry<String, LimitList> entry : mSnapshot.limitLists.entrySet()) {
             if (entry.getValue().getLfHash() == hash) return entry.getKey();
         }
         return null;
     }
 
     public String getGenesysLimitNameByHash(int hash) {
-        for (Map.Entry<String, LimitList> entry : mGenesys_LimitLists.entrySet()) {
+        for (Map.Entry<String, LimitList> entry : mSnapshot.genesysLimitLists.entrySet()) {
             if (entry.getValue().getLfHash() == hash) return entry.getKey();
         }
         return null;
     }
 
     public LimitList getLastLimit() {
-        if (mLimitNames.isEmpty()) {
+        return getLastLimit(mSnapshot);
+    }
+
+    private LimitList getLastLimit(Snapshot s) {
+        if (s.limitNames.isEmpty()) {
             return null;
         }
         // 读取上次使用的LimitList，如果有非空值存在且和禁卡表列表中有相同名称对应，则使用，否则设置第一个禁卡表
@@ -128,21 +161,25 @@ public class LimitManager implements Closeable {
         if (AppsSettings.get().isBanListChosenNa(false) || isNaLimitName(lastLimitName)) {
             // 用户选的是N/A（记账或表名）时必须解析到无禁限空表，
             // 不能当成“解析不到”让调用方退回最新禁卡表
-            return getNaLimit(false);
+            return getNaLimit(s, false);
         }
-        return TextUtils.isEmpty(lastLimitName) ? getTopLimit() : getLimit(lastLimitName);
+        return TextUtils.isEmpty(lastLimitName) ? getTopLimit(s) : s.limitLists.get(lastLimitName);
     }
 
     public LimitList getLastGenesysLimit() {
-        if (mGenesys_LimitNames.isEmpty()) {
+        return getLastGenesysLimit(mSnapshot);
+    }
+
+    private LimitList getLastGenesysLimit(Snapshot s) {
+        if (s.genesysLimitNames.isEmpty()) {
             return null;
         }
         // 读取上次使用的LimitList，如果有非空值存在且和禁卡表列表中有相同名称对应，则使用，否则设置第一个禁卡表
         String lastLimitName = AppsSettings.get().getLastGenesysLimit();
         if (AppsSettings.get().isBanListChosenNa(true) || isNaLimitName(lastLimitName)) {
-            return getNaLimit(true);
+            return getNaLimit(s, true);
         }
-        return TextUtils.isEmpty(lastLimitName) ? getGenesysTopLimit() : getGenesysLimit(lastLimitName);
+        return TextUtils.isEmpty(lastLimitName) ? getGenesysTopLimit(s) : s.genesysLimitLists.get(lastLimitName);
     }
 
     /**
@@ -200,21 +237,28 @@ public class LimitManager implements Closeable {
      * 返回 null，页面就会退回“最新禁卡表”，用户选的 N/A 等于白选（退后台再回来又套上禁限）。
      */
     public LimitList getNaLimit(boolean genesys) {
-        LimitList registered = (genesys ? mGenesys_LimitLists : mLimitLists).get(LIMIT_NAME_NA);
+        return getNaLimit(mSnapshot, genesys);
+    }
+
+    private LimitList getNaLimit(Snapshot s, boolean genesys) {
+        LimitList registered = (genesys ? s.genesysLimitLists : s.limitLists).get(LIMIT_NAME_NA);
         if (registered != null) {
             return registered;
         }
-        LimitList cached = genesys ? mNaGenesysLimit : mNaLimit;
-        if (cached == null) {
-            cached = newNaLimit(genesys);
-        }
-        return cached;
+        LimitList cached = genesys ? s.naGenesysLimit : s.naLimit;
+        //读取路径不修改共享状态：未缓存时直接返回一张新的空表
+        return cached != null ? cached : createNaLimit();
     }
 
-    /** 现造一张无禁限空表并记为兜底引用（load() 登记进映射时也走它，两处拿到同一份） */
-    private LimitList newNaLimit(boolean genesys) {
+    private static LimitList createNaLimit() {
         LimitList na = new LimitList(LIMIT_NAME_NA);
         na.setLfHash(0);
+        return na;
+    }
+
+    /** 现造一张无禁限空表并记为构建实例的兜底引用（load() 登记进映射时也走它，两处拿到同一份） */
+    private LimitList newNaLimit(boolean genesys) {
+        LimitList na = createNaLimit();
         if (genesys) {
             mNaGenesysLimit = na;
         } else {
@@ -235,15 +279,16 @@ public class LimitManager implements Closeable {
      * @return 应适用的禁卡表；一张表都没加载出来时返回 null（调用方保持现状）
      */
     public LimitList effectiveLimit(boolean genesys) {
+        Snapshot s = mSnapshot;
         String name = genesys ? AppsSettings.get().getLastGenesysLimit() : AppsSettings.get().getLastLimit();
         if (AppsSettings.get().isBanListChosenNa(genesys) || isNaLimitName(name)) {
-            return getNaLimit(genesys);
+            return getNaLimit(s, genesys);
         }
-        LimitList last = genesys ? getLastGenesysLimit() : getLastLimit();
+        LimitList last = genesys ? getLastGenesysLimit(s) : getLastLimit(s);
         if (last != null) {
             return last;
         }
-        return genesys ? getGenesysTopLimit() : getTopLimit();
+        return genesys ? getGenesysTopLimit(s) : getTopLimit(s);
     }
 
     /**
@@ -265,17 +310,25 @@ public class LimitManager implements Closeable {
     }
 
     public LimitList getTopLimit() {
-        if (mLimitNames.isEmpty()) {
+        return getTopLimit(mSnapshot);
+    }
+
+    private LimitList getTopLimit(Snapshot s) {
+        if (s.limitNames.isEmpty()) {
             return null;
         }
-        return mLimitLists.get(mLimitNames.get(0));
+        return s.limitLists.get(s.limitNames.get(0));
     }
 
     public LimitList getGenesysTopLimit() {
-        if (mGenesys_LimitNames.isEmpty()) {
+        return getGenesysTopLimit(mSnapshot);
+    }
+
+    private LimitList getGenesysTopLimit(Snapshot s) {
+        if (s.genesysLimitNames.isEmpty()) {
             return null;
         }
-        return mGenesys_LimitLists.get(mGenesys_LimitNames.get(0));
+        return s.genesysLimitLists.get(s.genesysLimitNames.get(0));
     }
 
     /**
@@ -312,14 +365,7 @@ public class LimitManager implements Closeable {
         // 计数与名称列表保持一致，避免数量与列表长度不一致导致越界
         tmp.mCount = tmp.mLimitNames.size();
         tmp.mGenesys_Count = tmp.mGenesys_LimitNames.size();
-        mLimitLists = tmp.mLimitLists;
-        mGenesys_LimitLists = tmp.mGenesys_LimitLists;
-        mLimitNames = tmp.mLimitNames;
-        mGenesys_LimitNames = tmp.mGenesys_LimitNames;
-        mCount = tmp.mCount;
-        mGenesys_Count = tmp.mGenesys_Count;
-        mNaLimit = tmp.mNaLimit;
-        mNaGenesysLimit = tmp.mNaGenesysLimit;
+        mSnapshot = new Snapshot(tmp);
         return (assetOk || localOk) && packOk && looseOk;
     }
 
@@ -468,6 +514,7 @@ public class LimitManager implements Closeable {
         // 更新限制列表计数
         mCount = mLimitLists.size();
         mGenesys_Count = mGenesys_LimitLists.size();
+        mSnapshot = new Snapshot(this);
         return true;
     }
 
@@ -553,6 +600,7 @@ public class LimitManager implements Closeable {
         }
         mCount = mLimitLists.size();
         mGenesys_Count = mGenesys_LimitLists.size();
+        mSnapshot = new Snapshot(this);
         return true;
     }
 

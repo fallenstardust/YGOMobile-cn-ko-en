@@ -35,38 +35,68 @@ import ocgcore.data.Card;
 public class PackManager implements Closeable {
     private static final String TAG = PackManager.class.getSimpleName();
     private static final PackManager sPackManager = new PackManager();
-    // volatile 引用：load 在临时实例完整构建后一次性替换，旧容器发布后不再原地修改
-    private volatile List<Map.Entry<String, List<Integer>>> packList = new ArrayList<>();
+    // 以下实例字段仅在 load() 的临时实例上写入，构建完成后打包为单一 Snapshot 原子发布
+    private List<Map.Entry<String, List<Integer>>> packList = new ArrayList<>();
     /**
      * 卡号 → 最早发售日期。日期取自卡包 ydk 的文件名前缀（形如 “2024-04-01 1205.ydk”），
      * 同一张卡在多个包复刻时只留最早的那次；
      * “2024-misc.ydk”这类整年零散包只知道年份，按 {@code yyyy0001} 编码（月份位为 0）。
      * 不在任何卡包里的卡没有记录（查询时不保留）。
      */
-    private volatile Map<Integer, Integer> cardReleaseDates = new ConcurrentHashMap<>();
+    private Map<Integer, Integer> cardReleaseDates = new ConcurrentHashMap<>();
     /**
      * 卡号 → 最早发售日期（{@code yyyyMMdd}），取自内置 pack.db.sql 总表：这是日期查询的
      * <b>首选来源</b>，逐卡精确到日，解决了 ydk 文件名里 {@code xxxx-misc} 只能知道年份的问题。
      * 同一张卡在多个包复刻时只留最早那次；{@link #cardReleaseDates}（ydk 推的）仅作 sql
      * 未收录卡（如扩展包独有卡）的兜底。
      */
-    private volatile Map<Integer, Integer> sqlCardReleaseDates = new ConcurrentHashMap<>();
+    private Map<Integer, Integer> sqlCardReleaseDates = new ConcurrentHashMap<>();
     /**
      * 卡号 → 最初那次发售所属的真实卡包名（pack.db.sql 的包名列）：与 {@link #sqlCardReleaseDates}
      * 同一次最早记录写入，供卡详情“发售日期 + 包名”展示。只知年份/未入 sql 的卡无记录。
      */
-    private volatile Map<Integer, String> sqlCardFirstPack = new ConcurrentHashMap<>();
+    private Map<Integer, String> sqlCardFirstPack = new ConcurrentHashMap<>();
     /**
      * 全部卡包的发售日期节点（yyyyMMdd，升序去重）：搜索结果的时间轴就按这些节点吸附滑动，
      * 首尾节点即时间轴跨度。节点同时来自 pack.db.sql 与卡包 ydk 文件名，
      * 只知年份的 ydk 包按当年 1 月 1 日入节点。
      */
-    private volatile NavigableSet<Integer> releaseDateNodes = new ConcurrentSkipListSet<>();
+    private NavigableSet<Integer> releaseDateNodes = new ConcurrentSkipListSet<>();
     /**
      * 发售日期（yyyyMMdd，已归一）→ 当天发售的卡包名（sql 取包名列，ydk 取文件名去掉日期前缀）。
      * 日历里可选日期下方的小字用；同一天有多个包就按顺序存多个
      */
-    private volatile Map<Integer, List<String>> packNamesByDate = new ConcurrentHashMap<>();
+    private Map<Integer, List<String>> packNamesByDate = new ConcurrentHashMap<>();
+
+    /** 卡包完整快照：包列表、发售日映射、时间轴节点与日历包名一次性发布，读取端只取一次引用 */
+    private static final class Snapshot {
+        final List<Map.Entry<String, List<Integer>>> packList;
+        final Map<Integer, Integer> cardReleaseDates;
+        final Map<Integer, Integer> sqlCardReleaseDates;
+        final Map<Integer, String> sqlCardFirstPack;
+        final NavigableSet<Integer> releaseDateNodes;
+        final Map<Integer, List<String>> packNamesByDate;
+
+        Snapshot() {
+            packList = new ArrayList<>();
+            cardReleaseDates = new ConcurrentHashMap<>();
+            sqlCardReleaseDates = new ConcurrentHashMap<>();
+            sqlCardFirstPack = new ConcurrentHashMap<>();
+            releaseDateNodes = new ConcurrentSkipListSet<>();
+            packNamesByDate = new ConcurrentHashMap<>();
+        }
+
+        Snapshot(PackManager m) {
+            packList = m.packList;
+            cardReleaseDates = m.cardReleaseDates;
+            sqlCardReleaseDates = m.sqlCardReleaseDates;
+            sqlCardFirstPack = m.sqlCardFirstPack;
+            releaseDateNodes = m.releaseDateNodes;
+            packNamesByDate = m.packNamesByDate;
+        }
+    }
+
+    private volatile Snapshot mSnapshot = new Snapshot();
 
     public static PackManager get() {
         return sPackManager;
@@ -94,12 +124,7 @@ public class PackManager implements Closeable {
 
     @Override
     public void close() {
-        packList = new ArrayList<>();
-        cardReleaseDates = new ConcurrentHashMap<>();
-        sqlCardReleaseDates = new ConcurrentHashMap<>();
-        sqlCardFirstPack = new ConcurrentHashMap<>();
-        releaseDateNodes = new ConcurrentSkipListSet<>();
-        packNamesByDate = new ConcurrentHashMap<>();
+        mSnapshot = new Snapshot();
     }
 
     public synchronized boolean load() {
@@ -113,12 +138,7 @@ public class PackManager implements Closeable {
         boolean rs2 = tmp.loadFile(AppsSettings.get().getExpansionsPath() + "/" + Constants.CORE_PACK_PATH);
         // 卡包 ydk 不再解压到 cacheDeck：就地读 expansions 下 zip/ypk 里的 pack/*.ydk
         boolean rs3 = tmp.loadArchivePackYdks();
-        packList = tmp.packList;
-        cardReleaseDates = tmp.cardReleaseDates;
-        sqlCardReleaseDates = tmp.sqlCardReleaseDates;
-        sqlCardFirstPack = tmp.sqlCardFirstPack;
-        releaseDateNodes = tmp.releaseDateNodes;
-        packNamesByDate = tmp.packNamesByDate;
+        mSnapshot = new Snapshot(tmp);
         return rsSql && rs1 && rs2 && rs3;
     }
 
@@ -405,9 +425,10 @@ public class PackManager implements Closeable {
      * 某一天发售的卡包名（日历里的日期小字用），同一天多个包返回多个；
      * 没有包的一天返回空表。日期取自 pack.db.sql 与卡包 ydk，键与 {@link #getReleaseDateNodes()} 一致。
      */
-    public synchronized Map<Integer, List<String>> getPackNamesByDate() {
-        Map<Integer, List<String>> copy = new ConcurrentHashMap<>(packNamesByDate.size() * 2);
-        for (Map.Entry<Integer, List<String>> entry : packNamesByDate.entrySet()) {
+    public Map<Integer, List<String>> getPackNamesByDate() {
+        Map<Integer, List<String>> namesByDate = mSnapshot.packNamesByDate;
+        Map<Integer, List<String>> copy = new ConcurrentHashMap<>(namesByDate.size() * 2);
+        for (Map.Entry<Integer, List<String>> entry : namesByDate.entrySet()) {
             List<String> names = new ArrayList<>(entry.getValue());
             java.util.Collections.sort(names);
             copy.put(entry.getKey(), names);
@@ -495,7 +516,7 @@ public class PackManager implements Closeable {
      * sql 逐卡精确到日；ydk 只知年份的包按当年 1 月 1 日入节点。都还没读到时返回空数组。
      */
     public int[] getReleaseDateNodes() {
-        NavigableSet<Integer> current = releaseDateNodes;
+        NavigableSet<Integer> current = mSnapshot.releaseDateNodes;
         int[] nodes = new int[current.size()];
         int i = 0;
         for (Integer date : current) {
@@ -512,9 +533,9 @@ public class PackManager implements Closeable {
      * sql 未收录时退回 {@link #cardReleaseDates}（ydk 文件名推，misc 包只知年份）。
      * 两边都没有时返回 null。
      */
-    private Integer effectiveReleaseDate(int code) {
-        Integer date = sqlCardReleaseDates.get(code);
-        return date != null ? date : cardReleaseDates.get(code);
+    private static Integer effectiveReleaseDate(Snapshot s, int code) {
+        Integer date = s.sqlCardReleaseDates.get(code);
+        return date != null ? date : s.cardReleaseDates.get(code);
     }
 
     /**
@@ -522,7 +543,7 @@ public class PackManager implements Closeable {
      * 不在任何卡包/sql 里的卡返回 0（排序时这类卡放到最后）
      */
     public int getCardReleaseDate(int code) {
-        Integer date = effectiveReleaseDate(code);
+        Integer date = effectiveReleaseDate(mSnapshot, code);
         return date == null ? 0 : normalizeReleaseDate(date);
     }
 
@@ -531,7 +552,7 @@ public class PackManager implements Closeable {
      * 只知道年份（misc 兜底）时只到年 {@code yyyy}；无任何记录时返回空串。
      */
     public String getCardReleaseDateText(int code) {
-        Integer date = effectiveReleaseDate(code);
+        Integer date = effectiveReleaseDate(mSnapshot, code);
         return (date == null || date <= 0) ? "" : formatReleaseDate(date);
     }
 
@@ -557,7 +578,7 @@ public class PackManager implements Closeable {
      * 不钉死在 1 月 1 日。没有任何卡包/sql 记录的卡返回 false（无日期可比）。
      */
     public boolean isCardReleasedBetween(int code, int startDate, int endDate) {
-        Integer date = effectiveReleaseDate(code);
+        Integer date = effectiveReleaseDate(mSnapshot, code);
         if (date == null) {
             return false;
         }
@@ -574,15 +595,15 @@ public class PackManager implements Closeable {
      * （{@code card.Code}，即 cdb 原始 passcode）优先查，查不到再退回合并后的 {@code getCode()}。
      * 没日期时返回 null。
      */
-    private Integer resolveCardReleaseDate(Card card) {
+    private static Integer resolveCardReleaseDate(Snapshot s, Card card) {
         if (card == null) {
             return null;
         }
-        Integer date = effectiveReleaseDate(card.Code);
+        Integer date = effectiveReleaseDate(s, card.Code);
         if (date == null) {
             int merged = card.getCode();
             if (merged != card.Code) {
-                date = effectiveReleaseDate(merged);
+                date = effectiveReleaseDate(s, merged);
             }
         }
         return date;
@@ -590,13 +611,13 @@ public class PackManager implements Closeable {
 
     /** 同 {@link #getCardReleaseDate(int)}，但按异画自身卡密优先（见 {@link #resolveCardReleaseDate}）。 */
     public int getCardReleaseDate(Card card) {
-        Integer date = resolveCardReleaseDate(card);
+        Integer date = resolveCardReleaseDate(mSnapshot, card);
         return date == null ? 0 : normalizeReleaseDate(date);
     }
 
     /** 同 {@link #isCardReleasedBetween(int, int, int)}，但按异画自身卡密优先。 */
     public boolean isCardReleasedBetween(Card card, int startDate, int endDate) {
-        Integer date = resolveCardReleaseDate(card);
+        Integer date = resolveCardReleaseDate(mSnapshot, card);
         if (date == null) {
             return false;
         }
@@ -616,18 +637,19 @@ public class PackManager implements Closeable {
         if (card == null) {
             return "";
         }
-        Integer date = resolveCardReleaseDate(card);
+        Snapshot s = mSnapshot;
+        Integer date = resolveCardReleaseDate(s, card);
         if (date != null && date > 0) {
-            String pack = resolveCardFirstPack(card);
+            String pack = resolveCardFirstPack(s, card);
             String dateText = formatReleaseDate(date);
             if (pack != null && !pack.isEmpty()) {
                 return buildDatePackText(dateText, pack);
             }
             // sql 有日期但无 sql 包名（极少）：退回 ydk 包名，仍无则只显日期
-            String ydk = findPackNameForCard(card);
+            String ydk = findPackNameForCard(s, card);
             return ydk == null || ydk.isEmpty() ? dateText : ydk;
         }
-        String ydk = findPackNameForCard(card);
+        String ydk = findPackNameForCard(s, card);
         return ydk == null ? "" : ydk;
     }
 
@@ -650,22 +672,22 @@ public class PackManager implements Closeable {
      * 取异画卡最初发售所属的真实包名：先按自身卡密 {@code card.Code}，查不到再按合并后的
      * {@code card.getCode()}。无 sql 记录时返回 null。
      */
-    private String resolveCardFirstPack(Card card) {
-        String pack = sqlCardFirstPack.get(card.Code);
+    private static String resolveCardFirstPack(Snapshot s, Card card) {
+        String pack = s.sqlCardFirstPack.get(card.Code);
         if (pack == null) {
             int merged = card.getCode();
             if (merged != card.Code) {
-                pack = sqlCardFirstPack.get(merged);
+                pack = s.sqlCardFirstPack.get(merged);
             }
         }
         return pack;
     }
 
     /** 按卡密在 ydk 包成员表里找包名：先自身 {@code card.Code}，再合并后的 {@code card.getCode()}。 */
-    private String findPackNameForCard(Card card) {
-        String pack = findPackNameById(card.Code);
+    private static String findPackNameForCard(Snapshot s, Card card) {
+        String pack = findPackNameById(s, card.Code);
         if (pack == null && card.getCode() != card.Code) {
-            pack = findPackNameById(card.getCode());
+            pack = findPackNameById(s, card.getCode());
         }
         return pack;
     }
@@ -677,7 +699,11 @@ public class PackManager implements Closeable {
      * @return 如果找到匹配项，则返回对应的文件名；否则返回null。
      */
     public String findPackNameById(Integer id) {
-        for (Map.Entry<String, List<Integer>> entry : packList) {
+        return findPackNameById(mSnapshot, id);
+    }
+
+    private static String findPackNameById(Snapshot s, Integer id) {
+        for (Map.Entry<String, List<Integer>> entry : s.packList) {
             if (entry.getValue().contains(id)) {
                 return entry.getKey().substring(0, entry.getKey().lastIndexOf(Constants.YDK_FILE_EX));
             }
@@ -692,8 +718,12 @@ public class PackManager implements Closeable {
      * @return 如果找到匹配项，则返回对应的文件名；否则返回null。
      */
     public List<Integer> findIdsByPackName(String packName) {
+        return findIdsByPackName(mSnapshot, packName);
+    }
+
+    private static List<Integer> findIdsByPackName(Snapshot s, String packName) {
         List<Integer> mList = new ArrayList<>();
-        for (Map.Entry<String, List<Integer>> entry : packList) {
+        for (Map.Entry<String, List<Integer>> entry : s.packList) {
             if (entry.getKey().contains(packName)) {
                 mList.addAll(entry.getValue());
                 return mList;
@@ -708,12 +738,13 @@ public class PackManager implements Closeable {
      * @return 包含给定ID所属的packName下的所有ID的列表。
      */
     public List<Integer> getAllIdsById(Integer id) {
-        String packName = findPackNameById(id);
+        Snapshot s = mSnapshot;
+        String packName = findPackNameById(s, id);
         if (packName == null) {
             Log.w(TAG, "No pack found for ID: " + id);
             return new ArrayList<>();
         }
-        return findIdsByPackName(packName);
+        return findIdsByPackName(s, packName);
     }
     /**
      * 从cardLoader查询收藏的卡片
@@ -756,8 +787,9 @@ public class PackManager implements Closeable {
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("PackList content:\n");
-        for (int i = 0; i < packList.size(); i++) {
-            Map.Entry<String, List<Integer>> entry = packList.get(i);
+        List<Map.Entry<String, List<Integer>>> packs = mSnapshot.packList;
+        for (int i = 0; i < packs.size(); i++) {
+            Map.Entry<String, List<Integer>> entry = packs.get(i);
             sb.append("Entry ").append(i + 1).append(": ").append(entry.getKey()).append(" -> [");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 sb.append(String.join(", ", entry.getValue().stream().map(String::valueOf).toArray(String[]::new)));
