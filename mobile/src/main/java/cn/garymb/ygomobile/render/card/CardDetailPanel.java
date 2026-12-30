@@ -71,7 +71,7 @@ public class CardDetailPanel extends CardDetailPanelMid {
         layout = activity.findViewById(R.id.layout_card_detail);
         panelRoot = activity.findViewById(R.id.layout_card_detail_panel);
         imageFav = activity.findViewById(R.id.image_fav);
-        // 收藏按钮引用注入 binder：星标选中态随当前展示卡绑定刷新
+        // 收藏按钮引用注入 binder：星标显隐/选中态随当前展示卡绑定刷新（无卡时隐藏）
         binder.setFavoriteButton(imageFav);
         btnRelatedCards = activity.findViewById(R.id.btn_related_cards);
         // 初始统一收起为 INVISIBLE（用户规格：不再 GONE，恒定占位避免描述区高度逐卡跳动），

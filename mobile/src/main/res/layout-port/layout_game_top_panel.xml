@@ -27,7 +27,7 @@
             android:orientation="horizontal">
 
             <!-- 收藏按钮（用户规格）：与 dialog_cardinfo 的 image_fav 同款 selector_favorite，
-                 选中态由 CardInfoBinder 随当前展示卡刷新，点击添加/取消收藏 -->
+                 显隐/选中态由 CardInfoBinder 随当前展示卡刷新（无卡时 invisible 占位），点击添加/取消收藏 -->
             <ImageView
                 android:id="@+id/image_fav"
                 android:layout_width="20dp"
@@ -35,7 +35,8 @@
                 android:layout_marginStart="2dp"
                 android:contentDescription="@string/my_favorites"
                 android:scaleType="fitCenter"
-                android:src="@drawable/selector_favorite" />
+                android:src="@drawable/selector_favorite"
+                android:visibility="invisible" />
 
             <!-- 卡名用单行跑马灯文本（AlwaysMarqueeTextView，isFocused 恒 true 不抢焦点）：
                  卡名超长时自动滚动显示完整名称，单行不换行（用户规格：只显示一行）；

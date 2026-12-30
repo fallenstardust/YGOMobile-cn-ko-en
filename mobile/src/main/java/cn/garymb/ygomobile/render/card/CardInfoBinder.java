@@ -147,6 +147,9 @@ class CardInfoBinder {
     private final List<String> spanStringList = new ArrayList<>();
     /** 当前卡已计算的关联卡列表：随卡详绑定刷新，点击按钮时直接复用避免再次全表扫描 */
     private List<Card> lastRelatedCards = Collections.emptyList();
+    /** 已成功落地关联卡结果的卡码（-1=未就绪/已重置）：结果回主线程落地时才写入，
+     *  在途任务被新刷新抢占时不误判为已就绪 */
+    private int relatedLoadedCode = -1;
 
     /** 卡详绑定代际：每次绑定/重置自增，后台任务完成时代际已变即丢弃结果——
      *  连续快速点卡时旧任务不再把过期的高亮/关联卡状态覆盖到新卡上 */
@@ -186,7 +189,7 @@ class CardInfoBinder {
         this.keywordSource = source;
     }
 
-    /** 由 CardDetailPanel.bindViews 注入收藏按钮引用（用于随当前展示卡刷新选中态） */
+    /** 由 CardDetailPanel.bindViews 注入收藏按钮引用（用于随当前展示卡刷新显隐与选中态） */
     void setFavoriteButton(View button) {
         this.btnFavorite = button;
         updateFavoriteButtonState();
@@ -794,10 +797,16 @@ class CardInfoBinder {
         if (tvCardDesc == null || released || executorService.isShutdown()) return;
         // 记录当前展示的卡，供关键词 queryable 判定（唯一命中即当前卡自身则视为不可查）
         currentDisplayCard = cardData;
+        updateFavoriteButtonState();
         final int gen = ++bindGen;
-        spanStringList.clear();
-        lastRelatedCards = Collections.emptyList();
-        updateRelatedButtonVisibility();
+        // 关联卡只取决于卡本身（卡名/字段/主语言描述关键词），与发动标记/呼吸/语言 tab 无关：
+        // 同一张卡重绑（决斗场变化触发的标记刷新、语言切换）保留原结果与按钮显隐，不清空不重算，避免图标闪动
+        final boolean reloadRelated = relatedLoadedCode != cardData.Code;
+        if (reloadRelated) {
+            spanStringList.clear();
+            lastRelatedCards = Collections.emptyList();
+            updateRelatedButtonVisibility();
+        }
         final String desc = cardData.Desc == null ? "" : cardData.Desc;
         // 发动引用集在 UI 线程快照拷贝：账本由通讯/派发线程写入（内部并发安全集合），
         // 后台遍历快照避免与写入交叉；纯卡表展示传空列表则整段标记逻辑短路
@@ -847,9 +856,9 @@ class CardInfoBinder {
                 // 非主语言：对当前语言 desc 做引号高亮（「」/""/“”，可查询判定走多语言
                 // 关键词查询，命中为蓝色可点）；主语言 desc 仍解析一次关键词供关联卡状态复用
                 marked = buildStyledDesc(langDesc != null ? langDesc : "", card, new ArrayList<>());
-                buildStyledDesc(desc, card, keywords);
+                if (reloadRelated) buildStyledDesc(desc, card, keywords);
             }
-            List<Card> related = relatedCards(card, keywords);
+            List<Card> related = reloadRelated ? relatedCards(card, keywords) : null;
             mainHandler.post(() -> {
                 if (released || gen != bindGen || tvCardDesc == null) return;
                 // 多语言 tab 非主语言：描述显示当前语言文本 + 引号高亮（不铺发动标记/呼吸，
@@ -866,10 +875,13 @@ class CardInfoBinder {
                         tvCardDesc.setText(marked);
                         tvCardDesc.setMovementMethod(LinkMovementMethod.getInstance());
                     }
-                    spanStringList.clear();
-                    spanStringList.addAll(keywords);
-                    lastRelatedCards = related;
-                    updateRelatedButtonVisibility();
+                    if (reloadRelated) {
+                        spanStringList.clear();
+                        spanStringList.addAll(keywords);
+                        lastRelatedCards = related;
+                        relatedLoadedCode = card.Code;
+                        updateRelatedButtonVisibility();
+                    }
                     return;
                 }
                 // 标记刷新（plainFirst=false）恰逢长按选中文本：不重设文本（setText 会清空
@@ -889,10 +901,13 @@ class CardInfoBinder {
                 // 重 setText 重建；本文无呼吸段则停环防无谓重绘（showDefault 等入口已各自停）
                 if (ourGlow.isEmpty() && oppGlow.isEmpty()) stopGlowBreath();
                 else startGlowBreath();
-                spanStringList.clear();
-                spanStringList.addAll(keywords);
-                lastRelatedCards = related;
-                updateRelatedButtonVisibility();
+                if (reloadRelated) {
+                    spanStringList.clear();
+                    spanStringList.addAll(keywords);
+                    lastRelatedCards = related;
+                    relatedLoadedCode = card.Code;
+                    updateRelatedButtonVisibility();
+                }
             });
         });
     }
@@ -1798,6 +1813,7 @@ class CardInfoBinder {
         bindGen++;
         spanStringList.clear();
         lastRelatedCards = Collections.emptyList();
+        relatedLoadedCode = -1;
         updateRelatedButtonVisibility();
         updateFavoriteButtonState();
     }
@@ -1811,12 +1827,14 @@ class CardInfoBinder {
         btnRelatedCards.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
     }
 
-    /** 收藏按钮选中态随当前展示卡刷新（对齐 CardDetailMid.setCardInfo 的 mImageFav.setSelected）：
-     *  无当前卡/未知卡（卡码<=0）置未选中 */
+    /** 收藏按钮显隐与选中态随当前展示卡刷新：仅有效卡片详情展示中才 VISIBLE；
+     *  卡背默认态/未知卡（卡码<=0）/面板清空隐藏时 INVISIBLE 占位（不牵动卡名行布局） */
     private void updateFavoriteButtonState() {
         if (btnFavorite == null) return;
         int code = currentCardCode;
-        btnFavorite.setSelected(code > 0 && CardFavorites.get().hasCard(code));
+        boolean show = code > 0 && currentDisplayCard != null;
+        btnFavorite.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+        btnFavorite.setSelected(show && CardFavorites.get().hasCard(code));
     }
 
     /** 收藏按钮点击入口：对当前展示卡添加/取消收藏并同步星标选中态（对齐 CardDetail.doMyFavorites） */
