@@ -51,89 +51,191 @@ task clean(type: Delete) {
 // 生成 APK 增量补丁（.ymp）。新旧包目录在 local.properties 里配置（本机文件，不提交，换电脑各自配）：
 //   incremental.newApkDir=...  新编译/发布包所在目录，默认 mobile/cn/release
 //   incremental.oldApkDir=...  上一版发布包所在目录，默认项目根 previous
-// 目录里各放一个 APK（新包会与 mobile/build/outputs/apk/cn/release 的最新构建比对，取较新者），然后：
-//   ./gradlew makeIncrementalPatch
-// 工具类 cn.garymb.ygomobile.utils.IncrementalPatchTool 由 JavaExec 直接执行，不再依赖 PowerShell。
-// 构建 assembleCnRelease 完成后会自动执行本任务，生成 YGOMobile_<旧版本>_to_<新版本>.ymp 到 incremental.newApkDir。
-// 客户端按 ymp 文件名里的旧版本与当前 versionName 比对，一致才走增量。
+// 注意：给线上用户用的 ymp 必须用 CI 最终对外签名的发布包做旧包与新包，本机 debug/本地签名的包用户装不了。
+// 手动生成：./gradlew makeIncrementalPatch（失败会直接报错）。
+// 目录里各放一个 APK，或用 -PnewApk / -PoldApk 指定；新包有多个时参考 output-metadata.json 与修改时间并打印提示。
+// 构建 assembleCnRelease 完成后会自动尝试生成 YGOMobile_<旧版本>_to_<新版本>.ymp 到 incremental.newApkDir，
+// 自动任务失败（如旧包目录没放/放了多个 APK、新旧 versionCode 未递增）只警告，不会让已打好的 release 构建失败。
+// 客户端按补丁 from 与当前 versionName 比对，一致才走增量；新包 versionCode 必须大于旧包。
 // 如果旧版 APP 只支持补丁格式版本 1，在 local.properties 里加：
 //   incremental.formatVersion=1
 // 也可用 -PfmtVersion=1 临时覆盖；默认 2（zip 成员级差分，补丁更小，仅新版 APP 支持）。
-// 也可以 -PnewApk / -PoldApk 直接指定文件；其余可选参数：patchUrl、from、fromSha256、out、json
+// 其余可选参数：patchUrl（补丁下载地址，不写进 ver_code.json 则增量不可用）、downloadUrl（新完整包下载地址）、
+// from、fromSha256、out、json
+def patchRootDir = rootDir
+def incrementalClasspathPath = rootProject.file(
+        'mobile/build/intermediates/javac/cnRelease/compileCnReleaseJavaWithJavac/classes').absolutePath
+def incrementalCfg = IncrementalPatchArgs.loadConfig(rootDir, [
+        'fmtVersion'  : providers.gradleProperty('fmtVersion').orNull,
+        'newApk'      : providers.gradleProperty('newApk').orNull,
+        'oldApk'      : providers.gradleProperty('oldApk').orNull,
+        'patchUrl'    : providers.gradleProperty('patchUrl').orNull,
+        'downloadUrl' : providers.gradleProperty('downloadUrl').orNull,
+        'from'        : providers.gradleProperty('from').orNull,
+        'fromSha256'  : providers.gradleProperty('fromSha256').orNull,
+        'out'         : providers.gradleProperty('out').orNull,
+        'json'        : providers.gradleProperty('json').orNull
+])
+def patchJavaHomeBin = new File(System.getProperty('java.home'), 'bin')
+def patchJavaExe = new File(patchJavaHomeBin, 'java.exe').isFile()
+        ? new File(patchJavaHomeBin, 'java.exe').absolutePath : new File(patchJavaHomeBin, 'java').absolutePath
+
 tasks.register('makeIncrementalPatch', JavaExec) {
     group = 'ygo'
     description = '生成 APK 增量补丁（JavaExec 执行 IncrementalPatchTool；新旧包目录可用 local.properties 配置）'
-    workingDir rootDir
-
-    def localProps = new Properties()
-    def localPropsFile = rootProject.file('local.properties')
-    if (localPropsFile.exists()) {
-        localPropsFile.withInputStream { stream -> localProps.load(stream) }
-    }
-    def newApkDirProp = localProps.getProperty('incremental.newApkDir', '').trim()
-    def oldApkDirProp = localProps.getProperty('incremental.oldApkDir', '').trim()
-    def fmtVersionProp = localProps.getProperty('incremental.formatVersion', '').trim()
-    def newApkDir = file(newApkDirProp ? newApkDirProp : 'mobile/cn/release')
-    def oldApkDir = file(oldApkDirProp ? oldApkDirProp : 'previous')
-    def bundleDir = file('mobile/build/outputs/apk/cn/release')
-    def newApk = providers.gradleProperty('newApk').orNull
-    def oldApk = providers.gradleProperty('oldApk').orNull
-    def patchUrl = providers.gradleProperty('patchUrl').orNull
-    def from = providers.gradleProperty('from').orNull
-    def fromSha256 = providers.gradleProperty('fromSha256').orNull
-    def out = providers.gradleProperty('out').orNull
-    def json = providers.gradleProperty('json').orNull
-    // -PfmtVersion 优先于 local.properties 里的 incremental.formatVersion
-    def fmtVersion = providers.gradleProperty('fmtVersion').getOrElse(fmtVersionProp)
+    workingDir patchRootDir
 
     //工具类在 mobile 的 Java 源码里：先编译，再用编译输出作为 classpath 运行
     dependsOn ':mobile:compileCnReleaseJavaWithJavac'
-    classpath = files(project(':mobile').layout.buildDirectory.dir(
-            'intermediates/javac/cnRelease/compileCnReleaseJavaWithJavac/classes'))
+    classpath = files(incrementalClasspathPath)
     mainClass = 'cn.garymb.ygomobile.utils.IncrementalPatchTool'
     //工具的中文日志按 UTF-8 输出，Android Studio 的 Gradle 控制台按 UTF-8 解码，不会乱码
     jvmArgs '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8'
 
     doFirst {
-        def newFile = newApk
-        if (!newFile) {
-            //新包：配置目录与 assemble 输出都看一眼，取最后修改的（构建自动触发时用刚构建的那个）
-            def apks = []
-            apks += newApkDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []
-            apks += bundleDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []
-            if (!apks) {
-                throw new GradleException("没有 -PnewApk，且 ${newApkDir} 与 ${bundleDir} 里都没有 APK：把新编译的 APK 放进去，或在 local.properties 配置 incremental.newApkDir")
-            }
-            newFile = apks.max { it.lastModified() }.absolutePath
-            println "使用新包：${newFile}"
+        setArgs(IncrementalPatchArgs.resolve(patchRootDir, true, incrementalCfg))
+    }
+}
+
+// assembleCnRelease 完成后自动调用的软失败版本：补丁生成失败只警告，不影响已构建成功的 APK
+tasks.register('autoMakeIncrementalPatch', Exec) {
+    group = 'ygo'
+    description = 'assembleCnRelease 后自动生成增量补丁（失败仅警告，不使构建失败）'
+    dependsOn ':mobile:compileCnReleaseJavaWithJavac'
+    workingDir patchRootDir
+    ignoreExitValue = true
+
+    doFirst {
+        def toolArgs = IncrementalPatchArgs.resolve(patchRootDir, false, incrementalCfg)
+        if (toolArgs == null) {
+            //条件不满足跳过：跑个立即成功的命令占位，不触发非 0 退出码
+            commandLine patchJavaExe, '-version'
+        } else {
+            commandLine ([patchJavaExe, '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8',
+                          '-cp', incrementalClasspathPath,
+                          'cn.garymb.ygomobile.utils.IncrementalPatchTool'] + toolArgs)
         }
-        def oldFile = oldApk
-        if (!oldFile) {
-            def olds = oldApkDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') }
-            if (!olds) {
-                throw new GradleException("没有 -PoldApk，且旧包目录 ${oldApkDir} 里没有 APK：把上一版发布包放进去，或在 local.properties 配置 incremental.oldApkDir")
-            }
-            if (olds.size() > 1) {
-                throw new GradleException("${oldApkDir} 里有多个 APK，请用 -PoldApk=路径 指定：${olds*.name}")
-            }
-            oldFile = olds[0].absolutePath
-            println "使用旧包：${oldFile}"
+    }
+    doLast {
+        def result = executionResult.orNull
+        if (result != null && result.exitValue != 0) {
+            logger.warn("自动生成增量包未完成（退出码 ${result.exitValue}，不影响已生成的 release APK）")
         }
-        //工具类按文件名解析版本、生成 YGOMobile_<旧版本>_to_<新版本>.ymp，并写同名 .json
-        def toolArgs = ['--old', oldFile, '--new', newFile, '--out-dir', newApkDir.absolutePath]
-        if (fmtVersion) toolArgs += ['--format-version', fmtVersion]
-        if (out) toolArgs += ['--out', file(out).absolutePath]
-        if (json) toolArgs += ['--json', file(json).absolutePath]
-        if (patchUrl) toolArgs += ['--patch-url', patchUrl]
-        if (from) toolArgs += ['--from', from]
-        if (fromSha256) toolArgs += ['--from-sha256', fromSha256]
-        setArgs(toolArgs)
     }
 }
 
 // 构建 cn release 完成后自动生成 .ymp（不需要时单独运行 makeIncrementalPatch 即可）
 gradle.projectsEvaluated {
     project(':mobile').tasks.matching { it.name == 'assembleCnRelease' }.configureEach { task ->
-        task.finalizedBy rootProject.tasks.named('makeIncrementalPatch')
+        task.finalizedBy rootProject.tasks.named('autoMakeIncrementalPatch')
+    }
+}
+
+// 增量包任务的参数与选包逻辑（独立静态方法，避免任务执行闭包捕获脚本对象导致配置缓存报错）
+class IncrementalPatchArgs {
+    static Map loadConfig(File rootDir, Map overrides) {
+        def localProps = new Properties()
+        def localPropsFile = new File(rootDir, 'local.properties')
+        if (localPropsFile.exists()) {
+            localPropsFile.withInputStream { stream -> localProps.load(stream) }
+        }
+        def newApkDirProp = localProps.getProperty('incremental.newApkDir', '').trim()
+        def oldApkDirProp = localProps.getProperty('incremental.oldApkDir', '').trim()
+        def fmtVersionProp = localProps.getProperty('incremental.formatVersion', '').trim()
+        def cfg = [
+                newApkDir : absFile(rootDir, newApkDirProp ? newApkDirProp : 'mobile/cn/release'),
+                oldApkDir : absFile(rootDir, oldApkDirProp ? oldApkDirProp : 'previous'),
+                bundleDir : absFile(rootDir, 'mobile/build/outputs/apk/cn/release'),
+                fmtVersion: overrides.fmtVersion ?: fmtVersionProp
+        ]
+        ['newApk', 'oldApk', 'patchUrl', 'downloadUrl', 'from', 'fromSha256', 'out', 'json'].each { k ->
+            cfg[k] = overrides[k]
+        }
+        return cfg
+    }
+
+    static File absFile(File rootDir, Object path) {
+        if (path == null) return null
+        File f = new File(path.toString())
+        return f.isAbsolute() ? f : new File(rootDir, f.path)
+    }
+
+    /** 读目录下 output-metadata.json 声明的 APK（AGP 输出目录的权威产物名） */
+    static File declaredApkOf(File dir) {
+        def meta = new File(dir, 'output-metadata.json')
+        if (!dir.isDirectory() || !meta.isFile()) return null
+        try {
+            def parsed = new groovy.json.JsonSlurper().parse(meta, 'UTF-8')
+            for (el in (parsed?.elements ?: [])) {
+                if (el?.outputFile) {
+                    def f = new File(dir, el.outputFile.toString())
+                    if (f.isFile()) return f
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null
+    }
+
+    /** strict=true：手动任务，有问题抛 GradleException；strict=false：自动任务，返回 null 表示本次跳过 */
+    static List<String> resolve(File rootDir, boolean strict, Map cfg) {
+        Closure<String> failOrSkip = { String msg ->
+            if (strict) throw new GradleException(msg)
+            println "跳过自动生成增量包：${msg}"
+            return null
+        }
+        File newFile = cfg.newApk ? absFile(rootDir, cfg.newApk) : null
+        if (newFile != null) {
+            if (!newFile.isFile()) return failOrSkip("-PnewApk 指定的文件不存在：${cfg.newApk}")
+        } else {
+            def dirApks = cfg.newApkDir.isDirectory() ? (cfg.newApkDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []) : []
+            def bundleApks = cfg.bundleDir.isDirectory() ? (cfg.bundleDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []) : []
+            def candidates = []
+            def seenPaths = new HashSet<String>()
+            for (f in (dirApks + bundleApks)) {
+                if (seenPaths.add(f.absolutePath)) candidates << f
+            }
+            if (!candidates) {
+                return failOrSkip("没有 -PnewApk，且 ${cfg.newApkDir} 与 ${cfg.bundleDir} 里都没有 APK：把新编译/发布的 APK 放进去，或在 local.properties 配置 incremental.newApkDir")
+            }
+            def dirMetaApk = declaredApkOf(cfg.newApkDir)
+            if (dirApks.size() > 1 && dirMetaApk != null) {
+                newFile = dirMetaApk
+                println "新包目录里有多个 APK，采用 output-metadata.json 声明的包：${newFile}"
+            } else {
+                def bundleMetaPath = declaredApkOf(cfg.bundleDir)?.absolutePath
+                //修改时间最新的优先；时间相同优先取 assemble 输出目录声明的那个
+                newFile = candidates.max { f -> (f.lastModified() * 10L) + (f.absolutePath == bundleMetaPath ? 1L : 0L) }
+                if (dirApks.size() > 1) {
+                    println "提示：${cfg.newApkDir} 里有多个 APK，本次按修改时间选了 ${newFile.name}；如需指定请用 -PnewApk=路径"
+                }
+            }
+        }
+        println "使用新包：${newFile.absolutePath}"
+
+        File oldFile = cfg.oldApk ? absFile(rootDir, cfg.oldApk) : null
+        if (oldFile != null) {
+            if (!oldFile.isFile()) return failOrSkip("-PoldApk 指定的文件不存在：${cfg.oldApk}")
+        } else {
+            def olds = cfg.oldApkDir.isDirectory() ? (cfg.oldApkDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []) : []
+            if (!olds) {
+                return failOrSkip("没有 -PoldApk，且旧包目录 ${cfg.oldApkDir} 里没有 APK：把上一版发布包放进去，或在 local.properties 配置 incremental.oldApkDir")
+            }
+            if (olds.size() > 1) {
+                return failOrSkip("${cfg.oldApkDir} 里有多个 APK，请用 -PoldApk=路径 指定：${olds*.name}")
+            }
+            oldFile = olds[0]
+        }
+        println "使用旧包：${oldFile.absolutePath}"
+
+        def toolArgs = ['--old', oldFile.absolutePath, '--new', newFile.absolutePath, '--out-dir', cfg.newApkDir.absolutePath]
+        if (cfg.fmtVersion) toolArgs += ['--format-version', cfg.fmtVersion.toString()]
+        if (cfg.out) toolArgs += ['--out', absFile(rootDir, cfg.out).absolutePath]
+        if (cfg.json) toolArgs += ['--json', absFile(rootDir, cfg.json).absolutePath]
+        if (cfg.patchUrl) toolArgs += ['--patch-url', cfg.patchUrl.toString()]
+        if (cfg.downloadUrl) toolArgs += ['--download-url', cfg.downloadUrl.toString()]
+        if (cfg.from) toolArgs += ['--from', cfg.from.toString()]
+        if (cfg.fromSha256) toolArgs += ['--from-sha256', cfg.fromSha256.toString()]
+        return toolArgs
     }
 }

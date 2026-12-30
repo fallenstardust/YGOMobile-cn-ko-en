@@ -231,7 +231,8 @@ public final class IncrementalPatchTool {
             throw new IllegalArgumentException("--format-version 允许 1 或 2，收到 " + formatVersion);
         }
         boolean verify = !opts.containsKey("--no-verify");
-        String patchUrl = opts.getOrDefault("--patch-url", "");
+        String patchUrl = opts.getOrDefault("--patch-url", "").trim();
+        String downloadUrl = opts.getOrDefault("--download-url", "").trim();
         File json = opts.containsKey("--json") ? new File(opts.get("--json"))
                 : new File(out.getAbsolutePath() + ".json");
 
@@ -255,13 +256,19 @@ public final class IncrementalPatchTool {
             verifyPatch(oldApk, out, r);
             System.out.println("自检通过：补丁还原出的包与新包逐字节一致");
         }
-        if (writeJson(json, from, version, patchUrl, out, r)) {
-            System.out.println("incremental JSON 已写入 " + json);
+        if (patchUrl.isEmpty()) {
+            System.out.println("警告：未指定 --patch-url，JSON 里的 patch 为空，客户端会忽略增量直接下完整包；"
+                    + "补丁上传后请填上地址，或生成时加 -PpatchUrl=<补丁下载地址>");
+        }
+        String jsonText = verCodeJson(from, version, patchUrl, downloadUrl, r);
+        if (writeJson(json, jsonText)) {
+            System.out.println("增量 JSON 已写入 " + json);
         }
         System.out.println("完成，用时 " + (System.currentTimeMillis() - start) + " ms");
         System.out.println();
-        System.out.println("把补丁上传后，在 ver_code.json 里加上（与 versionname、download_link 同级）：");
-        System.out.println(incrementalJson(from, version, patchUrl, out, r));
+        System.out.println("下面是 ver_code.json 的增量相关字段（应用内更新弹窗要求 versionname 比本机新、"
+                + "download_link 数组非空；并入现有 ver_code.json 时请保留/合并原有字段）：");
+        System.out.println(jsonText);
     }
 
     private static void printUsage() {
@@ -276,8 +283,9 @@ public final class IncrementalPatchTool {
         System.out.println("  --format-version <1|2>  补丁格式版本，默认 2。");
         System.out.println("                      1=纯块差分（旧版 APP 也能应用）；2=zip 成员级差分（更小，仅新版 APP 支持）");
         System.out.println("  --from-sha256 <哈希> 预期旧包 sha256，不一致直接报错");
-        System.out.println("  --patch-url <地址>  补丁上传后的下载地址，写进 JSON");
-        System.out.println("  --json <文件>       incremental JSON，默认 <补丁>.json");
+        System.out.println("  --patch-url <地址>  补丁上传后的下载地址，写进 JSON 的 incremental.patch");
+        System.out.println("  --download-url <地址> 新完整包下载地址，写进 JSON 的 download_link 数组");
+        System.out.println("  --json <文件>       ver_code.json 片段 JSON，默认 <补丁>.json");
         System.out.println("  --no-verify         生成后不做还原自检（默认做）");
         System.out.println();
         System.out.println("APK 里 stored 存放的 zip 资产（pics.zip、scripts.zip）会按成员级差分：");
@@ -903,22 +911,27 @@ public final class IncrementalPatchTool {
 
     // ---------------------------------------------------------------- 输出与参数
 
-    private static boolean writeJson(File json, String from, String version, String patchUrl, File patch, Report r)
-            throws IOException {
+    private static boolean writeJson(File json, String content) throws IOException {
         File parent = json.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             System.err.println("建不了 " + parent + "，不写 JSON");
             return false;
         }
         try (OutputStream out = new FileOutputStream(json)) {
-            out.write(incrementalJson(from, version, patchUrl, patch, r).getBytes("UTF-8"));
+            out.write(content.getBytes(StandardCharsets.UTF_8));
         }
         return true;
     }
 
-    private static String incrementalJson(String from, String version, String patchUrl, File patch, Report r) {
+    /** 输出可直接对照并入 ver_code.json 的 JSON：versionname、新包整包 sha256、incremental，给了下载地址时附 download_link */
+    private static String verCodeJson(String from, String version, String patchUrl, String downloadUrl, Report r) {
         StringBuilder sb = new StringBuilder();
         sb.append("{\n");
+        sb.append("    \"versionname\": \"").append(escape(version)).append("\",\n");
+        sb.append("    \"sha256\": \"").append(r.newSha256).append("\",\n");
+        if (!downloadUrl.isEmpty()) {
+            sb.append("    \"download_link\": [\"").append(escape(downloadUrl)).append("\"],\n");
+        }
         sb.append("    \"incremental\": {\n");
         sb.append("        \"from\": \"").append(escape(from)).append("\",\n");
         sb.append("        \"from_sha256\": \"").append(r.oldSha256).append("\",\n");
@@ -927,10 +940,6 @@ public final class IncrementalPatchTool {
         sb.append("        \"patch_size\": ").append(r.patchSize).append("\n");
         sb.append("    }\n");
         sb.append("}");
-        if (!version.isEmpty() || !from.isEmpty()) {
-            //只打到控制台，JSON 文件里不能有注释
-            System.out.println("// 目标版本 " + version + "，补丁文件 " + patch.getName());
-        }
         return sb.toString();
     }
 
