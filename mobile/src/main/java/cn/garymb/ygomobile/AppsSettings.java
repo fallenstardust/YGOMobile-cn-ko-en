@@ -71,7 +71,6 @@ import cn.garymb.ygomobile.core.IrrlichtBridge;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.settings.SharedPreferencesPlus;
 import cn.garymb.ygomobile.utils.DeckUtil;
-import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.PuzzleUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
@@ -344,10 +343,7 @@ public class AppsSettings extends AppsSettingsBase {
 
         cleanupLegacyScriptsDir(new File(root, Constants.CORE_SCRIPT_PATH), assets);
 
-        File fonts = new File(root, Constants.FONT_DIRECTORY);
-        if (fonts.isDirectory()) {
-            FileUtils.delFile(fonts.getAbsolutePath());
-        }
+        //字体已改为 asset 直读，不再无条件删除用户 fonts 目录，避免误删用户自备字体
         File pack = new File(root, Constants.CORE_PACK_PATH);
         if (pack.isDirectory()) {
             String[] names = pack.list();
