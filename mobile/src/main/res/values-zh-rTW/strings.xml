@@ -442,7 +442,7 @@
     <string name="edit_your_message">輸入聊天內容</string>
     <string name="login_succeed">登入成功</string>
     <string name="reChatJoining">連線斷開，重新登入中……</string>
-    <string name="settings_data_language">切換資料語言</string>
+    <string name="settings_data_language">切換首選語言</string>
     <string name="settings_key_words_split">多關鍵字搜尋（空格隔開）</string>
     <string name="settings_data_language_about">切換ygopro介面和效果說明文字等的語言</string>
     <string name="tip_card_info_diff">軟體未收錄此卡。請嘗試更新軟體，或檢視擴充卡包中是否有此卡。</string>

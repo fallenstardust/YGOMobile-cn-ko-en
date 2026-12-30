@@ -463,7 +463,7 @@
     <string name="edit_your_message">메시지를 입력하십시오</string>
     <string name="login_succeed">대화방에 로그인되었습니다</string>
     <string name="reChatJoining">다시 로그인 중\.\.\.</string>
-    <string name="settings_data_language">언어</string>
+    <string name="settings_data_language">선호 언어</string>
     <string name="settings_key_words_split">다중 키워드 검색 (공백으로 구분)</string>
     <string name="settings_data_language_about">YGOPro UI와 카드 데이터베이스 언어 변경</string>
     <string name="find_in_page">" 발견:"</string>

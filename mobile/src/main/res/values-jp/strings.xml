@@ -433,7 +433,7 @@
     <string name="edit_your_message">メッセージを入力してください</string>
     <string name="login_succeed">ログイン成功</string>
     <string name="reChatJoining">接続は切断された、再接続中……</string>
-    <string name="settings_data_language">言語を変更します</string>
+    <string name="settings_data_language">優先言語</string>
     <string name="settings_data_language_about">YGOPROのUI、説明文やテキストを切り替えます</string>
     <string name="tip_card_info_diff">未確認カードです。ソフトを更新してくださいまたは非公式データを更新してください。</string>
     <string name="tip_deckInfo_isNot_completeDeck">デッキ解析異常、オフィシャルパスコードに変更してください</string>

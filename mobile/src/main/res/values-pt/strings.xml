@@ -428,7 +428,7 @@
     <string name="edit_your_message">Digite sua mensagem</string>
     <string name="login_succeed">Login bem-sucedido</string>
     <string name="reChatJoining">Voltar a fazer login...</string>
-    <string name="settings_data_language">Escolher Idioma</string>
+    <string name="settings_data_language">Idioma preferido</string>
     <string name="settings_data_language_about">Mudar o idioma da interface do usuário do YGOMobile e do banco de dados das cartas</string>
     <string name="tip_card_info_diff">Esta carta não está incluída no YGOMobile. Tente atualizar o YGOMobile ou verifique se a carta está disponível no pacote de cartas de expansão.</string>
     <string name="tip_deckInfo_isNot_completeDeck">O deck atual está sendo analisado de forma anormal e faremos todo o possível para convertê-lo em cartas existentes.</string>
