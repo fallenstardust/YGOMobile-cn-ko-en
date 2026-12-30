@@ -311,7 +311,7 @@ public class AnnounceCardDialog {
         int tryCode = parseVal(pname);
         if (tryCode > 0) {
             Card cd = cardManager.getAllCards().get(tryCode);
-            if (cd != null && !apart && isPreReleaseTwin(cd)) {
+            if (cd != null && !apart && PreReleaseCodes.isTwin(cd)) {
                 cd = cardManager.getAllCards().get(cd.Alias);
             }
             if (cd != null && isDeclarable(cd)) {
@@ -368,7 +368,7 @@ public class AnnounceCardDialog {
 
     /** 不列出的同名卡 */
     private boolean isAlias(Card cd) {
-        return cd.Alias != 0 && !(apart && isPreReleaseTwin(cd));
+        return cd.Alias != 0 && !(apart && PreReleaseCodes.isTwin(cd));
     }
 
     private List<Card> twinsOf(Card cd) {
@@ -378,18 +378,13 @@ public class AnnounceCardDialog {
             android.util.SparseArray<Card> all = DataManager.get().getCardManager().getAllCards();
             for (int code : PreReleaseCodes.get().both().keySet()) {
                 Card twin = all.get(code);
-                if (twin != null && isPreReleaseTwin(twin)) {
+                if (twin != null && PreReleaseCodes.isTwin(twin)) {
                     twins.computeIfAbsent(twin.Alias, k -> new ArrayList<>()).add(twin);
                 }
             }
         }
         List<Card> result = twins.get(cd.Code);
         return result == null ? Collections.emptyList() : result;
-    }
-
-    /** 该先行卡的正式卡也在卡库中，被视为它的同名卡（见 {@link PreReleaseCodes#nameCards}） */
-    private static boolean isPreReleaseTwin(Card cd) {
-        return cd.Alias != 0 && PreReleaseCodes.get().officialHere(cd.Code) == cd.Alias;
     }
 
     /** 对齐 BufferIO::GetVal：十进制或 0x 前缀十六进制转卡号，失败返回 0 */

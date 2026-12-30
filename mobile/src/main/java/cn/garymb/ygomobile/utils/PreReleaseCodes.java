@@ -8,6 +8,7 @@ import static cn.garymb.ygomobile.utils.ComparisonTableUtil.oldIDsArray;
 import android.util.SparseArray;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -15,6 +16,7 @@ import java.util.TreeMap;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.hutool.core.util.ArrayUtil;
+import ocgcore.CardManager;
 import ocgcore.DataManager;
 import ocgcore.data.Card;
 
@@ -39,8 +41,14 @@ public final class PreReleaseCodes {
     public static CardCodes get() {
         CardCodes codes = sCodes;
         if (codes == null) {
-            codes = new CardCodes(table(), PreReleaseCodes::isRealCard);
-            sCodes = codes;
+            // 与 setOnline 同一把锁：否则它换表的同时，这里会把按旧表建的又存回去
+            synchronized (PreReleaseCodes.class) {
+                codes = sCodes;
+                if (codes == null) {
+                    codes = new CardCodes(table(), PreReleaseCodes::isRealCard);
+                    sCodes = codes;
+                }
+            }
         }
         return codes;
     }
@@ -135,14 +143,30 @@ public final class PreReleaseCodes {
     /**
      * 卡库中先行卡与它的正式卡同时存在时，先行卡在规则上视为正式卡的同名卡：
      * 合计投入张数、同受禁限卡表限制，宣言卡名时只列出正式卡。
+     * 只在 CardManager 的锁内调用。
      */
     public static void nameCards(SparseArray<Card> cards) {
+        // 上一次的先还原：在线对照表可能撤回或改正了条目
+        for (Map.Entry<Card, Integer> e : NAMED.entrySet()) {
+            e.getKey().Alias = e.getValue();
+        }
+        NAMED.clear();
         // Type 为 0 的是查不到的卡号留下的存根卡，不算有这张卡
         CardCodes codes = new CardCodes(table(), code -> cards.get(code) != null && cards.get(code).Type != 0);
         for (Map.Entry<Integer, Integer> e : codes.both().entrySet()) {
             Card official = cards.get(e.getValue());
-            cards.get(e.getKey()).Alias = official.Alias > 0 ? official.Alias : official.Code;
+            Card temporary = cards.get(e.getKey());
+            NAMED.put(temporary, temporary.Alias);
+            temporary.Alias = official.Alias > 0 ? official.Alias : official.Code;
         }
+    }
+
+    /** {@link #nameCards} 改过的先行卡 -> 它原来的 Alias */
+    private static final Map<Card, Integer> NAMED = new IdentityHashMap<>();
+
+    /** 该先行卡的正式卡也在卡库中，被 {@link #nameCards} 视为它的同名卡 */
+    public static boolean isTwin(Card card) {
+        return card.Alias != 0 && get().officialHere(card.Code) == card.Alias;
     }
 
     /** 先行号 -> 正式号，不论本机有没有这些卡 */
@@ -173,7 +197,11 @@ public final class PreReleaseCodes {
 
     /** CardManager.getCard 对查不到的卡号会缓存 Type 为 0 的存根卡，不算有这张卡 */
     private static boolean isRealCard(int code) {
-        Card card = DataManager.get().getCardManager().getAllCards().get(code);
-        return card != null && card.Type != 0;
+        CardManager cardManager = DataManager.get().getCardManager();
+        // 网络线程也会问，而 getCard 会往同一张表里添存根卡
+        synchronized (cardManager) {
+            Card card = cardManager.getAllCards().get(code);
+            return card != null && card.Type != 0;
+        }
     }
 }

@@ -840,7 +840,8 @@ abstract class PlayerWaitingDialogBase {
                 if (line.equalsIgnoreCase("!side")) { section = 3; continue; }
                 if (line.startsWith("#")) continue;
                 try {
-                    int code = Integer.parseInt(line);
+                    // 本机没有的卡号换成同一张卡的另一个，与组卡界面读出的一致：换副卡组时要能显示，也要能按它重置
+                    int code = PreReleaseCodes.known(Integer.parseInt(line));
                     switch (section) {
                         case 1: main.add(code); break;
                         case 2: extra.add(code); break;
