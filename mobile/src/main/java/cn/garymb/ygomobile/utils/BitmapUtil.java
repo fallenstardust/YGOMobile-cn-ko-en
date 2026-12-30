@@ -30,6 +30,7 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
@@ -92,10 +93,13 @@ public class BitmapUtil {
             if (!ok || tmp.length() <= 0)
                 return false;
             if (Build.VERSION.SDK_INT >= 26) {
-                Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            } else if (!tmp.renameTo(f)) {
-                if (f.exists() && !f.delete())
-                    return false;
+                try {
+                    Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } else {
+                //rename 失败直接返回失败并保留原图，绝不先删除原文件再重试
                 return tmp.renameTo(f);
             }
             return true;
