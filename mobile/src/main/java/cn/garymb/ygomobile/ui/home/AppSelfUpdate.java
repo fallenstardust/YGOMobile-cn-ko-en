@@ -1632,16 +1632,32 @@ public final class AppSelfUpdate {
 
     private static void importPatchRun(Context app, Uri uri, @Nullable File downloadedFile, ImportListener listener) {
         File scratch = importScratchDir(app);
-        File patch = new File(scratch, "import.ymp");
-        File tmp = new File(scratch, "import.tmp.apk");
+        //scratch 里可能正放着网页刚下载的 downloadedFile：只清上次残留的 work-* 子目录，绝不清整个 scratch
+        File workDir = new File(scratch, "work-" + System.currentTimeMillis());
+        File tmp = new File(workDir, "import.tmp.apk");
         File dir = cacheDir(app);
         try {
-            //上次可能被杀在中间：整个临时目录先清一遍再建
-            FileUtils.deleteDir(scratch);
-            if (!scratch.mkdirs()) {
-                throw new FailedException("建不了导入临时目录 " + scratch);
+            if (scratch.isDirectory()) {
+                File[] stale = scratch.listFiles();
+                if (stale != null) {
+                    for (File f : stale) {
+                        if (f.isDirectory() && f.getName().startsWith("work-")) {
+                            FileUtils.deleteDir(f);
+                        }
+                    }
+                }
             }
-            copyUri(app, uri, patch);
+            if (!workDir.mkdirs()) {
+                throw new FailedException("建不了导入临时目录 " + workDir);
+            }
+            //网页下载的临时包已在 scratch 里且归本流程用完删除，直接读它；外部 uri 才复制进私有 workDir
+            File patch;
+            if (downloadedFile != null && downloadedFile.isFile()) {
+                patch = downloadedFile;
+            } else {
+                patch = new File(workDir, "import.ymp");
+                copyUri(app, uri, patch);
+            }
             if (patch.length() <= 0) {
                 throw new FailedException("选择的升级包是空的");
             }
@@ -1691,7 +1707,7 @@ public final class AppSelfUpdate {
             String reason = ResumableDownload.describe(e);
             importPost(listener, () -> listener.onFailed(reason));
         } finally {
-            FileUtils.deleteDir(scratch);
+            FileUtils.deleteDir(workDir);
             deleteSource(downloadedFile);
         }
     }
