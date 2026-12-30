@@ -190,9 +190,10 @@ public abstract class DeckManagerFragmentSearch extends DeckManagerFragmentDeck 
 
     @Subscribe(threadMode = ThreadMode.MAIN)
     public void onCardFavoriteChanged(CardFavoriteChangedEvent event) {
-        // 收藏夹增删后（任何入口）：收藏列表显示中则重新拉取并按当前排序规则重排、重建分段
-        if (mCardSearcher != null && mCardSearcher.isShowFavorite()) {
-            mCardSearcher.showFavorites(false);
+        // 收藏夹增删后（任何入口）：收藏列表显示中则重新拉取并按当前排序规则重排、重建分段；
+        // 不走 showFavorites（其内部 onSearchStart 会 hideDrawers 收起结果抽屉），isHide=true 只填数据不动抽屉显隐
+        if (mCardSearcher != null && mCardSearcher.isShowFavorite() && mCardLoader != null) {
+            onSearchResult(CardFavorites.get().getCards(mCardLoader), true);
         }
     }
 
