@@ -1,10 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using WindBot.Game;
 using WindBot.Game.AI;
-using YGOSharp.OCGWrapper;
 
 namespace WindBot
 {
@@ -25,34 +23,10 @@ namespace WindBot
         // Android 资源根目录；为空时按桌面端相对路径查找
         internal static string AssetPath;
 
-        /// <summary>
-        /// 初始化卡片数据库。
-        /// <param name="databasePaths"/>
-        /// 接受分号（;）分隔的多个 cdb 绝对路径列表，按数组顺序低→高优先级加载（后入库同 ID 覆盖先入库）。
-        /// 单个文件路径也可（只有一个元素的列表）保持与旧接口兼容。
-        /// </summary>
-        public static void InitDatas(string databasePaths)
+        // 初始化人机牌组注册表；卡片数据由 Java 读库后以快照推送（UpdateFromSnapshot）。
+        public static void InitDatas()
         {
             DecksManager.Init();
-            // 按分号分割并解析为绝对路径；过滤不存在的文件
-            var validPaths = new List<string>();
-            foreach (string raw in databasePaths.Split(';', StringSplitOptions.RemoveEmptyEntries))
-            {
-                string trimmed = raw.Trim();
-                if (trimmed.Length == 0) continue;
-                string absolute = Path.GetFullPath(trimmed);
-                if (File.Exists(absolute))
-                    validPaths.Add(absolute);
-                else
-                    // 不用 DebugWriteLine（整体 #if DEBUG，Release AOT 包里为空）：跳过了哪个 cdb 必须可见
-                    Logger.WriteLine("InitDatas: skip missing cdb " + absolute);
-            }
-            if (validPaths.Count == 0)
-            {
-                Logger.WriteErrorLine("Can't find any cards database file in: " + databasePaths, null);
-                throw new FileNotFoundException("Can't find any cards database file: " + databasePaths);
-            }
-            NamedCardsManager.Init(validPaths.ToArray());
         }
 
         /// <summary>单个机器人实例的主循环（行为与上游 Program.Run 一致）。</summary>

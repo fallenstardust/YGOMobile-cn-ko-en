@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.loader.CardLoader;
+import cn.garymb.ygomobile.windbot.WindBotNative;
 import ocgcore.data.Card;
 import ocgcore.enums.CardLocation;
 
@@ -111,8 +112,9 @@ public class DataManager {
                 mStringManager.load();
                 mPackManager.load();
                 mLimitManager.load();
-                // 在 mLoaded=true 与 notifyAll 前同步推送卡快照，awaitLoaded 即可兼作引擎卡表就绪闸门
+                // 在 mLoaded=true 与 notifyAll 前同步推送卡快照，awaitLoaded 即可兼作引擎与 WindBot 卡表就绪闸门
                 pushCardSnapshotToEngine();
+                pushCardSnapshotToWindBot();
                 mLoaded = true;
             } else {
                 // 主库失败：CardManager 未发布新表，保留上次可用数据；若此前从未成功加载则保持未就绪，
@@ -188,6 +190,34 @@ public class DataManager {
         boolean ok = OcgDuelEngine.setCardTable(snapshot.data);
         if (!ok) {
             Log.w(TAG, "push card snapshot to engine failed, gen=" + snapshot.generation);
+        }
+        return ok;
+    }
+
+    // 供 WindBot 初始化与拉起前兜底：未加载则先同步加载，再确保 WindBot 卡表已应用当前最新快照
+    public boolean ensureWindBotCardsPushed() {
+        synchronized (loadLock) {
+            if (!mLoaded && !load(false)) {
+                return false;
+            }
+            return pushCardSnapshotToWindBot();
+        }
+    }
+
+    private boolean pushCardSnapshotToWindBot() {
+        if (!WindBotNative.isAvailable()) {
+            return false;
+        }
+        CardSnapshot snapshot = mCardManager.getCardSnapshot();
+        if (snapshot == null) {
+            return false;
+        }
+        if (WindBotNative.getCardGeneration() == snapshot.generation) {
+            return true;
+        }
+        boolean ok = WindBotNative.updateCards(snapshot.data);
+        if (!ok) {
+            Log.w(TAG, "push card snapshot to windbot failed, gen=" + snapshot.generation);
         }
         return ok;
     }

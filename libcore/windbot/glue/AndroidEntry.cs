@@ -10,13 +10,7 @@ using YGOSharp.OCGWrapper;
 
 namespace WindBot
 {
-    /// <summary>
-    /// Android 宿主入口（属于 YGOMobile，不属于 windbot 标准库）。
-    /// 行为对齐 mercury233/libWindBot 的 Embeddinator 包装层：
-    /// InitAndroid 初始化牌组注册表、卡片数据库与 bot.conf，
-    /// RunAndroid 解析 YGOMobile 传入的 Key=Value 参数（支持 Random=flag）后拉起机器人线程。
-    /// 由 JNI 导出调用，Java 侧见 cn.garymb.ygomobile.windbot.WindBotNative。
-    /// </summary>
+    // Android 宿主入口：InitAndroid 初始化牌组注册表与 bot.conf，UpdateCards 立即原子换卡表（不受运行中 bot 限制），RunAndroid 拉起机器人线程。
     public static class AndroidEntry
     {
         private sealed class BotEntry
@@ -32,7 +26,7 @@ namespace WindBot
         private static int _activeBots;
 
         /// <summary>返回 0 成功，2 有 bot 线程运行中跳过本次重初始化。</summary>
-        public static int InitAndroid(IntPtr env, IntPtr assetManager, string assetPath, string databasePath,
+        public static int InitAndroid(IntPtr env, IntPtr assetManager, string assetPath,
             string confPath)
         {
             lock (_syncRoot)
@@ -43,17 +37,29 @@ namespace WindBot
                     Logger.WriteLine("Skip WindBot reinit: " + _activeBots + " bot thread(s) running");
                     return 2;
                 }
-                // Config 静态类已设置默认值，Android 端不使用 useExternalSettings 故无需初始化。
-                // 如将来需修改部分默认配置，可直接在此设置 `Config.<property> = <value>`。
                 Program.AssetPath = assetPath;
                 AndroidAssets.Init(env, assetManager);
-                Program.InitDatas(databasePath);
+                Program.InitDatas();
                 ReadBots(confPath);
             }
             Logger.WriteLine("WindBot Android initialized. Assets=" + assetPath
-                + ", AssetManager=" + AndroidAssets.IsReady
-                + ", Database=" + databasePath + ", BotConf=" + confPath);
+                + ", AssetManager=" + AndroidAssets.IsReady + ", BotConf=" + confPath);
             return 0;
+        }
+
+        // 原子替换卡表：不受运行中 bot 线程限制，解析失败保留旧表并返回 1
+        public static int UpdateCards(byte[] data)
+        {
+            try
+            {
+                NamedCardsManager.UpdateFromSnapshot(data);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteErrorLine("WindBot updateCards failed", ex);
+                return 1;
+            }
         }
 
         public static void RunAndroid(string arg)

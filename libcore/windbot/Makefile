@@ -1,34 +1,9 @@
 # ============================================================
 # WindBot 原生库构建脚本（本模块的 “Android.mk” 等价物）
-#
-# 产物（直接生成到 mobile/libs，APK 打包无需任何 Gradle 改动）：
-#   mobile/libs/arm64-v8a/libsqlite3.so     mobile/libs/x86_64/libsqlite3.so
-#   mobile/libs/arm64-v8a/libwindbot.so     mobile/libs/x86_64/libwindbot.so
-#
-# 说明：
-#   - libsqlite3.so 等价于 Android.mk 的 BUILD_SHARED_LIBRARY；
-#   - libwindbot.so 由 C# 源码经 .NET NativeAOT 交叉编译，ndk-build 无法编译 C#，
-#     因此两者统一用 GNU make 描述命令，由开发者/CI 直接调用：
-#       ./gradlew :libcore:buildWindbotNative      # 推荐：windbot 目录取 local.properties 的 windbot.dir
-#       make -f libcore/windbot/Makefile            # 全部
-#       make -f libcore/windbot/Makefile sqlite      # 仅 libsqlite3.so
-#       make -f libcore/windbot/Makefile windbot     # 仅 libwindbot.so
-#
-# Windows（使用 NDK 自带的 make）：
-#   $env:ANDROID_NDK_HOME = "F:\Android\Sdk\ndk\29.0.14206865"
-#   & "$env:ANDROID_NDK_HOME\prebuilt\windows-x86_64\bin\make.exe" -f libcore/windbot/Makefile
-#
-# Linux / macOS：
-#   ANDROID_NDK_HOME=/path/to/ndk make -f libcore/windbot/Makefile
-#
-# 变量（一般无需指定，均已自动推导或从环境变量读取）：
-#   NDK          Android NDK 根目录（默认取 ANDROID_NDK_HOME）
-#   WINDBOT_DIR  windbot 标准库源码目录（默认 ../../../windbot；CI 用 windbot 克隆目录传入，
-#                Gradle 任务 buildWindbotNative 从 local.properties 的 windbot.dir 读取）
-#   OUT_DIR      产物目录（默认 ../../mobile/libs）
-#   SQLITE_SRC   sqlite3.c 路径（默认 ../../Classes/sqlite3/sqlite3.c）
-#   DOTNET       dotnet 可执行文件（默认 dotnet）
-#   CLANG        NDK clang 完整路径（默认由 NDK + 主机平台推导）
+# 产物：mobile/libs/arm64-v8a/libwindbot.so、mobile/libs/x86_64/libwindbot.so
+# 卡表由 Java 读库后以快照注入，不再编译/打包 libsqlite3.so。
+# 用法：./gradlew :libcore:buildWindbotNative（推荐）或设置 ANDROID_NDK_HOME 后 make -f libcore/windbot/Makefile
+# 变量：NDK（默认取 ANDROID_NDK_HOME）、WINDBOT_DIR（默认 ../../../windbot）、OUT_DIR、DOTNET、CLANG
 # ============================================================
 
 MK_DIR := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
@@ -54,7 +29,6 @@ endif
 NDK         ?= $(ANDROID_NDK_HOME)
 WINDBOT_DIR ?= $(abspath $(MK_DIR)/../../../windbot)
 OUT_DIR     ?= $(abspath $(MK_DIR)/../../mobile/libs)
-SQLITE_SRC  ?= $(abspath $(MK_DIR)/../../Classes/sqlite3/sqlite3.c)
 DOTNET      ?= dotnet
 
 ifeq ($(strip $(NDK)),)
@@ -70,25 +44,13 @@ export DOTNET_CLI_TELEMETRY_OPTOUT := 1
 
 CSPROJ := $(MK_DIR)/WindBot.Android.csproj
 
-SQLITE_FLAGS = -O2 -fPIC -shared -Wl,-soname,libsqlite3.so -Wl,-z,max-page-size=16384
 AOT_FLAGS    = -c Release -p:PublishAotUsingRuntimePack=true -p:DisableUnsupportedError=true
 
-.PHONY: all sqlite sqlite-arm64 sqlite-x64 windbot windbot-arm64 windbot-x64
+.PHONY: all windbot windbot-arm64 windbot-x64
 
-all: sqlite-arm64 sqlite-x64 windbot-arm64 windbot-x64
-
-sqlite: sqlite-arm64 sqlite-x64
+all: windbot-arm64 windbot-x64
 
 windbot: windbot-arm64 windbot-x64
-
-# 随包 SQLite（windbot 通过 P/Invoke("sqlite3") 读取 cards.cdb）
-sqlite-arm64:
-	@$(call MKDIR,$(OUT_DIR)/arm64-v8a)
-	"$(CLANG)" --target=aarch64-linux-android24 $(SQLITE_FLAGS) -o "$(OUT_DIR)/arm64-v8a/libsqlite3.so" "$(SQLITE_SRC)"
-
-sqlite-x64:
-	@$(call MKDIR,$(OUT_DIR)/x86_64)
-	"$(CLANG)" --target=x86_64-linux-android24 $(SQLITE_FLAGS) -o "$(OUT_DIR)/x86_64/libsqlite3.so" "$(SQLITE_SRC)"
 
 # libwindbot.so：.NET NativeAOT 共享库（AssemblyName=libwindbot，产物即 libwindbot.so）
 # JNI 导出见 glue/JniExports.cs；windbot 标准库源码只读引用，保持零改动

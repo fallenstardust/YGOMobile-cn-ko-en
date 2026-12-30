@@ -1,73 +1,26 @@
 // AndroidNamedCardsManager.cs — 替换上游 YGOSharp.OCGWrapper/NamedCardsManager.cs
-// 由 WindBot.Android.csproj Exclude 上游文件，本文件经 glue/**/*.cs 通配符自动包含。
-//
-// 改动要点：
-//   1. Init(string[]) 按数组顺序依次加载各 cdb；后入库同 ID 卡片覆盖先入库，
-//      使扩展卡包/本地主库无需在 Java 层预先合并即可生效。
-//   2. LEFT JOIN 替代 INNER JOIN：datas 有行但 texts 无对应行时卡片不丢失。
-//   3. 全部数值列 COALESCE(..., 0)、文本列 COALESCE(..., '')：
-//      规避 Mono.Data.Sqlite 强类型 GetInt32/GetString 遇 NULL 直接抛异常。
-//   4. 使用索引器赋值 _cards[id] = card 代替 Dictionary.Add，
-//      允许多库顺序覆盖而不抛"重复键"异常。
-//   5. 单个库先读入局部字典，完整成功后才合并；全部库完成后一次性替换 _cards，
-//      读取中途失败不留部分覆盖，重初始化也不影响运行中 bot 读旧表。
-//   6. 主键列名回退：极旧 schema 的扩展库用 datas._id 而非 datas.id（与 Java 侧
-//      CardManager.readAllCards 同一回退口径），首选 id 报错时改读 _id，
-//      避免整包被静默跳过导致该包卡片在 Deck.Load 里丢卡。
+// 卡表由 Java 读库编码快照推送（格式见 ocgcore/CardSnapshot.java），完整构建新字典后原子替换引用并做代次防旧盖新。
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Data;
-using System.IO;
 using System.Linq;
-using Mono.Data.Sqlite;
+using System.Text;
+using System.Threading;
 
 namespace YGOSharp.OCGWrapper
 {
-    /// <summary>
-    /// Android 版 NamedCardsManager：支持按优先级顺序加载多个 cdb 文件，
-    /// 后入库同 ID 卡片覆盖先入库，无需 Java 侧预先合并。
-    /// 该文件属于 YGOMobile 的 Android 覆盖层，不属于 windbot 标准库。
-    /// </summary>
     public static class NamedCardsManager
     {
+        private const uint Magic = 0x44434759;
+        private const int Version = 1;
+        private const int HeaderSize = 28;
+        private const int RecordSize = 64;
+        // IDataRecord 列 0..9 对应的快照记录内字节偏移（列 3 为 64 位 setcode 单独读取）
+        private static readonly int[] Int32Offsets = { 0, 4, 8, -1, 12, 24, 28, 32, 36, 40 };
+
         private static volatile Dictionary<int, NamedCard> _cards;
-
-        /// <summary>加载单个 cdb，保持与上游接口兼容。</summary>
-        public static void Init(string databaseFullPath)
-        {
-            Init(new[] { databaseFullPath });
-        }
-
-        /// <summary>
-        /// 按数组顺序依次加载各 cdb，优先级低→高（后入库覆盖先入库）。
-        /// 不存在的路径自动跳过；若所有路径均无效则抛出异常。
-        /// </summary>
-        public static void Init(string[] databaseFullPaths)
-        {
-            var cards = new Dictionary<int, NamedCard>();
-            bool anyLoaded = false;
-            foreach (string path in databaseFullPaths)
-            {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
-                try
-                {
-                    var dbCards = new Dictionary<int, NamedCard>();
-                    LoadFromDatabase(path, dbCards);
-                    foreach (var kv in dbCards)
-                        cards[kv.Key] = kv.Value;
-                    anyLoaded = true;
-                }
-                catch (Exception ex)
-                {
-                    WindBot.Logger.WriteErrorLine(
-                        "NamedCardsManager: skip cdb '" + Path.GetFileName(path) + "'", ex);
-                }
-            }
-            if (!anyLoaded)
-                throw new Exception(
-                    "Could not initialize the cards database: no valid file found.");
-            _cards = cards;
-        }
+        private static int _appliedGeneration;
 
         internal static NamedCard GetCard(int id)
         {
@@ -79,90 +32,125 @@ namespace YGOSharp.OCGWrapper
             return _cards?.Values.ToList() ?? new List<NamedCard>();
         }
 
-        /// <summary>
-        /// 打开单个 cdb，用 LEFT JOIN + COALESCE 读取全部卡片并写入给定字典（仅完整读完返回，
-        /// 异常时由上层丢弃整个字典，不留部分行）。
-        /// 主键列名在 cdb 之间不统一（新库 datas.id，更旧的扩展库 datas._id），
-        /// 按 id 读取抛异常且尚未读到任何行时改用 _id 重试。
-        /// </summary>
-        private static void LoadFromDatabase(string databaseFullPath, Dictionary<int, NamedCard> target)
+        public static int GetAppliedGeneration()
         {
-            using (SqliteConnection connection = CardsManager.CreateConnection(databaseFullPath))
+            return Volatile.Read(ref _appliedGeneration);
+        }
+
+        // 解析 Java 卡快照并原子换表；格式损坏抛异常且不影响当前在用的卡表，旧代次直接忽略
+        public static void UpdateFromSnapshot(byte[] data)
+        {
+            if (data == null || data.Length < HeaderSize)
+                throw new ArgumentException("Snapshot is too small.", nameof(data));
+            if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(0, 4)) != Magic)
+                throw new ArgumentException("Snapshot magic mismatch.", nameof(data));
+            ushort version = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(4, 2));
+            ushort headerSize = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6, 2));
+            uint generation = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(8, 4));
+            uint count = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(12, 4));
+            uint recordSize = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(16, 4));
+            uint poolOffset = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(20, 4));
+            uint poolBytes = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(24, 4));
+            if (version != Version || headerSize != HeaderSize || recordSize != RecordSize)
+                throw new ArgumentException("Unsupported snapshot version/layout.", nameof(data));
+            if (count == 0 || count > 1000000
+                || (ulong)poolOffset != HeaderSize + (ulong)count * RecordSize
+                || (ulong)poolOffset + poolBytes > (ulong)data.Length)
+                throw new ArgumentException("Invalid snapshot bounds.", nameof(data));
+
+            var next = new Dictionary<int, NamedCard>((int)count);
+            for (uint i = 0; i < count; i++)
             {
-                connection.Open();
-                int rows = 0;
-                int loaded;
-                try
-                {
-                    loaded = ReadAll(connection, "id", target, ref rows);
-                }
-                catch (Exception ex)
-                {
-                    // 已在飞行中读过行就不重试，交给上层按"坏库跳过"处理，避免双读
-                    if (rows > 0)
-                        throw;
-                    WindBot.Logger.WriteLine("NamedCardsManager: '" + Path.GetFileName(databaseFullPath)
-                        + "' 无 datas.id，按 _id 重试：" + ex.Message);
-                    target.Clear();
-                    loaded = ReadAll(connection, "_id", target, ref rows);
-                }
-                // 用 WriteLine 而非 DebugWriteLine：后者整体 #if DEBUG，Release 的 AOT 包里是空方法，
-                // 而每库入库条数正是定位“扩展卡缺失”到底断在哪个库的关键线索
-                WindBot.Logger.WriteLine("NamedCardsManager: '" + Path.GetFileName(databaseFullPath)
-                    + "' 入库 " + loaded + " 张");
+                int recordOffset = HeaderSize + (int)i * RecordSize;
+                uint nameOff = ReadUInt32(data, recordOffset + 48);
+                uint nameLen = ReadUInt32(data, recordOffset + 52);
+                uint descOff = ReadUInt32(data, recordOffset + 56);
+                uint descLen = ReadUInt32(data, recordOffset + 60);
+                if ((ulong)nameOff + nameLen > poolBytes || (ulong)descOff + descLen > poolBytes)
+                    throw new ArgumentException("Snapshot string offset out of pool.", nameof(data));
+
+                string name = Encoding.UTF8.GetString(data, (int)poolOffset + (int)nameOff, (int)nameLen);
+                string desc = Encoding.UTF8.GetString(data, (int)poolOffset + (int)descOff, (int)descLen);
+                var card = new NamedCard(new SnapshotRecord(data, recordOffset, name, desc));
+                next[card.Id] = card;
+            }
+
+            lock (_syncRoot)
+            {
+                if (generation <= (uint)Volatile.Read(ref _appliedGeneration))
+                    return;
+                _cards = next;
+                Volatile.Write(ref _appliedGeneration, unchecked((int)generation));
             }
         }
 
-        /// <summary>按给定主键列名读完整张 datas 并写入字典；rows 同步跟踪已入库行数，
-        /// 供调用方区分"列不存在"与"读到一半失败"。</summary>
-        private static int ReadAll(SqliteConnection connection, string idColumn,
-            Dictionary<int, NamedCard> target, ref int rows)
+        private static readonly object _syncRoot = new object();
+
+        private static uint ReadUInt32(byte[] data, int offset)
         {
-            rows = 0;
-            using (IDbCommand command = new SqliteCommand(BuildSelect(idColumn), connection))
+            return BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset, 4));
+        }
+
+        // 把一条 64B 记录适配成上游 NamedCard/Cards 构造器读取的 12 列 IDataRecord
+        private sealed class SnapshotRecord : IDataRecord
+        {
+            private readonly int[] _values;
+            private readonly long _setcode;
+            private readonly string _name;
+            private readonly string _desc;
+
+            internal SnapshotRecord(byte[] data, int offset, string name, string desc)
             {
-                using (IDataReader reader = command.ExecuteReader())
+                _values = new int[10];
+                for (int col = 0; col < _values.Length; col++)
                 {
-                    while (reader.Read())
-                    {
-                        LoadCard(reader, target);
-                        rows++;
-                    }
+                    int off = Int32Offsets[col];
+                    if (off >= 0)
+                        _values[col] = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset + off, 4));
                 }
+                _setcode = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(offset + 16, 8));
+                _name = name;
+                _desc = desc;
             }
-            return rows;
-        }
 
-        /// <summary>
-        /// 拼查询：12 列顺序与上游 NamedCard(IDataRecord) 的取值一致，只把主键列名换成
-        /// id 或 _id；texts 表与 datas 表同主键列名（与 CardManager.readAllCards 的 _id 分支一致）。
-        /// </summary>
-        private static string BuildSelect(string idColumn)
-        {
-            return "SELECT COALESCE(datas." + idColumn + ", 0),"
-                + " COALESCE(datas.ot, 0),"
-                + " COALESCE(datas.alias, 0),"
-                + " COALESCE(datas.setcode, 0),"
-                + " COALESCE(datas.type, 0),"
-                + " COALESCE(datas.level, 0),"
-                + " COALESCE(datas.race, 0),"
-                + " COALESCE(datas.attribute, 0),"
-                + " COALESCE(datas.atk, 0),"
-                + " COALESCE(datas.def, 0),"
-                + " COALESCE(texts.name, ''),"
-                + " COALESCE(texts.\"desc\", '')"
-                + " FROM datas"
-                + " LEFT JOIN texts ON datas." + idColumn + " = texts." + idColumn
-                + " WHERE datas." + idColumn + " IS NOT NULL";
-        }
+            public int FieldCount => 12;
+            public int Depth => 0;
+            public bool IsClosed => false;
+            public int RecordsAffected => 0;
+            public object this[int i] => GetValue(i);
+            public object this[string name] => throw new NotSupportedException();
 
-        /// <summary>
-        /// 从当前行构造 NamedCard 并以索引器写入字典（同 ID 覆盖，不抛重复键异常）。
-        /// </summary>
-        private static void LoadCard(IDataRecord reader, Dictionary<int, NamedCard> target)
-        {
-            NamedCard card = new NamedCard(reader);
-            target[card.Id] = card;
+            public int GetInt32(int i) => _values[i];
+            public long GetInt64(int i) => i == 3 ? _setcode : _values[i];
+            public string GetString(int i) => i == 10 ? _name : _desc;
+            public object GetValue(int i) => i == 3 ? _setcode : (i >= 0 && i < 10 ? _values[i] : (object)GetString(i));
+            public int GetValues(object[] values)
+            {
+                int n = Math.Min(values.Length, FieldCount);
+                for (int i = 0; i < n; i++)
+                    values[i] = GetValue(i);
+                return n;
+            }
+
+            public bool IsDBNull(int i) => false;
+            public bool GetBoolean(int i) => GetInt32(i) != 0;
+            public byte GetByte(int i) => (byte)GetInt32(i);
+            public char GetChar(int i) => (char)GetInt32(i);
+            public short GetInt16(int i) => (short)GetInt32(i);
+            public float GetFloat(int i) => GetInt32(i);
+            public double GetDouble(int i) => GetInt64(i);
+            public decimal GetDecimal(int i) => GetInt32(i);
+            public DateTime GetDateTime(int i) => throw new NotSupportedException();
+            public Guid GetGuid(int i) => throw new NotSupportedException();
+            public Type GetFieldType(int i) => i == 3 ? typeof(long) : (i >= 10 ? typeof(string) : typeof(int));
+            public string GetDataTypeName(int i) => GetFieldType(i).Name;
+            public string GetName(int i) => i.ToString();
+            public int GetOrdinal(string name) => throw new NotSupportedException();
+            public long GetBytes(int i, long fieldOffset, byte[] buffer, int bufferOffset, int length) => throw new NotSupportedException();
+            public long GetChars(int i, long fieldOffset, char[] buffer, int bufferOffset, int length) => throw new NotSupportedException();
+            public IDataReader GetData(int i) => throw new NotSupportedException();
+            public bool NextResult() => false;
+            public bool Read() => false;
         }
     }
 }

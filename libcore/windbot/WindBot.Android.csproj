@@ -9,7 +9,7 @@
   </PropertyGroup>
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
 
-  <!-- WindBot Android 共享库（.NET NativeAOT）：产物 libwindbot.so；上游标准库零改动，Android 差异文件经 Exclude 排除并由 glue/ 覆盖（Program/Logger/DecksManager/NamedCardsManager/CardsManager）。 -->
+  <!-- WindBot Android 共享库（.NET NativeAOT）：产物 libwindbot.so；上游标准库零改动，Android 差异文件及 Mono.Data.Sqlite 经 Exclude 排除，由 glue/ 覆盖并消费 Java 卡表快照（不内嵌/链接 sqlite3）。 -->
 
   <PropertyGroup>
     <WindbotSourceDir Condition="'$(WindbotSourceDir)' == ''">$(MSBuildThisFileDirectory)../../../windbot</WindbotSourceDir>
@@ -24,7 +24,6 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefineConstants>$(DefineConstants);SQLITE_STANDARD</DefineConstants>
 
     <!-- NativeAOT 共享库 -->
     <PublishAot>true</PublishAot>
@@ -43,18 +42,14 @@
 
   <ItemGroup>
     <TrimmerRootDescriptor Include="ILLink.Descriptors.xml" />
-    <!-- Mono.Data.Sqlite 的声明式 CAS 特性（仅编译期需要） -->
-    <PackageReference Include="System.Security.Permissions" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- 标准库源码（排除 Android 适配文件） -->
     <Compile Include="$(WindbotSourceDir)/**/*.cs"
-             Exclude="$(WindbotSourceDir)/Program.cs;$(WindbotSourceDir)/Logger.cs;$(WindbotSourceDir)/Server.cs;$(WindbotSourceDir)/Game/AI/DecksManager.cs;$(WindbotSourceDir)/YGOSharp.OCGWrapper/NamedCardsManager.cs;$(WindbotSourceDir)/YGOSharp.OCGWrapper/CardsManager.cs;$(WindbotSourceDir)/Android/**/*.cs;$(WindbotSourceDir)/BotWrapper/**/*.cs;$(WindbotSourceDir)/Properties/AssemblyInfo.cs;$(WindbotSourceDir)/bin/**/*.cs;$(WindbotSourceDir)/obj/**/*.cs" />
+             Exclude="$(WindbotSourceDir)/Program.cs;$(WindbotSourceDir)/Logger.cs;$(WindbotSourceDir)/Server.cs;$(WindbotSourceDir)/Game/AI/DecksManager.cs;$(WindbotSourceDir)/YGOSharp.OCGWrapper/NamedCardsManager.cs;$(WindbotSourceDir)/YGOSharp.OCGWrapper/CardsManager.cs;$(WindbotSourceDir)/ThirdParty/Mono.Data.Sqlite/**/*.cs;$(WindbotSourceDir)/Android/**/*.cs;$(WindbotSourceDir)/BotWrapper/**/*.cs;$(WindbotSourceDir)/Properties/AssemblyInfo.cs;$(WindbotSourceDir)/bin/**/*.cs;$(WindbotSourceDir)/obj/**/*.cs" />
     <!-- Android 覆盖层 -->
     <Compile Include="glue/**/*.cs" />
-    <EmbeddedResource Include="$(WindbotSourceDir)/ThirdParty/Mono.Data.Sqlite/resources/SR.resx"
-                      LogicalName="SR.resources" />
   </ItemGroup>
 
   <!-- Android bionic 链接参数：兼容 16KB 页，并规避 .NET 8 的 _init 版本脚本问题 -->
