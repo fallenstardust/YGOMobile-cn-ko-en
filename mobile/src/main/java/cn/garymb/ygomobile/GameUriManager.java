@@ -386,7 +386,7 @@ public class GameUriManager {
                 }
             } else if (isConf) {
                 DataManager.get().loadAsync(true);
-                YGOUtil.show(activity.getString(R.string.restart_app), Toast.LENGTH_LONG);
+                YGOUtil.show(activity.getString(R.string.file_installed), Toast.LENGTH_LONG);
             }
         } else {
             String host = uri.getHost();

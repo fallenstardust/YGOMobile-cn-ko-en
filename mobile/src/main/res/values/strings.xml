@@ -83,7 +83,6 @@
     <string name="settings_game_avatar">Game Avatar</string>
     <string name="settings_author" translatable="false">菜菜、暗星</string>
     <string name="settings_record_number" translatable="false">浙ICP备2023031884号-2A</string>
-    <string name="restart_app">"Please restart app！"</string>
     <string-array name="opengl_version">
         <item>OpenGL ES 1.X</item>
         <item>OpenGL ES 2.0 fixed shaders</item>

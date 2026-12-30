@@ -70,7 +70,6 @@
     <string name="settings_game_immersive_mode">Otimizar se a sua resolução não for 16:9</string>
     <string name="settings_game_opengl">OpenGL</string>
     <string name="settings_game_avatar">Imagem de Perfil</string>
-    <string name="restart_app">Por favor, reinicie o aplicativo!</string>
     <string-array name="opengl_version">
         <item>OpenGL PT 1.X</item>
         <item>OpenGL PT 2.0 sombreadores corrigidos</item>

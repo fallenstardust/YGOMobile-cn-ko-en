@@ -74,7 +74,6 @@
     <string name="settings_game_immersive_mode">沉浸式遊戲介面</string>
     <string name="settings_game_opengl">OpenGL</string>
     <string name="settings_game_avatar">頭像圖片</string>
-    <string name="restart_app">請重新啟動本應用程式</string>
     <string-array name="opengl_version">
         <item>OpenGL ES 1.X</item>
         <item>OpenGL ES 2.0 fixed shaders</item>

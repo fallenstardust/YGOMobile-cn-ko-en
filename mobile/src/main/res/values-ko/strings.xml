@@ -94,7 +94,6 @@
     <string name="mycard_private_room_copied">비밀 방 비밀번호 복사 완료：</string>
     <string name="private_room_env_tip">비밀 방 비밀번호 입력 전 선택한 환경이 일치하는지 확인하세요</string>
     <string name="title_rank_start">랭크 매칭</string>
-    <string name="restart_app">앱을 다시 시작하십시오!</string>
     <string-array name="opengl_version">
         <item>OpenGL ES 1.X</item>
         <item>OpenGL ES 2.0 수정된 셰이더</item>

@@ -71,7 +71,6 @@
     <string name="settings_game_immersive_mode">Activar el modo inmersivo</string>
     <string name="settings_game_opengl">OpenGL</string>
     <string name="settings_game_avatar">Imagen de ávatar</string>
-    <string name="restart_app">Reinicia la aplicación</string>
     <string-array name="opengl_version">
         <item>OpenGL ES 1.X</item>
         <item>OpenGL ES 2.0 shaders fijos</item>

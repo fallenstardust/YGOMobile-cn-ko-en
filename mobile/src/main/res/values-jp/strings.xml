@@ -71,7 +71,6 @@
     <string name="settings_game_immersive_mode">没入型ゲームUI</string>
     <string name="settings_game_opengl">OpenGL</string>
     <string name="settings_game_avatar">アバター画像</string>
-    <string name="restart_app">ゲームを再起動する</string>
     <string-array name="opengl_version">
         <item>OpenGL ES 1.X</item>
         <item>OpenGL ES 2.0 fixed shaders</item>
