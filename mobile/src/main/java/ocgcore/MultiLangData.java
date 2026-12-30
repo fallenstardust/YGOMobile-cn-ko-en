@@ -268,10 +268,10 @@ public class MultiLangData {
                     SQLiteDatabase.NO_LOCALIZED_COLLATORS | SQLiteDatabase.OPEN_READONLY);
             try {
                 cursor = db.rawQuery("select datas.id, name, \"desc\""
-                        + " from datas, texts where datas.id = texts.id", null);
+                        + " from datas left join texts on datas.id = texts.id", null);
             } catch (Throwable legacy) {
                 cursor = db.rawQuery("select datas._id, name, \"desc\""
-                        + " from datas, texts where datas._id = texts._id", null);
+                        + " from datas left join texts on datas._id = texts._id", null);
             }
             if (cursor != null && cursor.moveToFirst()) {
                 do {

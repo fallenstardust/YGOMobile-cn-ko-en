@@ -34,6 +34,7 @@ public class CardManager {
     /** 卡表引用：loadCards 重建时整表替换（volatile 发布），并发读者要么看到完整旧表、
      *  要么看到完整新表，不会读到 clear+逐项put 半途的空表/脏表（SparseArray 本身非线程安全） */
     private volatile SparseArray<Card> cardDataHashMap = new SparseArray<>();
+    private volatile CardSnapshot cardSnapshot;
     private final String dbDir;
     private final String exDbPath;
     private static final String TAG = String.valueOf(CardManager.class);
@@ -177,6 +178,11 @@ public class CardManager {
         return cardDataHashMap;
     }
 
+    /** 最近一次 loadCards 生成的干净卡快照（与 cardDataHashMap 同步原子发布）。 */
+    public CardSnapshot getCardSnapshot() {
+        return cardSnapshot;
+    }
+
     /**
      * 重建 cardDataHashMap。
      *
@@ -255,8 +261,11 @@ public class CardManager {
         // 用户规格：初始化时一次性把 6 种语言 cdb 的卡名/描述缓存到每张主表卡上（多语言
         // 卡详切语言与关键词多语言命中都直接取卡上槽位，不再按需扫描多语言全表）
         attachMultiLangCardTexts(map);
+        // 在 buildAliasCards 前编码快照，避免 getCard 把 Unknown 空壳塞入后污染引擎/AI 卡表
+        CardSnapshot snapshot = CardSnapshot.fromCards(map);
         synchronized (this) {
             cardDataHashMap = map;   // volatile 整表发布（与 getCard 同一把锁，发布后别名计算期间无并发写）
+            cardSnapshot = snapshot;
             buildAliasCards();
         }
         return true;
@@ -384,19 +393,19 @@ public class CardManager {
         try {
             db = openDatabase(file.getPath());
             try {
-                reader = db.rawQuery("select datas.id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\"" + STR_COLUMNS + " from datas,texts where datas.id = texts.id;", null);
+                reader = db.rawQuery("select datas.id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\"" + STR_COLUMNS + " from datas LEFT JOIN texts ON datas.id = texts.id;", null);
                 hasStrs = true;
             } catch (Throwable e) {
                 try {
-                    reader = db.rawQuery("select datas._id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\"" + STR_COLUMNS + " from datas,texts where datas._id = texts._id;", null);
+                    reader = db.rawQuery("select datas._id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\"" + STR_COLUMNS + " from datas LEFT JOIN texts ON datas._id = texts._id;", null);
                     hasStrs = true;
                 } catch (Throwable e2) {
                     //ignore
                     // 旧版无 str1~str16 的 cdb：退化为原查询，不缓存脚本提示文字
                     try {
-                        reader = db.rawQuery("select datas.id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\" from datas,texts where datas.id = texts.id;", null);
+                        reader = db.rawQuery("select datas.id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\" from datas LEFT JOIN texts ON datas.id = texts.id;", null);
                     } catch (Throwable e3) {
-                        reader = db.rawQuery("select datas._id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\" from datas,texts where datas._id = texts._id;", null);
+                        reader = db.rawQuery("select datas._id, ot, alias, setcode, type, level, race, attribute, atk, def,category,name,\"desc\" from datas LEFT JOIN texts ON datas._id = texts._id;", null);
                     }
                 }
             }
