@@ -52,7 +52,7 @@
         android:textSize="7sp"
         android:visibility="visible" />
 
-    <!-- 模拟起手 -->
+    <!-- 随机/指定起手 -->
     <ImageButton
         android:id="@+id/btn_deck_opening_hand"
         android:layout_width="30dp"
@@ -60,6 +60,7 @@
         android:layout_marginBottom="5dp"
         android:adjustViewBounds="true"
         android:background="@drawable/btn_sci_fi_bg"
+        android:contentDescription="@string/random_opening_hand"
         android:padding="2dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_related"

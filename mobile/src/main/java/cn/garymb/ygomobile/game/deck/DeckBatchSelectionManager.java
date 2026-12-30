@@ -62,6 +62,8 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
      * 能自动识别并丢弃失效勾选，不会把勾错到另一张卡上。
      */
     private final Map<DeckInfo.Type, TreeMap<Integer, Card>> checked = new EnumMap<>(DeckInfo.Type.class);
+    /** 按用户勾选先后顺序记录的勾选条目（与 checked 同步增删清），供指定起手按序取牌 */
+    private final List<Entry> checkOrder = new ArrayList<>();
 
     private BatchCardDragHelper batchDragHelper;
     /**
@@ -474,8 +476,11 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
             // 越界或空位不记录，避免把“不存在的位置”当成已勾选
             if (card == null) return;
             map.put(index, card);
+            removeFromCheckOrder(type, index);
+            checkOrder.add(new Entry(type, index, card));
         } else {
             map.remove(index);
+            removeFromCheckOrder(type, index);
             // 用户规格：取消掉最后一张勾即直接退出批量模式，不必再点退出键或按返回键
             if (batchMode && hasNoCheck()) {
                 reset();
@@ -484,6 +489,28 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
         }
         CardGroupView view = groupView(type);
         if (view != null) view.applyBatchChecked(validIndexes(type));
+        owner.refreshOpeningHandButton();
+    }
+
+    private void removeFromCheckOrder(DeckInfo.Type type, int index) {
+        for (int i = checkOrder.size() - 1; i >= 0; i--) {
+            Entry e = checkOrder.get(i);
+            if (e.zone == type && e.index == index) checkOrder.remove(i);
+        }
+    }
+
+    /** 按勾选先后顺序返回当前仍有效的主卡组被勾卡（实例校验口径与 isChecked 一致） */
+    List<Card> getMainCheckedInOrder() {
+        List<Card> picked = new ArrayList<>();
+        if (!batchMode) return picked;
+        for (Entry e : new ArrayList<>(checkOrder)) {
+            if (e.zone != DeckInfo.Type.Main) continue;
+            if (isChecked(DeckInfo.Type.Main, e.index)
+                    && cardAt(DeckInfo.Type.Main, e.index) == e.card) {
+                picked.add(e.card);
+            }
+        }
+        return picked;
     }
 
     /** 三个卡区是否都不再有任何有效勾选（区上残留的下标已换卡也视为无勾选） */
@@ -516,11 +543,14 @@ class DeckBatchSelectionManager implements BatchCardDragHelper.BatchDropHandler 
 
     private void clearChecks() {
         for (TreeMap<Integer, Card> map : checked.values()) map.clear();
+        checkOrder.clear();
         applyChecks();
+        owner.refreshOpeningHandButton();
     }
 
     /** 按当前勾选集合重刷三个网格的打勾图标（卡组刷新后由 DeckEditorManager 调用） */
     void applyChecks() {
+        owner.refreshOpeningHandButton();
         // 视图尚未绑定（initialize 之前的数据刷新）时直接跳过，网格重建后会另行施加
         if (owner.cgvMain == null || owner.cgvExtra == null || owner.cgvSide == null) return;
         if (!canEdit()) {

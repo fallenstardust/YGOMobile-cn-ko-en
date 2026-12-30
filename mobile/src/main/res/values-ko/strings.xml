@@ -653,6 +653,8 @@
     <string name="section_title_with_count">%1$s · %2$d장</string>
     <!-- 오프닝 핸드 시뮬레이션(덱 편집 하단) 및 원클릭 봇 테스트 -->
     <string name="simulate_opening_hand">오프닝 핸드</string>
+    <string name="random_opening_hand">랜덤 핸드</string>
+    <string name="specified_opening_hand">지정 핸드</string>
     <string name="opening_hand_draw_one">후공 1장 드로우</string>
     <string name="redraw">다시 뽑기</string>
     <string name="bot_test">봇 테스트</string>

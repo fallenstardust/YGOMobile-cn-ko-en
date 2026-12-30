@@ -230,6 +230,10 @@ public class YGOProActivity extends YGOProActivityEngine {
      * @param deckPath   已改序并保存好的卡组路径（本局我方卡组）
      */
     public void restartAsOpeningHandBotDuel(String botCommand, String deckPath) {
+        restartAsOpeningHandBotDuel(botCommand, deckPath, 5);
+    }
+
+    public void restartAsOpeningHandBotDuel(String botCommand, String deckPath, int startHand) {
         if (isFinishing() || isDestroyed()) return;
         // 1) 先收掉卡组编辑器与“模拟起手”弹窗（hide 内部会退出换侧/多选并收起侧边按钮列）
         deckEditorHost.hide();
@@ -282,7 +286,7 @@ public class YGOProActivity extends YGOProActivityEngine {
         //    排到这两条回调之后再建主，看门狗只服务新会话。
         mainHandler.post(() -> {
             if (isFinishing() || isDestroyed()) return;
-            startOpeningHandBotDuel(botCommand, deckPath);
+            startOpeningHandBotDuel(botCommand, deckPath, startHand);
         });
     }
 

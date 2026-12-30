@@ -1,6 +1,7 @@
 package cn.garymb.ygomobile.game.deck;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Handler;
@@ -12,6 +13,9 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
+
+import androidx.core.content.ContextCompat;
+import androidx.core.widget.ImageViewCompat;
 
 import java.io.File;
 import java.io.IOException;
@@ -69,11 +73,11 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
 
     /** 对局内“模拟起手”弹窗；同时只保留一个实例 */
     private DeckOpeningHandDialog openingHandDialog;
-    /** 侧边按钮列的“模拟起手”键（只显示图标）：与设置/音乐同列，竖屏同行 */
+    /** 侧边按钮列的「随机/指定起手」键（只显示图标）：与设置/音乐同列，竖屏同行 */
     private ImageView btnDeckOpeningHand;
 
     /**
-     * 只读（人机卡组）与卡包展示不提供模拟起手：与保存/清空等编辑键同口径整体收起。
+     * 只读（人机卡组）与卡包展示不提供随机起手：与保存/清空等编辑键同口径整体收起。
      * 不写在基类 refreshReadonly 里，避免把按钮字段/接线跨层带到基类
      */
     @Override
@@ -81,6 +85,7 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         super.refreshReadonly();
         if (btnDeckOpeningHand != null) {
             btnDeckOpeningHand.setVisibility(isReadonly || isPackMode ? View.GONE : View.VISIBLE);
+            refreshOpeningHandButton();
         }
     }
 
@@ -309,13 +314,38 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
             updateDeckSoundIcon();
         }
         if (btnDeckOpeningHand != null) {
-            btnDeckOpeningHand.setOnClickListener(v -> showOpeningHandDialog());
+            btnDeckOpeningHand.setOnClickListener(v -> onDeckOpeningHandClicked());
+            refreshOpeningHandButton();
         }
     }
 
+    /** 刷新侧边起手按钮：多选且至少勾选 1 张主卡组卡时切 bot.png 与「指定起手」说明，否则恢复默认 */
+    void refreshOpeningHandButton() {
+        if (btnDeckOpeningHand == null) return;
+        boolean specified = batchSelection != null
+                && !batchSelection.getMainCheckedInOrder().isEmpty();
+        btnDeckOpeningHand.setImageResource(specified ? R.drawable.bot : R.drawable.ic_related);
+        btnDeckOpeningHand.setContentDescription(activity.getString(
+                specified ? R.string.specified_opening_hand : R.string.random_opening_hand));
+        ImageViewCompat.setImageTintList(btnDeckOpeningHand, ColorStateList.valueOf(
+                ContextCompat.getColor(activity,
+                        specified ? R.color.yellow : R.color.holo_blue_bright)));
+    }
+
+    private void onDeckOpeningHandClicked() {
+        if (batchSelection != null && batchSelection.isBatchMode()) {
+            List<Card> pickedMain = batchSelection.getMainCheckedInOrder();
+            if (!pickedMain.isEmpty()) {
+                startOpeningHandBotTest(new ArrayList<>(pickedMain), pickedMain.size());
+                return;
+            }
+        }
+        showOpeningHandDialog();
+    }
+
     /**
-     * 模拟起手（对局内版）：从当前编辑卡组的主卡组随机抽 5 张预览，点卡弹决斗内卡片详情。
-     * 对局已在进行，不提供“人机测试”（弹窗只保留重抽）；只读/卡包展示不可用（见 refreshReadonly）。
+     * 随机起手（对局内版）：从当前编辑卡组的主卡组随机抽 5 张预览，点卡弹决斗内卡片详情。
+     * 对局已在进行，弹窗默认不提供人机测试（弹窗只保留重抽）；只读/卡包展示不可用（见 refreshReadonly）。
      */
     protected void showOpeningHandDialog() {
         if (currentDeck == null || currentDeck.getMainCards().size() < 5) {
@@ -346,6 +376,11 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
      * 以不洗牌/不检查卡组/悠悠锁剪刀的参数在同一界面重开一局（与卡组编辑页一键人机同参数）。
      */
     private void startOpeningHandBotTest(List<Card> pickedCards) {
+        startOpeningHandBotTest(pickedCards, 5);
+    }
+
+    /** 对局内指定起手/人机测试共用：startHand 为本局初始起手张数（随机人机测试固定 5） */
+    private void startOpeningHandBotTest(List<Card> pickedCards, int startHand) {
         if (isReadonly || isPackMode) return;
         if (currentDeckFilePath == null || currentDeckFilePath.isEmpty()) {
             // 无卡组文件：现有保存入口会提示“请先选择或另存卡组”
@@ -362,7 +397,7 @@ abstract class DeckEditorManagerMid extends DeckEditorManagerBase {
         AppsSettings.get().setLastDeckPath(currentDeckFilePath);
         dismissOpeningHandDialog();
         ((YGOProActivity) activity).restartAsOpeningHandBotDuel(
-                OpeningHandBotDuel.findYouyouBotCommand(), currentDeckFilePath);
+                OpeningHandBotDuel.findYouyouBotCommand(), currentDeckFilePath, startHand);
     }
 
     /** 退出卡组编辑/换侧时收掉仍在显示的模拟起手弹窗（独立窗体，不随编辑器布局自动收起） */

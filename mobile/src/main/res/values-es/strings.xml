@@ -634,6 +634,8 @@
     <string name="section_title_with_count">%1$s · %2$d cartas</string>
     <!-- Mano inicial simulada (pie de la edición de Deck) y prueba de bot -->
     <string name="simulate_opening_hand">Mano inicial</string>
+    <string name="random_opening_hand">Mano aleatoria</string>
+    <string name="specified_opening_hand">Mano fijada</string>
     <string name="opening_hand_draw_one">Roba 1 (yendo segundo)</string>
     <string name="redraw">Nueva mano</string>
     <string name="bot_test">Test bot</string>

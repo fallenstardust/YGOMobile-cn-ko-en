@@ -8,6 +8,7 @@ import android.animation.ObjectAnimator;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.DialogInterface;
+import android.content.res.ColorStateList;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -45,6 +46,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.widget.AppCompatSpinner;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.ImageViewCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.FastScrollLinearLayoutManager;
@@ -198,6 +200,8 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
     protected LinearLayout ll_genesys_scoreboard;
     /** 底部“模拟起手”整组按钮（图标 + 文字）：人机卡组/卡包展示等只读分类下整体收起 */
     protected View navOpeningHand;
+    private ImageButton mBtnOpeningHand;
+    private TextView mTvOpeningHand;
     protected AppCompatSpinner mCardSearchLimitSpinner;
     protected CardDetail mCardDetail;
     protected DialogPlus mDialog, builderShareLoading;
@@ -455,6 +459,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
                     public void onBatchModeChanged(boolean enabled) {
                         //批量模式决定了本行“undo/redo 与垃圾桶/退出键”的互斥显隐
                         updateUndoRedoButtonVisibility();
+                        refreshOpeningHandButton();
                         //批量勾选就是删卡/整组搬运那类崩溃的发生现场，子态跟着进场景名
                         updateCrashScene();
                     }
@@ -489,9 +494,13 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
         initBoomMenuButton(layoutView.findViewById(R.id.bmb));
         layoutView.findViewById(R.id.btn_nav_search).setOnClickListener((v) -> doMenu(R.id.action_search));
         layoutView.findViewById(R.id.btn_nav_list).setOnClickListener((v) -> doMenu(R.id.action_card_list));
-        // 模拟起手（摆在卡组选择与搜索结果之间）：随机抽 5 张开局手牌预览，并可一键转人机测试
+        // 随机/指定起手：默认随机抽 5 张预览；多选且勾到主卡组卡时切为按勾选顺序开指定张数人机局
         navOpeningHand = layoutView.findViewById(R.id.nav_opening_hand);
-        layoutView.findViewById(R.id.btn_nav_opening_hand).setOnClickListener((v) -> openOpeningHandDialog());
+        mBtnOpeningHand = layoutView.findViewById(R.id.btn_nav_opening_hand);
+        mTvOpeningHand = layoutView.findViewById(R.id.tv_nav_opening_hand);
+        mBtnOpeningHand.setOnClickListener((v) -> onOpeningHandButtonClicked());
+        mDeckAdapater.setOnBatchCheckChangeListener(this::refreshOpeningHandButton);
+        refreshOpeningHandButton();
 
         // 点赞按钮逻辑：仅在当前加载的是有效卡组时可用
         tv_add_1 = layoutView.findViewById(R.id.tv_add_1);
@@ -978,6 +987,7 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
      * “直接点它批量删除”的第三个入口，这里保证它一定能接住点击。
      */
     protected void applyBatchButtonsVisibility() {
+        refreshOpeningHandButton();
         boolean batch = mDeckBatchController != null && mDeckBatchController.isBatchMode();
         if (btnBatchDelete != null) {
             if (batch) {
@@ -1078,7 +1088,37 @@ public abstract class DeckManagerFragmentBase extends BaseFragemnt implements Re
     abstract void performBatchDelete();
     abstract void onCardClick(View view, Card cardInfo, int pos);
     abstract void onCardLongClick(View view, Card cardInfo, int pos);
+    /** 刷新底部起手按钮：多选且至少勾选 1 张主卡组卡时为「指定起手」+ bot 图标，否则为「随机起手」 */
+    protected void refreshOpeningHandButton() {
+        if (mBtnOpeningHand == null || mTvOpeningHand == null) return;
+        boolean specified = mDeckAdapater != null
+                && !mDeckAdapater.getBatchCheckedMainCardsInOrder().isEmpty();
+        mTvOpeningHand.setText(specified ? R.string.specified_opening_hand : R.string.random_opening_hand);
+        mBtnOpeningHand.setImageResource(specified ? R.drawable.bot : R.drawable.ic_related);
+        if (getContext() != null) {
+            mTvOpeningHand.setTextColor(ContextCompat.getColor(getContext(),
+                    specified ? R.color.yellow : R.color.white));
+            ImageViewCompat.setImageTintList(mBtnOpeningHand, ColorStateList.valueOf(
+                    ContextCompat.getColor(getContext(),
+                            specified ? R.color.yellow : R.color.holo_blue_bright)));
+        }
+    }
+
+    private void onOpeningHandButtonClicked() {
+        if (mDeckAdapater != null && mDeckAdapater.isBatchMode()) {
+            List<Card> pickedMain = mDeckAdapater.getBatchCheckedMainCardsInOrder();
+            if (!pickedMain.isEmpty()) {
+                startSpecifiedOpeningHandDuel(pickedMain);
+                return;
+            }
+        }
+        openOpeningHandDialog();
+    }
+
     /** 打开“模拟起手”弹窗（实现见叶子类 DeckManagerFragment） */
     abstract void openOpeningHandDialog();
+
+    /** 指定起手：按勾选顺序把主卡组被勾卡放到卡组顶，开对应张数的不洗牌悠悠人机局 */
+    abstract void startSpecifiedOpeningHandDuel(List<Card> pickedMain);
 
 }

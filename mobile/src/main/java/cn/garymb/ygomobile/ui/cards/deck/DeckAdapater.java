@@ -51,6 +51,21 @@ public class DeckAdapater extends DeckAdapaterBase {
     private boolean mBatchMode;
     /** 已勾选卡片在 mItems 中的绝对下标（含分隔栏与占位格的下标会被过滤，不可勾选） */
     private final TreeSet<Integer> mBatchChecked = new TreeSet<>();
+    /** 按用户勾选先后顺序排列的已勾选下标（与 mBatchChecked 同步增删清），供指定起手按序取牌 */
+    private final List<Integer> mBatchCheckOrder = new ArrayList<>();
+    private OnBatchCheckChangeListener mBatchCheckChangeListener;
+
+    public interface OnBatchCheckChangeListener {
+        void onBatchCheckChanged();
+    }
+
+    public void setOnBatchCheckChangeListener(OnBatchCheckChangeListener listener) {
+        mBatchCheckChangeListener = listener;
+    }
+
+    private void notifyBatchCheckChanged() {
+        if (mBatchCheckChangeListener != null) mBatchCheckChangeListener.onBatchCheckChanged();
+    }
 
     public boolean isBatchMode() {
         return mBatchMode;
@@ -63,7 +78,9 @@ public class DeckAdapater extends DeckAdapaterBase {
         if (mBatchMode == batchMode) return;
         mBatchMode = batchMode;
         mBatchChecked.clear();
+        mBatchCheckOrder.clear();
         notifyDataSetChanged();
+        notifyBatchCheckChanged();
     }
 
     public boolean isBatchChecked(int pos) {
@@ -87,18 +104,26 @@ public class DeckAdapater extends DeckAdapaterBase {
     public boolean toggleBatchCheck(int pos) {
         if (batchCardAt(pos) == null) return false;
         if (mBatchChecked.remove(pos)) {
+            mBatchCheckOrder.remove(Integer.valueOf(pos));
             notifyItemChanged(pos);
+            notifyBatchCheckChanged();
             return false;
         }
         mBatchChecked.add(pos);
+        mBatchCheckOrder.add(pos);
         notifyItemChanged(pos);
+        notifyBatchCheckChanged();
         return true;
     }
 
     /** 保证该格处于已勾选状态（按住未勾选的卡准备整组拖动时先补勾上） */
     public void ensureBatchChecked(int pos) {
         if (batchCardAt(pos) == null) return;
-        if (mBatchChecked.add(pos)) notifyItemChanged(pos);
+        if (mBatchChecked.add(pos)) {
+            mBatchCheckOrder.add(pos);
+            notifyItemChanged(pos);
+            notifyBatchCheckChanged();
+        }
     }
 
     /** 清空勾选但保留批量模式（整组搬运后下标己变，无法逐位映射） */
@@ -106,7 +131,9 @@ public class DeckAdapater extends DeckAdapaterBase {
         if (mBatchChecked.isEmpty()) return;
         List<Integer> old = new ArrayList<>(mBatchChecked);
         mBatchChecked.clear();
+        mBatchCheckOrder.clear();
         for (Integer pos : old) notifyItemChanged(pos);
+        notifyBatchCheckChanged();
     }
 
     /**
@@ -119,7 +146,23 @@ public class DeckAdapater extends DeckAdapaterBase {
         List<Integer> old = new ArrayList<>(mBatchChecked);
         mBatchMode = false;
         mBatchChecked.clear();
+        mBatchCheckOrder.clear();
         for (Integer pos : old) notifyItemChanged(pos);
+        notifyBatchCheckChanged();
+    }
+
+    /** 按勾选先后顺序返回当前已勾选的主卡组卡片（排除额外/备卡、分隔栏与占位格） */
+    public List<Card> getBatchCheckedMainCardsInOrder() {
+        List<Card> picked = new ArrayList<>();
+        if (!mBatchMode) return picked;
+        for (Integer pos : mBatchCheckOrder) {
+            if (pos == null || !mBatchChecked.contains(pos) || pos < 0 || pos >= mItems.size()) continue;
+            DeckItem item = mItems.get(pos);
+            if (item != null && item.getType() == DeckItemType.MainCard && item.getCardInfo() != null) {
+                picked.add(item.getCardInfo());
+            }
+        }
+        return picked;
     }
 
     /** 安全取卡片型条目：越界、分隔栏、占位格均返回 null（同包的 DeckBatchEditController 用它判定可勾选位） */
@@ -294,7 +337,9 @@ public class DeckAdapater extends DeckAdapaterBase {
         mDeckMd5 = prevMd5;
         mBatchMode = true;
         mBatchChecked.clear();
+        mBatchCheckOrder.clear();
         notifyDataSetChanged();
+        notifyBatchCheckChanged();
     }
 
     /** 卡片能否落入目标卡区：主卡组不收额外卡组卡，额外卡组只收额外卡组卡，副卡组两者皆收 */
@@ -572,6 +617,8 @@ public class DeckAdapater extends DeckAdapaterBase {
         // 卡组内容整体替新（加载/ undo/redo / 卡包展示），旧勾选下标已全部失去原义：退出批量模式
         mBatchMode = false;
         mBatchChecked.clear();
+        mBatchCheckOrder.clear();
+        notifyBatchCheckChanged();
         deckId = null;
         userId = null;
         mCount.clear();

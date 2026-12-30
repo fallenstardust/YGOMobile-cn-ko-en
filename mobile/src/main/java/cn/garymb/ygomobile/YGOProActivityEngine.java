@@ -223,7 +223,8 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
     private void startOpeningHandBotDuel(Intent intent) {
         startOpeningHandBotDuel(
                 intent.getStringExtra(YGOStarter.EXTRA_OPENING_HAND_BOT_COMMAND),
-                intent.getStringExtra(YGOStarter.EXTRA_OPENING_HAND_DECK_PATH));
+                intent.getStringExtra(YGOStarter.EXTRA_OPENING_HAND_DECK_PATH),
+                intent.getIntExtra(YGOStarter.EXTRA_OPENING_HAND_START_HAND, 5));
     }
 
     /**
@@ -231,17 +232,22 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
      * 外部直达（Intent 分支）与对局内卡组编辑器的“人机测试”（restartAsOpeningHandBotDuel）共用。
      */
     public void startOpeningHandBotDuel(String botCommand, String deckPath) {
+        startOpeningHandBotDuel(botCommand, deckPath, 5);
+    }
+
+    public void startOpeningHandBotDuel(String botCommand, String deckPath, int startHand) {
         final GameEngine engine = this.engine;
         if (engine == null || TextUtils.isEmpty(botCommand)) return;
+        final int handCount = startHand > 0 ? startHand : 5;
         engine.setBotMode(true);
         engine.setPlayerName(Constants.PlayerName);
         // 本局由模拟起手页开启：对局结束/退出等待回单人页（与 SingleModeDialog 入口同口径）
         singleModeSession = true;
         // 1. 建立局域网主机：参数对齐 SingleModeDialog 人机建主（lflist=0 无禁限 / rule=5 放开卡池 /
-        //    单局 / duel_rule=5 大师规则2020 / 不检查卡组 / 不洗牌 / 8000 LP / 5 张起手 / 每回合抽 1）
+        //    单局 / duel_rule=5 大师规则2020 / 不检查卡组 / 不洗牌 / 8000 LP / handCount 张起手 / 每回合抽 1）
         engine.startLocalServerWithSettings(0, 5, 0, 5,
                 true, true,
-                8000, 5, 1, 0,
+                8000, handCount, 1, 0,
                 false,
                 "Bot Game", "");
         // 房主已掌握全部房间设置：预写入引擎缓存并置 hasJoinRoomInfoCache，
@@ -254,7 +260,7 @@ abstract class YGOProActivityEngine extends YGOProActivityUi {
         engine.gameNoCheckDeck = 1;
         engine.gameNoShuffleDeck = 1;
         engine.gameStartLp = 8000;
-        engine.gameStartHand = 5;
+        engine.gameStartHand = handCount;
         engine.gameDrawCount = 1;
         engine.gameTimeLimit = 0;
         engine.hasJoinRoomInfoCache = true;

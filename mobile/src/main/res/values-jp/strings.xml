@@ -637,6 +637,8 @@
     <string name="section_title_with_count">%1$s · %2$d枚</string>
     <!-- 初手シミュレーション（デッキ編集画面下部）とワンタップBOTテスト -->
     <string name="simulate_opening_hand">初手シミュ</string>
+    <string name="random_opening_hand">ランダム初手</string>
+    <string name="specified_opening_hand">指定初手</string>
     <string name="opening_hand_draw_one">後攻で1枚ドロー</string>
     <string name="redraw">引き直し</string>
     <string name="bot_test">BOTテスト</string>

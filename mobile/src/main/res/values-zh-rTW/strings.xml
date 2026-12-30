@@ -639,6 +639,8 @@
     <string name="section_title_with_count">%1$s · %2$d張</string>
     <!-- 模擬起手（卡組編輯頁底部）與一鍵人機測試 -->
     <string name="simulate_opening_hand">模擬起手</string>
+    <string name="random_opening_hand">隨機起手</string>
+    <string name="specified_opening_hand">指定起手</string>
     <string name="opening_hand_draw_one">後攻抽1張卡</string>
     <string name="redraw">重抽</string>
     <string name="bot_test">人機測試</string>

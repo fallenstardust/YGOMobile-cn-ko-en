@@ -46,6 +46,8 @@ public class YGOStarter {
     public static final String EXTRA_OPENING_HAND_BOT_COMMAND = "openingHandBotCommand";
     /** 我方本局使用的卡组（模拟起手改序并保存后的当前卡组） */
     public static final String EXTRA_OPENING_HAND_DECK_PATH = "openingHandDeckPath";
+    /** 我方初始起手张数（默认 5；多选「指定起手」为主卡组被勾卡数） */
+    public static final String EXTRA_OPENING_HAND_START_HAND = "openingHandStartHand";
 
     private static void setFullScreen(Activity activity, ActivityShowInfo activityShowInfo) {
         activity.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
@@ -231,6 +233,10 @@ public class YGOStarter {
      * OpeningHandBotDuel#ensureNativeGameUi 确认并打开“实验室：新游戏UI”。
      */
     public static boolean startOpeningHandBotDuel(Activity activity, String botCommand, String deckPath) {
+        return startOpeningHandBotDuel(activity, botCommand, deckPath, 5);
+    }
+
+    public static boolean startOpeningHandBotDuel(Activity activity, String botCommand, String deckPath, int startHand) {
         if (ResCheckTask.isCheckRunning()) {
             YGOUtil.show(R.string.dont_start_game);
             return false;
@@ -247,6 +253,7 @@ public class YGOStarter {
         intent.putExtra(EXTRA_OPENING_HAND_BOT_DUEL, true);
         intent.putExtra(EXTRA_OPENING_HAND_BOT_COMMAND, botCommand);
         intent.putExtra(EXTRA_OPENING_HAND_DECK_PATH, deckPath);
+        intent.putExtra(EXTRA_OPENING_HAND_START_HAND, startHand);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         activity.startActivity(intent);
         return true;

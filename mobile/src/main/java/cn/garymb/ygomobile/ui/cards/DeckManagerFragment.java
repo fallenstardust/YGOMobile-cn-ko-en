@@ -492,6 +492,17 @@ public class DeckManagerFragment extends DeckManagerFragmentMenu {
      * <p>只读分类（人机卡组/卡包展示）、无卡组文件、资源检查未完成或已有对局占着界面时不动卡组。
      */
     private void startOpeningHandBotTest(List<Card> pickedCards) {
+        startOpeningHandBotTest(pickedCards, 5);
+    }
+
+    /** 多选「指定起手」：pickedMain 按勾选先后排列，起手张数即主卡组被勾卡数 */
+    @Override
+    void startSpecifiedOpeningHandDuel(List<Card> pickedMain) {
+        if (pickedMain == null || pickedMain.isEmpty()) return;
+        startOpeningHandBotTest(new ArrayList<>(pickedMain), pickedMain.size());
+    }
+
+    private void startOpeningHandBotTest(List<Card> pickedCards, int startHand) {
         if (blockEditIfReadonlyDeck()) return;
         File ydk = mDeckAdapater.getYdkFile();
         if (ydk == null) {
@@ -514,7 +525,7 @@ public class DeckManagerFragment extends DeckManagerFragmentMenu {
                 mOpeningHandDialog.dismiss();
             }
             YGOStarter.startOpeningHandBotDuel(requireActivity(),
-                    OpeningHandBotDuel.findYouyouBotCommand(), ydk.getAbsolutePath());
+                    OpeningHandBotDuel.findYouyouBotCommand(), ydk.getAbsolutePath(), startHand);
         });
     }
 

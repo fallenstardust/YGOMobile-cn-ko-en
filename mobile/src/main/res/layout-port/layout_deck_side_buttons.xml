@@ -35,14 +35,14 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_volume_on" />
 
-        <!-- 模拟起手：与设置/音乐同一行，只显示图标；图标统一用 ic_related 并同色 holo_blue_bright -->
+        <!-- 随机/指定起手：与设置/音乐同一行，只显示图标；默认 ic_related，多选勾到主卡组卡时切 bot.png -->
         <ImageButton
             android:id="@+id/btn_deck_opening_hand"
             android:layout_width="30dp"
             android:layout_height="30dp"
             android:layout_marginStart="5dp"
             android:background="@drawable/btn_sci_fi_bg"
-            android:contentDescription="@string/simulate_opening_hand"
+            android:contentDescription="@string/random_opening_hand"
             android:padding="3dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_related"
