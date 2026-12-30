@@ -42,6 +42,28 @@ tasks.register('buildYgoCore', Exec) {
     description = '使用 ndk-build 编译 libYGOMobile.so 与 libygoengine.so'
     workingDir file('jni')
     commandLine "${android.ndkDirectory}/${ndkBuildCmd}", "-j${gradle.startParameter.maxWorkerCount}"
+
+    // 声明增量输入输出：未改动时 Gradle 直接 UP-TO-DATE 跳过；有改动时 ndk-build 内部也只重编变动的 .o
+    def nativeSourceExt = { t -> t.include '**/*.c', '**/*.cc', '**/*.cpp', '**/*.h', '**/*.hpp', '**/*.mk', '**/*.S', '**/*.s' }
+    [
+        'Classes/ocgcore', 'Classes/gframe', 'Classes/lua', 'Classes/sqlite3',
+        'Classes/libevent', 'Classes/libsndfile', 'Classes/mpg123', 'Classes/openal',
+        'Classes/freetype', 'Classes/liblzma', 'Classes/openssl',
+        'irrlicht/include', 'irrlicht/source'
+    ].each { dir ->
+        inputs.files(rootProject.fileTree(dir, nativeSourceExt))
+    }
+    inputs.files(fileTree('jni', nativeSourceExt))
+    inputs.files(fileTree('android', nativeSourceExt))
+    inputs.property('ygoNdkDir', "${android.ndkDirectory}")
+
+    outputs.files(
+        file('libs/arm64-v8a/libYGOMobile.so'),
+        file('libs/arm64-v8a/libygoengine.so'),
+        file('libs/armeabi-v7a/libygoengine.so'),
+        file('libs/x86/libygoengine.so'),
+        file('libs/x86_64/libygoengine.so')
+    )
 }
 
 // 清理内核构建产物: ndk-build clean
@@ -83,6 +105,26 @@ tasks.register('buildWindbotNative', Exec) {
     }
     commandLine windbotMakeCmd, '-f', 'libcore/windbot/Makefile'
 
+    // 声明增量输入输出：.cs / glue / csproj / Makefile 未改动时直接 UP-TO-DATE，跳过两次 dotnet publish
+    inputs.files(
+        'windbot/Makefile',
+        'windbot/WindBot.Android.csproj',
+        'windbot/ILLink.Descriptors.xml',
+        fileTree('windbot/glue') { include '**/*.cs' }
+    )
+    if (windbotDir != null) {
+        inputs.files(fileTree(windbotDir) {
+            include '**/*.cs'
+            exclude '**/bin/**', '**/obj/**'
+        })
+    }
+    inputs.property('windbotSourceDir', windbotDir != null ? windbotDir.absolutePath : '')
+
+    outputs.files(
+        rootProject.file('mobile/libs/arm64-v8a/libwindbot.so'),
+        rootProject.file('mobile/libs/x86_64/libwindbot.so')
+    )
+
     doFirst {
         if (windbotDir == null) {
             println "未配置 windbot.dir，WINDBOT_DIR 交给 Makefile 决定（默认：${windbotDefaultDir}）"
@@ -102,4 +144,16 @@ tasks.register('buildWindbotNative', Exec) {
 // 一键：编译 windbot 原生库后再跑 ndk-build
 tasks.named('buildYgoCore').configure {
     dependsOn 'buildWindbotNative'
+}
+
+// Run mobile / assemble 打包 native 库时自动带上原生编译（buildYgoCore 已依赖 buildWindbotNative）。
+// 挂到读取 .so 的 merge/copy 任务上，保证并行构建（--parallel）时也先编译完再合并。
+// CI 的 assembleCnRelease 前已单独跑过 make 和 ndk-build，这里跳过避免 CI 重复编译；本地可加 -PskipAutoNative 关闭。
+if (System.getenv('CI') != 'true' && !project.hasProperty('skipAutoNative')) {
+    tasks.matching {
+        (it.name.startsWith('merge') && (it.name.endsWith('JniLibFolders') || it.name.endsWith('NativeLibs'))
+            || it.name.startsWith('copy') && it.name.endsWith('JniLibsProjectOnly'))
+    }.configureEach {
+        dependsOn 'buildYgoCore'
+    }
 }

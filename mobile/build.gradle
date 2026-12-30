@@ -105,9 +105,21 @@ android {
 }
 
 // assets 数据包（pics.zip、scripts.zip）规范化任务定义在根 build.gradle
-// （gradle/assets-zip-normalize.gradle），必须在 merge*Assets 读源目录之前完成重写
+// （gradle/assets-zip-normalize.gradle），必须在 merge*Assets 读源目录之前完成重写。
+// merge*Assets 本身属于 Run mobile / assemble 的固定依赖，Java、assets 未改动时由 AGP 自动 UP-TO-DATE。
 tasks.matching { it.name.startsWith('merge') && it.name.endsWith('Assets') }.configureEach {
     dependsOn rootProject.tasks.named('normalizeAssetZips')
+}
+
+// Run mobile / 本地打包时一起编译原生库：buildYgoCore（内部已依赖 buildWindbotNative）与 windbot 产物（写入 mobile/libs）。
+// 挂到读取 .so 的 merge*JniLibFolders / merge*NativeLibs 上，保证并行构建顺序正确。
+// 未改动的原生任务由 Gradle inputs/outputs 判定 UP-TO-DATE，跳过编译；CI 下由 CI 脚本自行预编，不重复触发。
+if (System.getenv('CI') != 'true' && !project.hasProperty('skipAutoNative')) {
+    tasks.matching {
+        it.name.startsWith('merge') && (it.name.endsWith('JniLibFolders') || it.name.endsWith('NativeLibs'))
+    }.configureEach {
+        dependsOn ':libcore:buildYgoCore', ':libcore:buildWindbotNative'
+    }
 }
 
 repositories {
