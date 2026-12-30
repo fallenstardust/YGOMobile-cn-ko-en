@@ -3,6 +3,7 @@
 #include "single_duel.h"
 #include "tag_duel.h"
 #include "game.h"
+#include "card_codes.h"
 #include "deck_manager.h"
 #include "mysocket.h"
 #include <thread>
@@ -36,6 +37,20 @@ bufferevent* NetServer::disconnecting_bev = nullptr;
 
 int NetServer::WriteBufferEvent(bufferevent* bufev, const void* data, size_t size) {
 	return bufferevent_write(bufev, data, size);
+}
+void NetServer::WriteToPlayer(DuelPlayer* dp) {
+	// 长度(2) 协议号(1) 内容；net_server_write 本身不变，ReSendToPlayer 还要发给别人
+	auto payload = CardCodes::ToClient(dp->card_codes, net_server_write[2], net_server_write + 3, last_sent - 3);
+	if(payload.empty()) {
+		WriteBufferEvent(dp->bev, net_server_write, last_sent);
+		return;
+	}
+	std::vector<unsigned char> packet(payload.size() + 3);
+	auto p = packet.data();
+	BufferIO::Write<uint16_t>(p, (uint16_t)(1 + payload.size()));
+	BufferIO::Write<uint8_t>(p, net_server_write[2]);
+	std::memcpy(p, payload.data(), payload.size());
+	WriteBufferEvent(dp->bev, packet.data(), packet.size());
 }
 
 bool NetServer::StartServer(unsigned short port, unsigned int ip, unsigned short* out_actual_port, bool enable_broadcast) {

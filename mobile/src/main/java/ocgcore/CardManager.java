@@ -265,11 +265,12 @@ public class CardManager {
         // 在 buildAliasCards 前编码快照，避免 getCard 把 Unknown 空壳塞入后污染引擎/AI 卡表
         CardSnapshot snapshot = CardSnapshot.fromCards(map);
         synchronized (this) {
-            // 须在快照之后：先行卡与正式卡同名只用于界面与组卡，引擎/AI 用卡库原样的数据
-            PreReleaseCodes.nameCards(map);
             cardDataHashMap = map;   // volatile 整表发布（与 getCard 同一把锁，发布后别名计算期间无并发写）
             cardSnapshot = snapshot;
             buildAliasCards();
+            // 在 buildAliasCards 之后：先行卡不是正式卡的异画，仍显示自己的卡号；
+            // 也须在快照之后：同名只用于界面与组卡，引擎/AI 用卡库原样的数据
+            PreReleaseCodes.nameCards(map);
         }
         return true;
     }

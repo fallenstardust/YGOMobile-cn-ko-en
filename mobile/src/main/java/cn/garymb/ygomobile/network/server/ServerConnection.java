@@ -9,6 +9,10 @@ import java.net.Socket;
 import java.util.ArrayDeque;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Map;
+
+import cn.garymb.ygomobile.utils.HostCodes;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
 /**
  * 局域网服务器侧的单条客户端连接，等价 {@code Classes/gframe/network.h} 的 {@code DuelPlayer}
@@ -59,6 +63,8 @@ public final class ServerConnection {
      * 直接丢弃；重连接回时清除（新连接对象本身不会置位）。
      */
     public boolean linkDetached;
+    /** 对局里的卡号 -> 该客户端卡组里用的卡号（先行号/正式号），只在 {@link #send} 里用，见 {@link HostCodes} */
+    public volatile Map<Integer, Integer> cardCodes = HostCodes.NONE;
     /**
      * 撤回整局重放的答复欠账：重放期间服务端把人机已见过的每条询问又发了一遍，它对这些询问的答复
      * 一律晚于撤回落地，不能当成对新挂出询问的应答喂进引擎。故重放每挂出一条询问在此计数，
@@ -162,6 +168,10 @@ public final class ServerConnection {
         // 掉线宽限期内的席位：socket 已不可用，丢弃而不写（对齐 C++ 对已断 DuelPlayer 不再续写）
         if (linkDetached) {
             return;
+        }
+        if (PreReleaseCodes.ON) {
+            // 只在这里翻译：主机的其他地方见到的都是对局里的卡号
+            payload = HostCodes.toClient(proto, payload, cardCodes, PreReleaseCodes.get());
         }
         int plen = 1 + (payload == null ? 0 : payload.length);
         byte[] pkt = new byte[2 + plen];

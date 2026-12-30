@@ -5,6 +5,7 @@
 #include "card_codes.h"
 #include "data_manager.h"
 #include "game.h"
+#include "network.h"
 #include <android/android_tools.h>
 
 namespace ygo {
@@ -77,44 +78,30 @@ uint32_t CardCodes::OfficialHere(uint32_t code) {
 	auto o = OfficialOf(code);
 	return Here(o) ? o : code;
 }
-void CardCodes::ToOfficial(uint32_t deck[], size_t count) {
-	for(size_t i = 0; i < count; ++i)
-		deck[i] = OfficialHere(deck[i]);
+std::vector<int> CardCodes::FromClient(uint32_t deck[], size_t count) {
+	std::vector<int> sent(deck, deck + count);
+	auto in_duel = Ask("inDuel", sent);
+	if(in_duel.size() != count)
+		return {};
+	std::copy(in_duel.begin(), in_duel.end(), deck);
+	return Ask("sentAs", sent);
 }
-void CardCodes::OneCodeEach(ygo::Deck decks[], size_t count, int host) {
-	std::vector<int> values{ host };
-	std::vector<const CardDataC**> cards;
-	for(size_t i = 0; i < count; ++i) {
-		values.push_back((int)(decks[i].main.size() + decks[i].extra.size()));
-		for(auto zone : { &decks[i].main, &decks[i].extra }) {
-			for(auto& card : *zone) {
-				values.push_back(card->code);
-				cards.push_back(&card);
-			}
-		}
-	}
-	auto result = Ask("oneCodeEach", values);
-	if(result.size() != cards.size())
-		return;
-	auto& datas = dataManager.GetDataTable();
-	for(size_t i = 0; i < cards.size(); ++i) {
-		auto it = datas.find(result[i]);
-		if(it != datas.end())
-			*cards[i] = &it->second;
-	}
-}
-void CardCodes::InDuel(unsigned char* response, const ygo::Deck decks[], size_t count) {
+void CardCodes::DeclaredByClient(unsigned char* response) {
 	int32_t code;
 	std::memcpy(&code, response, sizeof(code));
-	std::vector<int> values{ code };
-	for(size_t i = 0; i < count; ++i) {
-		for(auto card : decks[i].main)
-			values.push_back(card->code);
-		for(auto card : decks[i].extra)
-			values.push_back(card->code);
-	}
-	code = AskOne("inDuel", values, code);
+	code = AskOne("inDuel", { code }, code);
 	std::memcpy(response, &code, sizeof(code));
+}
+std::vector<unsigned char> CardCodes::ToClient(const std::vector<int>& card_codes, unsigned char proto, const unsigned char* payload, size_t len) {
+	// 多数客户端没有要翻译的；宣言的询问对所有客户端都要列上另一个卡号
+	bool asks_card = proto == STOC_GAME_MSG && len > 0 && payload[0] == MSG_ANNOUNCE_CARD;
+	if(!enabled || !(asks_card || (!card_codes.empty() && (proto == STOC_GAME_MSG || proto == STOC_ERROR_MSG))))
+		return {};
+	std::vector<int> values{ proto, (int)card_codes.size() };
+	values.insert(values.end(), card_codes.begin(), card_codes.end());
+	values.insert(values.end(), payload, payload + len);
+	auto result = Ask("toClient", values);
+	return std::vector<unsigned char>(result.begin(), result.end());
 }
 const std::vector<uint32_t>& CardCodes::TemporaryHere(uint32_t code) {
 	static const std::vector<uint32_t> none;
@@ -135,9 +122,9 @@ void CardCodes::NewDuel() {
 	declaring = false;
 	Ask("newDuel");
 }
-int CardCodes::Declare(int code, bool local) {
+int CardCodes::Declare(int code) {
 	declaring = true;
-	return AskOne("declare", { code, local }, code);
+	return AskOne("declare", { code }, code);
 }
 int CardCodes::DeclareRefused(bool timed) {
 	return declaring ? AskOne("declareRefused", { timed }, 0) : 0;

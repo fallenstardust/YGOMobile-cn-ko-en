@@ -137,7 +137,8 @@ public final class PreReleaseCodes {
      * 合计投入张数、同受禁限卡表限制，宣言卡名时只列出正式卡。
      */
     public static void nameCards(SparseArray<Card> cards) {
-        CardCodes codes = new CardCodes(table(), code -> cards.get(code) != null);
+        // Type 为 0 的是查不到的卡号留下的存根卡，不算有这张卡
+        CardCodes codes = new CardCodes(table(), code -> cards.get(code) != null && cards.get(code).Type != 0);
         for (Map.Entry<Integer, Integer> e : codes.both().entrySet()) {
             Card official = cards.get(e.getValue());
             cards.get(e.getKey()).Alias = official.Alias > 0 ? official.Alias : official.Code;

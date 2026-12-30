@@ -97,13 +97,6 @@ public final class LanGameServer implements YGOProtocol {
         this.chatBotLauncher = launcher;
     }
 
-    /** 接下来建的房间是否为人机对战，见 {@link GameRoomBase#againstBots} */
-    private volatile boolean againstBots;
-
-    public void setAgainstBots(boolean againstBots) {
-        this.againstBots = againstBots;
-    }
-
     /** 房间内收到 “/ai” 命令：转给注入的拉起实现（携带房间禁卡表哈希）；未注入（非本机建主）或拉起失败返回 false。 */
     boolean requestChatBot(String deckName, int lflist) {
         ChatBotLauncher launcher = chatBotLauncher;
@@ -242,7 +235,6 @@ public final class LanGameServer implements YGOProtocol {
                     return; // 已有房间，忽略重复建房
                 }
                 GameRoom created = new GameRoom(this);
-                created.againstBots = againstBots;
                 room = created;
                 created.createGame(conn, body);
                 break;

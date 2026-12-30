@@ -73,7 +73,7 @@ public class ClassicCodesTest {
         codes.ask("deck", "s:1", new int[]{N});
         codes.ask("newDuel", "", NONE);
         assertEquals("a new question is the player's", 0, one("declareAsked", QUESTION));
-        assertEquals(A, one("declare", B, 0));
+        assertEquals(A, one("declare", B));
         codes.ask("answering", "", NONE);
         chat("[Server]: 你的操作不符合规则。");
         assertEquals(DuelCodes.WAIT, one("declareAsked", QUESTION));
@@ -81,10 +81,10 @@ public class ClassicCodesTest {
         codes.ask("answering", "", NONE);
         codes.ask("wentOn", "", NONE);
         assertEquals("the same question again is the player's", 0, one("declareAsked", QUESTION));
-        assertEquals("this server takes B", B, one("declare", B, 0));
+        assertEquals("this server takes B", B, one("declare", B));
         codes.ask("wentOn", "", NONE);
         codes.ask("newDuel", "", NONE);
-        assertEquals("in the next duel too", B, one("declare", B, 0));
+        assertEquals("in the next duel too", B, one("declare", B));
     }
 
     /** ygopro：计时，然后是 MSG_RETRY */
@@ -93,7 +93,7 @@ public class ClassicCodesTest {
         codes.ask("deck", "s:1", new int[]{N});
         codes.ask("newDuel", "", NONE);
         assertEquals(0, one("declareAsked", QUESTION));
-        assertEquals(A, one("declare", A, 0));
+        assertEquals(A, one("declare", A));
         codes.ask("answering", "", NONE);
         assertEquals(0, one("timerConfirmed"));
         assertEquals(B, one("declareRefused", 1));
@@ -105,7 +105,7 @@ public class ClassicCodesTest {
     public void withoutATimeLimitNothingWaits() {
         codes.ask("deck", "s:1", new int[]{N});
         assertEquals(0, one("declareAsked", UNTIMED_QUESTION));
-        assertEquals(A, one("declare", B, 0));
+        assertEquals(A, one("declare", B));
         codes.ask("answering", "", NONE);
         assertEquals(B, one("declareRefused", 0));
     }
@@ -122,7 +122,7 @@ public class ClassicCodesTest {
         for (String message : new String[]{"你的操作不符合规则。", "[Server]: bob 加入了观战", "hello", ""}) {
             codes.ask("newDuel", "", NONE);
             assertEquals(0, one("declareAsked", QUESTION));
-            assertEquals(A, one("declare", B, 0));
+            assertEquals(A, one("declare", B));
             codes.ask("answering", "", NONE);
             chat(message);
             assertEquals(message, 0, one("declareAsked", QUESTION));
@@ -139,13 +139,13 @@ public class ClassicCodesTest {
         codes.ask("deck", "s:1", new int[]{N});
         codes.ask("newDuel", "", NONE);
         one("declareAsked", QUESTION);
-        one("declare", B, 0);
+        one("declare", B);
         assertEquals(B, one("declareRefused", 0));
         codes.ask("deck", "s:2", new int[]{N});
         String before = saved[0];
         codes.ask("newDuel", "", NONE);
         assertEquals(before, saved[0]);
-        assertEquals(A, one("declare", B, 0));
+        assertEquals(A, one("declare", B));
     }
 
     @Test
@@ -153,7 +153,7 @@ public class ClassicCodesTest {
         codes.ask("deck", "s:1", new int[]{X});
         codes.ask("deckRefused", "", new int[]{X});
         codes.ask("newDuel", "", NONE);
-        assertEquals("the same pack", B, one("declare", A, 0));
+        assertEquals("the same pack", B, one("declare", A));
     }
 
     @Test
@@ -174,56 +174,17 @@ public class ClassicCodesTest {
         assertArrayEquals(new int[]{B}, codes.ask("deck", "s:2", new int[]{A}));
     }
 
+    /** 经典界面做主机：规则见 HostCodesTest，这里只看经过入口后不变 */
     @Test
-    public void aPuzzleRunsOnThisClientsCards() {
-        codes.ask("deck", "s:1", new int[]{N});
-        codes.ask("newDuel", "", NONE);
-        String before = saved[0];
-        assertEquals(B, one("declare", A, 1));
-        assertEquals(A, one("declareRefused", 0));
-        codes.ask("wentOn", "", NONE);
-        assertEquals("nothing learned about a server", before, saved[0]);
-    }
-
-    /** 房主的席位；每个席位：张数、卡组 */
-    private int[] decks(int... values) {
-        return codes.ask("oneCodeEach", "", values);
-    }
-
-    /** 本机主持的对局：房主的卡组跟着客人用的卡号 */
-    @Test
-    public void theHostsDeckUsesTheCodeOfTheGuest() {
-        assertArrayEquals("guest official", new int[]{N, B, B, B, N}, decks(0, 3, N, A, A, 2, B, N));
-        assertArrayEquals("guest pre-release", new int[]{A, N, A}, decks(1, 2, A, N, 1, B));
-        assertArrayEquals("each card by itself", new int[]{B, X, B, X}, decks(0, 2, A, Y, 2, B, X));
-        assertArrayEquals("the guest does not use the card", new int[]{A, Y, N}, decks(0, 2, A, Y, 1, N));
-        assertArrayEquals("one code already", new int[]{A, A}, decks(0, 1, A, 1, A));
-        assertArrayEquals("no cards", NONE, decks(0, 0, 0));
-    }
-
-    @Test
-    public void aDeckWithBothCodesCanBeChangedToo() {
-        assertArrayEquals("the guest's own two", new int[]{N, B, B}, decks(0, 1, N, 2, A, B));
-        assertArrayEquals("the host's own two", new int[]{B, B, N}, decks(0, 2, A, B, 1, N));
-        assertArrayEquals("host watches", new int[]{A, A, A}, decks(-1, 2, A, B, 1, A));
-    }
-
-    /** 两位客人各用一个，设备可能只认识自己的那个：不换他们的 */
-    @Test
-    public void guestsWithDifferentCodesKeepTheirs() {
-        assertArrayEquals("host watches", new int[]{A, B}, decks(-1, 1, A, 1, B));
-        assertArrayEquals("tag", new int[]{B, A, B, N}, decks(0, 1, A, 1, A, 1, B, 1, N));
-    }
-
-    /** 本机主持的对局：引擎两个卡号都有，要用卡组里的那个 */
-    @Test
-    public void aRoomOnThisDeviceUsesTheCodeInTheDecks() {
-        assertEquals("only the official code", B, one("inDuel", A, N, B, B));
-        assertEquals("only the pre-release code", A, one("inDuel", B, N, A));
-        assertEquals("both: as declared", A, one("inDuel", A, B, A));
-        assertEquals("both: as declared", B, one("inDuel", B, B, A));
-        assertEquals("neither", A, one("inDuel", A, N, X));
-        assertEquals("empty decks", A, one("inDuel", A));
-        assertEquals("a card with one code", N, one("inDuel", N, A, B));
+    public void theClassicHostTranslates() {
+        assertArrayEquals(new int[]{B, N, Y}, codes.ask("inDuel", "", new int[]{A, N, X}));
+        assertArrayEquals(new int[]{B, A}, codes.ask("sentAs", "", new int[]{A, N, Y}));
+        assertArrayEquals(NONE, codes.ask("inDuel", "", NONE));
+        // STOC_GAME_MSG、[B -> A]、MSG_SELECT_POSITION player code positions
+        int[] sent = codes.ask("toClient", "", new int[]{1, 2, B, A, 19, 1, B & 0xFF, B >> 8 & 0xFF, B >> 16 & 0xFF, B >>> 24, 5});
+        assertArrayEquals(new int[]{19, 1, A & 0xFF, A >> 8 & 0xFF, A >> 16 & 0xFF, A >>> 24, 5}, sent);
+        assertArrayEquals("nothing to translate", NONE, codes.ask("toClient", "", new int[]{1, 2, B, A, 40, 0}));
+        assertArrayEquals("no codes of its own", NONE,
+                codes.ask("toClient", "", new int[]{1, 0, 19, 1, B & 0xFF, B >> 8 & 0xFF, B >> 16 & 0xFF, B >>> 24, 5}));
     }
 }

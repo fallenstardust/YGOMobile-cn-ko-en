@@ -7,8 +7,6 @@
 
 namespace ygo {
 
-struct Deck;
-
 /**
  * 先行卡转为正式卡后的两个卡号：先行号与正式号，是同一张卡。对照表与规则在 Java 一侧（DuelCodes，与新游戏 UI 共用）。
  */
@@ -22,8 +20,6 @@ public:
 	static uint32_t Other(uint32_t code);
 	/** 先行卡的正式卡也在本机时为正式号，否则为 code 本身 */
 	static uint32_t OfficialHere(uint32_t code);
-	/** 卡组中的先行号换成正式号：本机引擎把两者视为两张卡 */
-	static void ToOfficial(uint32_t deck[], size_t count);
 	/** 正式卡在本机有的先行卡 */
 	static const std::vector<uint32_t>& TemporaryHere(uint32_t official);
 
@@ -38,7 +34,7 @@ public:
 	/** 一局开始或结束 */
 	static void NewDuel();
 	/** 玩家宣言了这张卡：要发出的卡号 */
-	static int Declare(int code, bool local);
+	static int Declare(int code);
 	/** 宣言被拒绝（MSG_RETRY）：0 为由玩家重选，WAIT 为稍后由 TimerConfirmed 给出，其他为要改发的卡号 */
 	static int DeclareRefused(bool timed);
 	/** 收到宣言卡片的询问（不含消息类型），返回值同上 */
@@ -52,10 +48,14 @@ public:
 	/** 决斗继续进行：最近一次宣言已被收下 */
 	static void WentOn();
 
-	/** 本机主持的对局：各席位的卡组中，同一张卡尽量只用一个卡号，房主的跟着客人的。host 为房主的席位，-1 为不参战 */
-	static void OneCodeEach(ygo::Deck decks[], size_t count, int host);
-	/** 本机主持的对局中，玩家宣言的卡（应答的前四字节）换成双方卡组里实际有的卡号：引擎把两者视为两张卡，哪个都不会拒绝 */
-	static void InDuel(unsigned char* response, const ygo::Deck decks[], size_t count);
+	// 本机做主机时：对局里每张卡只有一个卡号，只在收发时翻译（Java 的 HostCodes，两种界面的主机共用）
+
+	/** 客户端提交的卡组就地换成对局里的卡号。返回 DuelPlayer::card_codes */
+	static std::vector<int> FromClient(uint32_t deck[], size_t count);
+	/** 客户端宣言的卡（应答的前四字节）换成对局里的卡号 */
+	static void DeclaredByClient(unsigned char* response);
+	/** 发给客户端的一个包的内容，空为不必翻译 */
+	static std::vector<unsigned char> ToClient(const std::vector<int>& card_codes, unsigned char proto, const unsigned char* payload, size_t len);
 
 	static constexpr int WAIT = -1;
 };

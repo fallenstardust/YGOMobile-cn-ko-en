@@ -74,7 +74,8 @@ public class GameActions {
 
     /** 玩家宣言了这张卡 */
     public void sendDeclaredCard(int code) {
-        sendDeclaredCode(codes.declare(code, engine.isSingleMode || engine.isBotMode || engine.soloMode));
+        // 残局脚本里写的可能是任一个卡号，列表中两个都有，发玩家选的那个
+        sendDeclaredCode(engine.isSingleMode ? code : codes.declare(code));
     }
 
     private void sendDeclaredCode(int code) {

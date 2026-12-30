@@ -110,6 +110,7 @@ public class AnnounceCardDialog {
         if (current != null) current.dismiss();
         AnnounceCardDialog dialog = new AnnounceCardDialog(activity);
         current = dialog;
+        dialog.apart = activity.getEngine().isSingleMode;
         dialog.setTitle(selectTitleText(activity, 564, "宣言卡片"))
                 .setOpcodes(opcodes)
                 .setOnCardDeclaredListener(code -> activity.getEngine().sendDeclaredCard(code))
@@ -310,7 +311,7 @@ public class AnnounceCardDialog {
         int tryCode = parseVal(pname);
         if (tryCode > 0) {
             Card cd = cardManager.getAllCards().get(tryCode);
-            if (cd != null && isPreReleaseTwin(cd)) {
+            if (cd != null && !apart && isPreReleaseTwin(cd)) {
                 cd = cardManager.getAllCards().get(cd.Alias);
             }
             if (cd != null && isDeclarable(cd)) {
@@ -329,7 +330,7 @@ public class AnnounceCardDialog {
         android.util.SparseArray<Card> all = cardManager.getAllCards();
         for (int i = 0; i < all.size(); i++) {
             Card cd = all.valueAt(i);
-            if (cd.Alias != 0) continue;
+            if (isAlias(cd)) continue;
             boolean hit = matches(cd, lower, setCodes);
             for (Card twin : twinsOf(cd)) {
                 hit |= matches(twin, lower, setCodes);
@@ -362,7 +363,16 @@ public class AnnounceCardDialog {
     /** 正式卡 -> 卡库中它的先行卡：两者是同一张卡，列表中只显示正式卡，服务器按先行卡的卡号或系列询问时也列出它 */
     private Map<Integer, List<Card>> twins;
 
+    /** 残局：脚本里写的可能是任一个卡号，本机引擎视为两张卡，故两个都列出，由玩家选 */
+    private boolean apart;
+
+    /** 不列出的同名卡 */
+    private boolean isAlias(Card cd) {
+        return cd.Alias != 0 && !(apart && isPreReleaseTwin(cd));
+    }
+
     private List<Card> twinsOf(Card cd) {
+        if (apart) return Collections.emptyList();
         if (twins == null) {
             twins = new HashMap<>();
             android.util.SparseArray<Card> all = DataManager.get().getCardManager().getAllCards();
@@ -414,7 +424,7 @@ public class AnnounceCardDialog {
      * 须出现在 second_code 映射中才可宣言。
      */
     private boolean isDeclarable(Card cd) {
-        if (cd.Alias != 0) return false;
+        if (isAlias(cd)) return false;
         if (fitsOpcodes(cd)) return true;
         for (Card twin : twinsOf(cd)) {
             if (fitsOpcodes(twin)) return true;

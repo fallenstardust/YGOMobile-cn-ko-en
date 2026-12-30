@@ -35,6 +35,9 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
             if (!silent && isVisibleActionMsg(engType)) {
                 actionMsgSeq++;
             }
+            if (engType != EngineMessage.MSG_RETRY) {
+                cardAsked = engType == EngineMessage.MSG_ANNOUNCE_CARD;
+            }
             int player;
             int count;
             switch (engType) {
@@ -819,7 +822,6 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     cursor++;
                     cursor += count * 4;
                     waitforResponse(player);
-                    cardAsked = (msg[start] & 0xFF) == EngineMessage.MSG_ANNOUNCE_CARD;
                     sendToPlayer(room.duelPlayer(player), range(msg, start, cursor));
                     return 1;
                 }

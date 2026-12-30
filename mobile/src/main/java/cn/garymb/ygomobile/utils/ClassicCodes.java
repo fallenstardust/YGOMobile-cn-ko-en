@@ -1,6 +1,7 @@
 package cn.garymb.ygomobile.utils;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,8 +59,8 @@ public final class ClassicCodes {
                 codes.newDuel();
                 return new int[0];
             case "declare":
-                // values：宣言的卡号、是否残局或人机 -> 要发出的卡号
-                return new int[]{codes.declare(values[0], values[1] != 0)};
+                // values：宣言的卡号 -> 要发出的卡号
+                return new int[]{codes.declare(values[0])};
             case "declareRefused":
                 // values：是否限时 -> 见 DuelCodes.declareRefused
                 return new int[]{codes.declareRefused(values[0] != 0)};
@@ -89,23 +90,44 @@ public final class ClassicCodes {
             case "wentOn":
                 codes.wentOn();
                 return new int[0];
-            case "oneCodeEach": {
-                // values：房主的席位，随后每个席位是卡组张数与卡组 -> 各席位的卡组，见 CardCodes.oneCodeEach
-                List<Integer> all = list(values);
-                List<List<Integer>> decks = new ArrayList<>();
-                for (int i = 1; i < values.length; i += 1 + values[i]) {
-                    decks.add(all.subList(i + 1, i + 1 + values[i]));
-                }
+            // 以下为本机做主机时
+            case "sentAs": {
+                // values：客户端提交的卡组 -> 对局里的卡号、它的卡号相间，见 HostCodes.sentAs
                 List<Integer> result = new ArrayList<>();
-                for (List<Integer> deck : cards.oneCodeEach(decks, values[0])) {
-                    result.addAll(deck);
+                for (Map.Entry<Integer, Integer> e : HostCodes.sentAs(cards, list(values)).entrySet()) {
+                    result.add(e.getKey());
+                    result.add(e.getValue());
                 }
                 return array(result);
             }
             case "inDuel": {
-                // values：宣言的卡号，随后是双方卡组 -> 见 CardCodes.inDuel
-                List<Integer> decks = list(values);
-                return new int[]{cards.inDuel(values[0], decks.subList(1, decks.size()))};
+                // values：客户端的卡号 -> 对局里的卡号，见 CardCodes.inDuel
+                int[] result = new int[values.length];
+                for (int i = 0; i < values.length; i++) {
+                    result[i] = cards.inDuel(values[i]);
+                }
+                return result;
+            }
+            case "toClient": {
+                // values：协议号、sentAs 的长度、sentAs，随后是包的每个字节 -> 要发出的包，空为不必翻译
+                Map<Integer, Integer> sentAs = new HashMap<>();
+                int at = 2 + values[1];
+                for (int i = 2; i < at; i += 2) {
+                    sentAs.put(values[i], values[i + 1]);
+                }
+                byte[] payload = new byte[values.length - at];
+                for (int i = 0; i < payload.length; i++) {
+                    payload[i] = (byte) values[at + i];
+                }
+                byte[] sent = HostCodes.toClient(values[0], payload, sentAs, cards);
+                if (sent == payload) {
+                    return new int[0];
+                }
+                int[] result = new int[sent.length];
+                for (int i = 0; i < sent.length; i++) {
+                    result[i] = sent[i] & 0xFF;
+                }
+                return result;
             }
             default:
                 return new int[0];

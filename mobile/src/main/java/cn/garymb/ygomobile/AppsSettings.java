@@ -107,7 +107,8 @@ public class AppsSettings extends AppsSettingsBase {
     /** 编译开关 PRERELEASE_BOTH_CODES 关闭时，清除开着的版本存下的 */
     void removeKeptCardCodes() {
         for (String key : new String[]{KEY_SERVER_CARD_CODES, PreReleaseCodes.KEY_SAVED}) {
-            if (getSettings(key) != null) {
+            // 不能用 getSettings 判断：没有这一项时它返回文字 "null"
+            if (mSharedPreferences.contains(Constants.PREF_START + key)) {
                 mSharedPreferences.remove(Constants.PREF_START + key);
             }
         }

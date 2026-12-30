@@ -31,8 +31,6 @@ public final class DuelCodes {
     private List<Integer> deck;
     /** 每局一份 */
     private DeclaredCard declared;
-    /** 本次宣言由本机引擎处理，见 {@link #declare} */
-    private boolean local;
 
     public DuelCodes(Cards cards, Store store) {
         this.cards = cards;
@@ -83,7 +81,7 @@ public final class DuelCodes {
     }
 
     private void learned(int refused, int taken) {
-        if (local || deck == null) {
+        if (deck == null) {
             return;
         }
         server.declared(refused, taken, deck);
@@ -107,14 +105,12 @@ public final class DuelCodes {
     }
 
     /**
-     * 玩家宣言了这张卡
+     * 玩家宣言了这张卡。残局不经过这里：发玩家选的那个
      *
-     * @param local 残局、人机与纯单人：在本机引擎中进行，两个卡号都有，用的是正式号
      * @return 要发出的卡号
      */
-    public synchronized int declare(int code, boolean local) {
-        this.local = local;
-        return declared().toSend(code, local || serverTakesOfficial(code));
+    public synchronized int declare(int code) {
+        return declared().toSend(code, serverTakesOfficial(code));
     }
 
     /**

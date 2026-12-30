@@ -1503,11 +1503,15 @@ void ClientField::UpdateDeclarableList() {
 	const wchar_t* pname = mainGame->ebANCard->getText();
 	auto& _datas = dataManager.GetDataTable();
 	auto& _strings = dataManager.GetStringTable();
-	// 先行卡与它的正式卡是同一张卡，只列出正式卡；服务器按先行卡的卡号或系列询问时也列出它
+	// 先行卡与它的正式卡是同一张卡，只列出正式卡；服务器按先行卡的卡号或系列询问时也列出它。
+	// 残局的脚本里写的可能是任一个卡号，本机引擎视为两张卡，故两个都列出，由玩家选
+	bool apart = mainGame->dInfo.isSingleMode;
+	auto listed = [&](uint32_t code) { return apart ? code : CardCodes::OfficialHere(code); };
+	auto twins = [&](uint32_t code) { return apart ? std::vector<uint32_t>() : CardCodes::TemporaryHere(code); };
 	auto declarable = [&](uint32_t code, const CardDataC& data) {
 		if(is_declarable(data, declare_opcodes))
 			return true;
-		for(auto twin : CardCodes::TemporaryHere(code)) {
+		for(auto twin : twins(code)) {
 			if(is_declarable(_datas.find(twin)->second, declare_opcodes))
 				return true;
 		}
@@ -1518,7 +1522,7 @@ void ClientField::UpdateDeclarableList() {
 		auto str = _strings.find(code);
 		return (str != _strings.end() && DataManager::CardNameContains(str->second.name.c_str(), pname)) || data.is_setcodes(setcodes);
 	};
-	int trycode = CardCodes::OfficialHere(BufferIO::GetVal(pname));
+	int trycode = listed(BufferIO::GetVal(pname));
 	auto tried = _datas.find(trycode);
 	if (tried != _datas.end() && declarable(trycode, tried->second)) {
 		auto it = _strings.find(trycode);
@@ -1538,11 +1542,11 @@ void ClientField::UpdateDeclarableList() {
 		auto& code = entry.first;
 		auto& str = entry.second;
 		auto cp = _datas.find(code);
-		if (cp == _datas.end() || CardCodes::OfficialHere(code) != code)
+		if (cp == _datas.end() || listed(code) != code)
 			continue;
 		auto& data = cp->second;
 		bool hit = matches(code, data);
-		for(auto twin : CardCodes::TemporaryHere(code))
+		for(auto twin : twins(code))
 			hit = hit || matches(twin, _datas.find(twin)->second);
 		if(hit) {
 			if(declarable(code, data)) {

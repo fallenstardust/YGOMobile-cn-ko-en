@@ -22,7 +22,6 @@ final class DuelViewBroadcaster implements YGOProtocol {
     /** 等待应答挂起：非静默时换询问代次、发 MSG_WAITING / 限时包并置席位状态。 */
     void waitforResponse(int playerid) {
         analyzer.room.lastResponse = playerid;
-        analyzer.cardAsked = false;
         if (analyzer.silent) {
             // 静默重放：仅记录“引擎此刻在等谁的哪条询问”（应答方已由上面 room.lastResponse 记下），
             // 不改连接状态、不发 MSG_WAITING/限时包

@@ -489,8 +489,8 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 				int sel = mainGame->lstANCard->getSelected();
 				if(sel == -1)
 					break;
-				// 残局与人机在本机引擎中进行，两个卡号都有，用的是正式号
-				DuelClient::SetResponseI(CardCodes::Declare(ancard[sel], mainGame->dInfo.isSingleMode || mainGame->bot_mode));
+				// 残局的列表中两个卡号都有，发玩家选的那个
+				DuelClient::SetResponseI(mainGame->dInfo.isSingleMode ? ancard[sel] : CardCodes::Declare(ancard[sel]));
 				mainGame->HideElement(mainGame->wANCard, true);
 				break;
 			}

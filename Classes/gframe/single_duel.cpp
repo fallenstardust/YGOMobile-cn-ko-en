@@ -303,8 +303,7 @@ void SingleDuel::UpdateDeck(DuelPlayer* dp, unsigned char* pdata, unsigned int l
 	}
 	uint32_t deckbuf[MAINC_MAX + SIDEC_MAX];
 	std::memcpy(deckbuf, pdata, (mainc + sidec) * sizeof(uint32_t));
-	if(mainGame->bot_mode) // 各席位的卡组都来自本机
-		CardCodes::ToOfficial(deckbuf, mainc + sidec);
+	dp->card_codes = CardCodes::FromClient(deckbuf, mainc + sidec);
 	if(duel_count == 0) {
 		deck_error[dp->type] = DeckManager::LoadDeck(pdeck[dp->type], deckbuf, mainc, sidec);
 	} else {
@@ -461,17 +460,10 @@ void SingleDuel::TPResult(DuelPlayer* dp, unsigned char tp) {
 			last_replay.WriteInt32((*cit)->code, false);
 		}
 	};
-	int host = -1;
-	for(int i = 0; i < 2; ++i) {
-		duel_deck[i] = pdeck[i];
-		if(players[i] == host_player)
-			host = i;
-	}
-	CardCodes::OneCodeEach(duel_deck, 2, host);
-	load(duel_deck[0].main, 0, LOCATION_DECK);
-	load(duel_deck[0].extra, 0, LOCATION_EXTRA);
-	load(duel_deck[1].main, 1, LOCATION_DECK);
-	load(duel_deck[1].extra, 1, LOCATION_EXTRA);
+	load(pdeck[0].main, 0, LOCATION_DECK);
+	load(pdeck[0].extra, 0, LOCATION_EXTRA);
+	load(pdeck[1].main, 1, LOCATION_DECK);
+	load(pdeck[1].extra, 1, LOCATION_EXTRA);
 	last_replay.Flush();
 	unsigned char startbuf[32]{};
 	auto pbuf = startbuf;
@@ -593,6 +585,8 @@ int SingleDuel::Analyze(unsigned char* msgbuffer, unsigned int len) {
 	while (pbuf - msgbuffer < (int)len) {
 		offset = pbuf;
 		unsigned char engType = BufferIO::Read<uint8_t>(pbuf);
+		if(engType != MSG_RETRY)
+			card_asked = engType == MSG_ANNOUNCE_CARD;
 		switch (engType) {
 		case MSG_RETRY: {
 			if(last_replay_response_size) {
@@ -1401,7 +1395,6 @@ int SingleDuel::Analyze(unsigned char* msgbuffer, unsigned int len) {
 			count = BufferIO::Read<uint8_t>(pbuf);
 			pbuf += 4 * count;
 			WaitforResponse(player);
-			card_asked = offset[0] == MSG_ANNOUNCE_CARD;
 			NetServer::SendBufferToPlayer(players[player], STOC_GAME_MSG, offset, pbuf - offset);
 			return 1;
 		}
@@ -1441,10 +1434,8 @@ void SingleDuel::GetResponse(DuelPlayer* dp, unsigned char* pdata, unsigned int 
 	if (len > UINT8_MAX)
 		len = UINT8_MAX;
 	std::memcpy(resb, pdata, len);
-	if(card_asked) {
-		card_asked = false;
-		CardCodes::InDuel(resb, duel_deck, 2);
-	}
+	if(card_asked)
+		CardCodes::DeclaredByClient(resb);
 	last_replay_response_size = last_replay.WriteResponse(resb, len);
 	set_responseb(pduel, resb);
 	players[dp->type]->state = 0xff;
