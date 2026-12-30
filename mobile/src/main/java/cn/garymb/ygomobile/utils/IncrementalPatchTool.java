@@ -266,8 +266,8 @@ public final class IncrementalPatchTool {
 
     private static void printUsage() {
         System.out.println("用法：IncrementalPatchTool --old <旧APK> --new <新APK> [选项]");
-        System.out.println("  --old <文件>        旧 APK（客户端已安装的那一版，发布包必须完全一致）");
-        System.out.println("  --new <文件>        新 APK（要发布的那一版）");
+        System.out.println("  --old <文件>        旧 APK（必须是对外发布的最终签名包，客户端安装包与它逐字节一致才能增量）");
+        System.out.println("  --new <文件>        新 APK（要发布的那一版，必须是对外发布的最终签名包）");
         System.out.println("  --out <文件>        补丁输出路径，默认 <输出目录>/YGOMobile_<旧版本>_to_<新版本>.ymp");
         System.out.println("  --out-dir <目录>    --out 没给时的输出目录，默认新包所在目录");
         System.out.println("  --block <字节>      匹配块大小，默认 8192；调小补丁更细但更慢");

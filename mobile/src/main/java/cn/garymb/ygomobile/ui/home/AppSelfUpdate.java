@@ -1078,14 +1078,14 @@ public final class AppSelfUpdate {
             if (dir.getUsableSpace() < need) {
                 throw new NoSpaceException(need - dir.getUsableSpace());
             }
-            ApkPatch.Header header;
-            try (Awake ignored = new Awake()) {
-                header = ApkPatch.apply(base, patch, tmp);
-            }
-            //补丁头记录的旧包哈希必须与本机一致：同版本不同渠道/重打包的包不能套用这个补丁
+            //先只读补丁头比旧包哈希：不一致就别白跑一遍几百 MB 的整包合并
+            ApkPatch.Header header = ApkPatch.readHeader(patch);
             if (!header.oldSha256.equalsIgnoreCase(baseSha)) {
                 throw new IncrementalFallbackException("补丁对应的旧版本与本机不一致（补丁头 "
                         + abbreviate(header.oldSha256) + "，本机 " + abbreviate(baseSha) + "）");
+            }
+            try (Awake ignored = new Awake()) {
+                ApkPatch.apply(base, patch, tmp);
             }
             if (cancelled) {
                 throw new CancelledException();
@@ -1686,19 +1686,20 @@ public final class AppSelfUpdate {
             if (patch.length() <= 0) {
                 throw new FailedException("选择的升级包是空的");
             }
+            ApkPatch.Header header = ApkPatch.readHeader(patch);
             //补丁头里写着新包多大：合成之前先把空间说清楚，不要写到一半才失败
-            long need = ApkPatch.readHeader(patch).newSize + SPACE_MARGIN;
+            long need = header.newSize + SPACE_MARGIN;
             if (scratch.getUsableSpace() < need) {
                 throw new NoSpaceException(need - scratch.getUsableSpace());
             }
-            importPost(listener, listener::onMerging);
             File base = new File(app.getPackageCodePath());
-            ApkPatch.Header header = ApkPatch.apply(base, patch, tmp);
-            //补丁头记录的旧包哈希必须与本机安装包一致：别的版本/渠道的包不能套用这个补丁
+            //先比补丁头的旧包哈希与本机安装包：对不上直接拒绝，不白跑一次整包合成
             String baseSha = MD5Util.getStreamSHA256(new FileInputStream(base));
             if (!header.oldSha256.equalsIgnoreCase(baseSha)) {
                 throw new FailedException("这个升级包对应的旧版本与本机不一致，不能使用");
             }
+            importPost(listener, listener::onMerging);
+            ApkPatch.apply(base, patch, tmp);
             String got = MD5Util.getStreamSHA256(new FileInputStream(tmp));
             if (!header.newSha256.equalsIgnoreCase(got)) {
                 throw new FailedException("升级包合成后校验失败，文件可能已损坏");
