@@ -19,7 +19,7 @@ import cn.garymb.ygomobile.utils.CrashHandler;
  *
  * <p>典型驱动顺序（无状态转发，与 gframe single_duel.cpp 对偶）：
  * <pre>
- *   OcgDuelEngine.init(rootPath, cdbPaths, readExpansions[, assets]);
+ *   OcgDuelEngine.init(rootPath, readExpansions, assets);
  *   long duel = OcgDuelEngine.createDuelV2(seed8);
  *   OcgDuelEngine.setPlayerInfo(duel, 0, lp, hand, draw);
  *   OcgDuelEngine.setPlayerInfo(duel, 1, lp, hand, draw);
@@ -136,8 +136,13 @@ public final class OcgDuelEngine {
 
     // ==================== native 方法（唯一声明处） ====================
 
-    private static native boolean nativeInit(String rootPath, String[] cdbPaths,
-            boolean readExpansions);
+    private static native boolean nativeInit(String rootPath, boolean readExpansions);
+
+    private static native void nativeSetReadExpansions(boolean readExpansions);
+
+    private static native boolean nativeSetCardTable(byte[] snapshot);
+
+    private static native int nativeGetCardGeneration();
 
     /** 传入 APK AssetManager：native 主脚本档案改直读 assets/data/scripts.zip */
     private static native void nativeSetAssetManager(AssetManager assetManager);
@@ -150,8 +155,6 @@ public final class OcgDuelEngine {
 
     /** 安装原生崩溃信号处理器（信号处理器会落盘日志并回调 {@link CrashHandler#onNativeCrash()}） */
     private static native void nativeInstallCrashHandler(String[] logDirs);
-
-    private static native void nativeReloadCards(String[] cdbPaths, boolean readExpansions);
 
     private static native long nativeCreateDuelV2(int[] seedSequence);
 
@@ -216,31 +219,8 @@ public final class OcgDuelEngine {
         }
     }
 
-    /**
-     * 初始化引擎（不传 AssetManager：主脚本档案读 {@code <root>/scripts.zip}）。
-     * 兼容旧调用的重载，等价于 {@link #init(String, String[], boolean, AssetManager)} 传 null。
-     */
-    public static boolean init(String rootPath, String[] cdbPaths, boolean readExpansions) {
-        return init(rootPath, cdbPaths, readExpansions, null);
-    }
-
-    /**
-     * 初始化引擎。
-     *
-     * @param rootPath        资源根目录（ygocore/，其下含 single/、可选 expansions/ 与卡包
-     *                        zip/ypk、以及 asset 不可用时回落的本地 scripts.zip）
-     * @param cdbPaths        主资源档卡片数据库绝对路径，按优先级从低到高（主 cards.cdb 等）；
-     *                        扩展卡数据（卡包档案内 cdb 与 expansions 散 cdb）由 native 自己
-     *                        扫档案就地加载，均在本列表之后装载，故优先级恒高于主库
-     * @param readExpansions  是否读取扩展卡包（用户开关 {@code isReadExpansions}）；
-     *                        false 时 native 不扫任何卡包档案、也不读包内 cdb
-     * @param assetManager    APK 资产管理器（App#getAssets）：传入后 native 主脚本档案
-     *                        （scripts.zip）改直读 {@code assets/data/scripts.zip}（卡包
-     *                        ＞ scripts.zip ＞ 主散目录的优先级不变）；null 或 asset
-     *                        不可用时回落本地 {@code <root>/scripts.zip}
-     * @return 成功返回 true；库不可用或加载失败返回 false
-     */
-    public static boolean init(String rootPath, String[] cdbPaths, boolean readExpansions,
+    // 初始化脚本环境与读取回调；卡表由 setCardTable 独立注入，重复调用不清空卡表
+    public static boolean init(String rootPath, boolean readExpansions,
             AssetManager assetManager) {
         if (notReady("init") || rootPath == null) {
             return false;
@@ -251,10 +231,8 @@ public final class OcgDuelEngine {
             if (assetManager != null) {
                 nativeSetAssetManager(assetManager);
             }
-            // 先告知残局 asset 前缀，保证首次 init 后 script reader 就能优先看 asset
             syncSingleAssetPrefix();
-            return nativeInit(rootPath, cdbPaths == null ? new String[0] : cdbPaths,
-                    readExpansions);
+            return nativeInit(rootPath, readExpansions);
         } catch (Throwable t) {
             Log.e(TAG, "nativeInit 失败", t);
             return false;
@@ -277,19 +255,41 @@ public final class OcgDuelEngine {
         }
     }
 
-    /**
-     * 重新装载卡片数据（卡组/卡包变更后）：沿用已设置的 rootPath，并强制 native 重扫卡包
-     * 档案，因此包的新增/删除/覆写无需重启应用即可生效。
-     */
-    public static void reloadCards(String[] cdbPaths, boolean readExpansions) {
-        if (notReady("reloadCards")) {
+    /** 更新脚本读取是否纳入扩展卡包档案；不影响已注入的卡表。 */
+    public static void setReadExpansions(boolean readExpansions) {
+        if (notReady("setReadExpansions")) {
             return;
         }
         try {
-            syncSingleAssetPrefix();
-            nativeReloadCards(cdbPaths == null ? new String[0] : cdbPaths, readExpansions);
+            nativeSetReadExpansions(readExpansions);
         } catch (Throwable t) {
-            Log.e(TAG, "nativeReloadCards 失败", t);
+            Log.e(TAG, "nativeSetReadExpansions 失败", t);
+        }
+    }
+
+    // 推送 Java 卡快照到引擎（原子替换不可变表），成功或旧代次已忽略返回 true
+    public static boolean setCardTable(byte[] snapshot) {
+        if (notReady("setCardTable") || snapshot == null) {
+            return false;
+        }
+        try {
+            return nativeSetCardTable(snapshot);
+        } catch (Throwable t) {
+            Log.e(TAG, "nativeSetCardTable 失败", t);
+            return false;
+        }
+    }
+
+    /** native 当前已应用的卡快照代次；未推送过返回 0。 */
+    public static int getCardGeneration() {
+        if (notReady("getCardGeneration")) {
+            return -1;
+        }
+        try {
+            return nativeGetCardGeneration();
+        } catch (Throwable t) {
+            Log.e(TAG, "nativeGetCardGeneration 失败", t);
+            return -1;
         }
     }
 

@@ -4,10 +4,8 @@
  * 薄 JNI 决斗引擎封装：仅暴露 ocgcore（ocgapi.h）的干净 C 接口子集给 Java，
  * 不链接 irrlicht / freetype / openal / openssl / libevent 等渲染或网络库。
  * 自带：
- *   - 卡片数据读取（sqlite3 直读，逻辑对齐 data_manager.cpp::ReadDB；装载次序按优先级
- *     从低到高、后加载覆盖：Java 传入的主库等“主资源 cdb” → <root>/expansions 卡包
- *     zip/ypk 内 *.cdb（按包名字典序升序，靠后的包覆盖靠前的包；根目录旧包不再识别）→
- *     <root>/expansions 散 cdb（最高），净效果对齐 game.cpp 先 LoadDB(mDbList) 后 LoadExpansions()）
+ *   - 卡片数据读取：不再内嵌 sqlite3，卡表由 Java 侧读库后以二进制快照经 nativeSetCardTable
+ *     推送，本地按不可变 shared_ptr 原子替换整表（rule_code 推导对齐原 ReadDB 规则）
  *   - Lua 脚本读取（统一优先级高→低：ES expansions 散文件 ＞ EZ 卡包档案 ＞ RS 资源目录
  *     散文件 ＞ A assets 主资源 ＞ RZ 资源目录 zip）：卡片脚本先查
  *     <root>/expansions/script/，再按包名字典序**降序**就地查各卡包 zip/ypk 里 script
@@ -19,6 +17,7 @@
  * 决斗消息循环由 Java 侧（ServerDuel）驱动，本层只做无状态转发。
  */
 #include <jni.h>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
@@ -46,14 +45,16 @@
 #include "ocgapi.h"
 #include "card_data.h"
 #include "common.h"
-#include "sqlite3.h"
 
 #define ENGINE_TAG "YgoEngineJNI"
 
 namespace {
 
-// 卡片数据表：code -> card_data（对齐 data_manager 的 _datas，仅保留引擎所需字段）
-std::unordered_map<uint32_t, card_data> g_cardData;
+// 卡片数据表：不可变快照 + 原子指针替换，对局读卡与快照热更新并发无锁且不互相干扰
+using CardTable = std::unordered_map<uint32_t, card_data>;
+std::shared_ptr<const CardTable> g_cardTable;
+std::mutex g_cardPushMutex;
+std::atomic<uint32_t> g_cardGeneration{0};
 // 资源根目录（含 script/、single/、expansions/），不带结尾斜杠
 std::string g_rootPath;
 // 脚本读取缓冲（脚本一般 < 数百 KB）
@@ -89,45 +90,54 @@ inline uint64_t rd64(const unsigned char* p) {
     return static_cast<uint64_t>(rd32(p)) | (static_cast<uint64_t>(rd32(p + 4)) << 32);
 }
 
-const char SELECT_STMT[] =
-    "SELECT datas.id, datas.alias, datas.setcode, datas.type, datas.atk, datas.def,"
-    " datas.level, datas.race, datas.attribute FROM datas";
+constexpr size_t CARD_SNAPSHOT_HEADER_SIZE = 28;
+constexpr size_t CARD_SNAPSHOT_RECORD_SIZE = 64;
 
 inline bool is_alternative(uint32_t code, uint32_t alias) {
     return alias && (alias < code + CARD_ARTWORK_VERSIONS_OFFSET)
            && (code < alias + CARD_ARTWORK_VERSIONS_OFFSET);
 }
 
-// 把一个已打开的 sqlite 句子里的 datas 表读进 g_cardData（对齐 ReadDB 的主循环）；
-// 后加载者覆盖先前同 code 项，调用方按优先级从低到高排列（主库在前、卡包与散 cdb
-// 在后，扩展覆盖主库——对齐 game.cpp 先 LoadDB(mDbList) 后 LoadExpansions() 的净效果）
-bool readDbRows(sqlite3* db) {
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, SELECT_STMT, -1, &stmt, nullptr) != SQLITE_OK) {
-        sqlite3_finalize(stmt);
+// 从 Java 卡快照构建 card_data 表（原始 alias 与 def 在此拆 LinkMarker、算 rule_code，与原 ReadDB 规则一致）
+bool buildCardTableFromSnapshot(const unsigned char* buf, size_t len,
+                                std::shared_ptr<CardTable>* outTable, uint32_t* outGen) {
+    if (buf == nullptr || len < CARD_SNAPSHOT_HEADER_SIZE
+            || std::memcmp(buf, "YGCD", 4) != 0 || rd16(buf + 4) != 1
+            || rd16(buf + 6) != CARD_SNAPSHOT_HEADER_SIZE
+            || rd32(buf + 16) != CARD_SNAPSHOT_RECORD_SIZE)
         return false;
-    }
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
-        uint32_t code = static_cast<uint32_t>(sqlite3_column_int64(stmt, 0));
+    const uint32_t gen = rd32(buf + 8);
+    const uint32_t count = rd32(buf + 12);
+    const uint32_t poolOffset = rd32(buf + 20);
+    const uint32_t poolBytes = rd32(buf + 24);
+    const uint64_t expectedPoolOffset = CARD_SNAPSHOT_HEADER_SIZE
+            + static_cast<uint64_t>(count) * CARD_SNAPSHOT_RECORD_SIZE;
+    if (count == 0 || count > 1000000u || expectedPoolOffset != poolOffset
+            || expectedPoolOffset + poolBytes > len)
+        return false;
+    auto table = std::make_shared<CardTable>();
+    table->reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const unsigned char* r = buf + CARD_SNAPSHOT_HEADER_SIZE
+                + static_cast<size_t>(i) * CARD_SNAPSHOT_RECORD_SIZE;
+        const uint32_t code = rd32(r);
         card_data cd;
         cd.code = code;
-        cd.alias = static_cast<uint32_t>(sqlite3_column_int(stmt, 1));
-        uint64_t setcode = static_cast<uint64_t>(sqlite3_column_int64(stmt, 2));
-        write_setcode(cd.setcode, setcode);
-        cd.type = static_cast<uint32_t>(sqlite3_column_int64(stmt, 3));
-        cd.attack = sqlite3_column_int(stmt, 4);
-        cd.defense = sqlite3_column_int(stmt, 5);
+        cd.alias = rd32(r + 8);
+        write_setcode(cd.setcode, rd64(r + 16));
+        cd.type = rd32(r + 12);
+        cd.attack = static_cast<int32_t>(rd32(r + 36));
+        cd.defense = static_cast<int32_t>(rd32(r + 40));
         if (cd.type & TYPE_LINK) {
             cd.link_marker = static_cast<uint32_t>(cd.defense);
             cd.defense = 0;
         }
-        uint32_t level = static_cast<uint32_t>(sqlite3_column_int64(stmt, 6));
+        const uint32_t level = rd32(r + 24);
         cd.level = level & 0xff;
         cd.lscale = (level >> 24) & 0xff;
         cd.rscale = (level >> 16) & 0xff;
-        cd.race = static_cast<uint32_t>(sqlite3_column_int64(stmt, 7));
-        cd.attribute = static_cast<uint32_t>(sqlite3_column_int64(stmt, 8));
-        // rule_code（对齐 ReadDB）
+        cd.race = rd32(r + 28);
+        cd.attribute = rd32(r + 32);
         if (cd.code == RULE_CODE_SPECIAL_ID) {
             cd.rule_code = cd.alias;
             cd.alias = 0;
@@ -135,115 +145,34 @@ bool readDbRows(sqlite3* db) {
             cd.rule_code = cd.alias;
             cd.alias = 0;
         }
-        g_cardData[code] = cd;
+        (*table)[code] = cd;
     }
-    sqlite3_finalize(stmt);
-    return true;
-}
-
-// 从一个实体 cdb 文件读入 g_cardData
-bool loadCdb(const char* file) {
-    sqlite3* db = nullptr;
-    if (sqlite3_open_v2(file, &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
-        if (db) sqlite3_close(db);
-        return false;
-    }
-    const bool ok = readDbRows(db);
-    sqlite3_close(db);
-    return ok;
-}
-
-/**
- * 从 APK assets 直读主 cards.cdb（用户确认：主库不再落地 files/ygocore，native 两侧同口径）：
- * asset 内 SQLite 不能直接当作文件开，先把 asset 全量读到 sqlite3_malloc64 的缓冲区，再走
- * sqlite3_deserialize(FREEONCLOSE | READONLY) 内存库，与 data_manager.cpp::LoadDB 完全同构。
- * asset 里 SQLite 一般已被 aapt 存为 stored（未压缩）且 AAsset 支持一次性读取；
- * AASSET_MODE_BUFFER 下可直接拿到只读指针，避免一次拷贝
- */
-bool loadCdbFromAsset(const char* assetPath) {
-    if (g_assetManager == nullptr || assetPath == nullptr || assetPath[0] == '\0')
-        return false;
-    AAsset* asset = AAssetManager_open(g_assetManager, assetPath, AASSET_MODE_BUFFER);
-    if (asset == nullptr) {
-        __android_log_print(ANDROID_LOG_WARN, ENGINE_TAG,
-                "open asset cdb failed: %s", assetPath);
-        return false;
-    }
-    const off_t sz = AAsset_getLength(asset);
-    if (sz <= 0) {
-        AAsset_close(asset);
-        return false;
-    }
-    sqlite3* db = nullptr;
-    if (sqlite3_open(":memory:", &db) != SQLITE_OK) {
-        if (db) sqlite3_close(db);
-        AAsset_close(asset);
-        return false;
-    }
-    // sqlite3_deserialize 会接管 buffer（FREEONCLOSE），这里直接从 asset 拷一份可写内存
-    unsigned char* buffer = static_cast<unsigned char*>(
-            sqlite3_malloc64(static_cast<sqlite3_int64>(sz)));
-    if (buffer == nullptr) {
-        sqlite3_close(db);
-        AAsset_close(asset);
-        return false;
-    }
-    const int got = AAsset_read(asset, buffer, static_cast<size_t>(sz));
-    AAsset_close(asset);
-    if (got != static_cast<int>(sz)) {
-        sqlite3_free(buffer);
-        sqlite3_close(db);
-        return false;
-    }
-    // 与 data_manager.cpp 一致：WAL 头回写为 rollback-journal，避免只读内存库报 WAL
-    if (sz >= 20 && buffer[18] == 0x02) {
-        buffer[18] = 0x01;
-        buffer[19] = 0x01;
-    }
-    const int rc = sqlite3_deserialize(
-            db, nullptr, buffer,
-            static_cast<sqlite3_int64>(sz), static_cast<sqlite3_int64>(sz),
-            SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY);
-    if (rc != SQLITE_OK) {
-        sqlite3_close(db);
-        return false;
-    }
-    const bool ok = readDbRows(db);
-    sqlite3_close(db);
-    return ok;
-}
-
-// 统一入口：带 "asset:" 前缀的 cdb 走 AAssetManager + sqlite3_deserialize，其余走实体文件
-bool loadCdbAny(const char* path) {
-    if (path == nullptr || path[0] == '\0')
-        return false;
-    if (std::strncmp(path, "asset:", 6) == 0)
-        return loadCdbFromAsset(path + 6);
-    return loadCdb(path);
-}
-
-// 第二轮：为仍带 alias 的卡继承原始卡的 rule_code（对齐 ReadDB 收尾循环）
-void resolveRuleCodes() {
-    for (auto& entry : g_cardData) {
+    // 第二轮：为仍带 alias 的卡继承原始卡的 rule_code（对齐 ReadDB 收尾循环）
+    for (auto& entry : *table) {
         card_data& cd = entry.second;
         if (cd.rule_code || !cd.alias || (cd.type & TYPE_TOKEN))
             continue;
-        auto it = g_cardData.find(cd.alias);
-        if (it == g_cardData.end())
-            continue;
-        cd.rule_code = it->second.rule_code;
+        auto it = table->find(cd.alias);
+        if (it != table->end())
+            cd.rule_code = it->second.rule_code;
     }
+    *outTable = std::move(table);
+    *outGen = gen;
+    return true;
 }
 
 // —— ocgcore 回调：卡片读取 ——
 uint32_t engineCardReader(uint32_t code, card_data* data) {
-    auto it = g_cardData.find(code);
-    if (it == g_cardData.end()) {
-        data->clear();
-        return 0;
+    std::shared_ptr<const CardTable> table = std::atomic_load(&g_cardTable);
+    if (table != nullptr) {
+        auto it = table->find(code);
+        if (it != table->end()) {
+            std::memcpy(data, &it->second, sizeof(card_data));
+            return 1;
+        }
     }
-    std::memcpy(data, &it->second, sizeof(card_data));
-    return 1;
+    data->clear();
+    return 0;
 }
 
 // ZIP 条目的定位信息（数据偏移、压缩/原始长度、方法）
@@ -694,101 +623,6 @@ const ZipEntryRef* findPackScript(const std::string& bareName, ZipArchive** owne
         }
     }
     return nullptr;
-}
-
-/**
- * 从档案条目就地读 cdb：整段解进 sqlite 堆缓冲后 sqlite3_deserialize 成只读内存库，
- * 逐步对齐 data_manager.cpp::LoadDB（含强制 rollback-journal 的头 18/19 字节改写），
- * 因此不需要把包里的 cdb 解压落地成实体文件。缓冲由 sqlite3_free 分配：成功时交
- * FREEONCLOSE 释放，失败时自行释放（deserialize 失败路径除外）。
- */
-bool loadCdbFromEntry(const ZipArchive& zip, const ZipEntryRef& ref) {
-    if (ref.rawSize == 0 || ref.rawSize > 0x20000000u)    // 上限 512MB：异常条目直接跳过
-        return false;
-    unsigned char* buf = static_cast<unsigned char*>(sqlite3_malloc64(ref.rawSize + 1));
-    if (buf == nullptr)
-        return false;
-    const int n = zip.read(ref, buf, static_cast<size_t>(ref.rawSize) + 1);
-    if (n <= 0) {
-        sqlite3_free(buf);
-        return false;
-    }
-    if (n >= 20 && buf[18] == 0x02) {   // WAL 强制改成 rollback-journal（对齐 LoadDB）
-        buf[18] = 0x01;
-        buf[19] = 0x01;
-    }
-    sqlite3* db = nullptr;
-    if (sqlite3_open(":memory:", &db) != SQLITE_OK) {
-        sqlite3_free(buf);
-        if (db) sqlite3_close(db);
-        return false;
-    }
-    if (sqlite3_deserialize(db, nullptr, buf, n, n,
-            SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_READONLY) != SQLITE_OK) {
-        sqlite3_close(db);   // FREEONCLOSE 已接管该缓冲，不能再自行 free
-        return false;
-    }
-    const bool ok = readDbRows(db);
-    sqlite3_close(db);
-    return ok;
-}
-
-// 卡包档案内 cdb：按包名字典序升序加载（靠后的包后加载、覆盖同名卡）
-size_t loadPackCdbs() {
-    ensurePacksScanned(true);
-    size_t loaded = 0;
-    for (auto& pack : g_packs) {
-        ZipArchive* zip = packZip(pack);
-        if (zip == nullptr)
-            continue;
-        for (const auto& cdb : zip->cdbs())
-            if (loadCdbFromEntry(*zip, cdb.second))
-                ++loaded;
-    }
-    return loaded;
-}
-
-// <root>/expansions/*.cdb 散文件：调试/覆写用的最高优先级档，按名升序后加载者覆盖
-size_t loadLooseExpansionCdbs() {
-    if (!g_readExpansions)
-        return 0;
-    const std::string dir = g_rootPath + "/expansions";
-    std::vector<std::string> files;
-    DIR* d = ::opendir(dir.c_str());
-    if (d == nullptr)
-        return 0;
-    struct dirent* de;
-    while ((de = ::readdir(d)) != nullptr) {
-        const std::string name = de->d_name;
-        if (name[0] == '.' || !endsWithI(name, ".cdb"))
-            continue;
-        const std::string full = dir + "/" + name;
-        struct stat st{};
-        if (::stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode))
-            files.push_back(full);
-    }
-    ::closedir(d);
-    std::sort(files.begin(), files.end(), [](const std::string& a, const std::string& b) {
-        return lowerCopy(a) < lowerCopy(b);
-    });
-    size_t loaded = 0;
-    for (const auto& f : files)
-        if (loadCdb(f.c_str()))
-            ++loaded;
-    return loaded;
-}
-
-// 扩展卡数据装载（低→高：卡包档案 cdb → expansions 散 cdb），均在主库之后调用；
-// g_packs 与脚本读取共用，故与 engineScriptReader 同一把锁串行
-void loadExpansionCardData() {
-    std::lock_guard<std::mutex> guard(g_scriptMutex);
-    const size_t packs = g_packs.size();
-    const size_t fromPacks = loadPackCdbs();
-    const size_t loose = loadLooseExpansionCdbs();
-    __android_log_print(ANDROID_LOG_INFO, ENGINE_TAG,
-                        "扩展卡数据直读档案（readExpansions=%d）：卡包 %zu 个（包内 cdb %zu 本）、"
-                        "expansions 散 cdb %zu 本",
-                        g_readExpansions ? 1 : 0, packs, fromPacks, loose);
 }
 
 // 读实体文件到共享脚本缓冲；容量不足（异常大的脚本）视为失败
@@ -1253,43 +1087,21 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeSetSingleAssetPrefix(JNIEnv*
                         "single asset prefix: %s", g_singleAssetPrefix.c_str());
 }
 
-/*
- * class     cn.garymb.ygomobile.engine.OcgDuelEngine
- * 初始化引擎：装载卡片数据并挂上脚本/卡片读取回调。
- * rootPath 为资源根目录（其下含 single/、scripts.zip、可选 expansions/ 与卡包 zip/ypk）；
- * cdbPaths 只传“主资源档”（主 cards.cdb 等）且按优先级从低到高；扩展卡数据（卡包档案内
- * cdb 与 expansions 散 cdb）由本层自己扫档案就地加载，均在 cdbPaths 之后装载，因此
- * 卡包/散 cdb 优先级恒高于主库（对齐 game.cpp 先 LoadDB(mDbList) 后 LoadExpansions()）。
- * readExpansions=false 时一律不碰卡包档案与 expansions 扩展档。
- */
+// 初始化引擎脚本环境并挂上读取回调；卡表由 nativeSetCardTable 独立原子注入，本函数不清空已注入卡表
 JNIEXPORT jboolean JNICALL
 Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeInit(JNIEnv* env, jclass /*clazz*/,
-                                                         jstring rootPath, jobjectArray cdbPaths,
+                                                         jstring rootPath,
                                                          jboolean readExpansions) {
     if (rootPath == nullptr)
         return JNI_FALSE;
-    g_readExpansions = readExpansions != JNI_FALSE;
-    const char* rp = env->GetStringUTFChars(rootPath, nullptr);
-    g_rootPath = rp ? rp : "";
-    if (rp) env->ReleaseStringUTFChars(rootPath, rp);
-    // 主脚本档案 assets/data/scripts.zip 的索引由首次读脚本时懒建（ensureOpenAsset 自查）
-
-    g_cardData.clear();
-    jsize n = cdbPaths ? env->GetArrayLength(cdbPaths) : 0;
-    for (jsize i = 0; i < n; ++i) {
-        auto pathStr = (jstring) env->GetObjectArrayElement(cdbPaths, i);
-        const char* path = env->GetStringUTFChars(pathStr, nullptr);
-        if (path) {
-            loadCdbAny(path);
-            env->ReleaseStringUTFChars(pathStr, path);
-        }
-        env->DeleteLocalRef(pathStr);
+    {
+        std::lock_guard<std::mutex> guard(g_scriptMutex);
+        g_readExpansions = readExpansions != JNI_FALSE;
+        const char* rp = env->GetStringUTFChars(rootPath, nullptr);
+        g_rootPath = rp ? rp : "";
+        if (rp) env->ReleaseStringUTFChars(rootPath, rp);
+        ensurePacksScanned(true);
     }
-    // 扩展卡数据：卡包 zip/ypk 档案内 cdb → expansions 散 cdb（均不解压落地）
-    loadExpansionCardData();
-    resolveRuleCodes();
-    if (g_cardData.empty())
-        return JNI_FALSE;
 
     set_script_reader(engineScriptReader);
     set_card_reader(engineCardReader);
@@ -1297,26 +1109,48 @@ Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeInit(JNIEnv* env, jclass /*c
     return JNI_TRUE;
 }
 
-/* 重新装载卡片数据（卡组编辑/卡包增删变更后调用），沿用已设置的 rootPath；
- * 本入口会强制重扫卡包档案，因此包的新增/删除/覆写无需重启应用即可生效 */
-JNIEXPORT void JNICALL
-Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeReloadCards(JNIEnv* env, jclass /*clazz*/,
-                                                                 jobjectArray cdbPaths,
-                                                                 jboolean readExpansions) {
-    g_readExpansions = readExpansions != JNI_FALSE;
-    g_cardData.clear();
-    jsize n = cdbPaths ? env->GetArrayLength(cdbPaths) : 0;
-    for (jsize i = 0; i < n; ++i) {
-        auto pathStr = (jstring) env->GetObjectArrayElement(cdbPaths, i);
-        const char* path = env->GetStringUTFChars(pathStr, nullptr);
-        if (path) {
-            loadCdbAny(path);
-            env->ReleaseStringUTFChars(pathStr, path);
-        }
-        env->DeleteLocalRef(pathStr);
+// 推送 Java 卡快照：完整构建后原子替换不可变表；旧 generation 快照直接忽略以防并发旧盖新
+JNIEXPORT jboolean JNICALL
+Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeSetCardTable(JNIEnv* env, jclass /*clazz*/,
+                                                                 jbyteArray snapshot) {
+    if (snapshot == nullptr)
+        return JNI_FALSE;
+    const jsize len = env->GetArrayLength(snapshot);
+    if (len < static_cast<jsize>(CARD_SNAPSHOT_HEADER_SIZE))
+        return JNI_FALSE;
+    std::vector<unsigned char> buf(static_cast<size_t>(len));
+    env->GetByteArrayRegion(snapshot, 0, len, reinterpret_cast<jbyte*>(buf.data()));
+    if (env->ExceptionCheck())
+        return JNI_FALSE;
+
+    std::lock_guard<std::mutex> pushGuard(g_cardPushMutex);
+    std::shared_ptr<CardTable> table;
+    uint32_t generation = 0;
+    if (!buildCardTableFromSnapshot(buf.data(), buf.size(), &table, &generation))
+        return JNI_FALSE;
+    if (generation < g_cardGeneration.load(std::memory_order_relaxed)) {
+        __android_log_print(ANDROID_LOG_WARN, ENGINE_TAG,
+                            "ignore stale card snapshot gen=%u current=%u",
+                            generation, g_cardGeneration.load(std::memory_order_relaxed));
+        return JNI_TRUE;
     }
-    loadExpansionCardData();
-    resolveRuleCodes();
+    std::atomic_store(&g_cardTable, std::shared_ptr<const CardTable>(std::move(table)));
+    g_cardGeneration.store(generation, std::memory_order_relaxed);
+    __android_log_print(ANDROID_LOG_INFO, ENGINE_TAG,
+                        "card snapshot applied gen=%u", generation);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jint JNICALL
+Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeGetCardGeneration(JNIEnv* /*env*/, jclass /*clazz*/) {
+    return static_cast<jint>(g_cardGeneration.load(std::memory_order_relaxed));
+}
+
+JNIEXPORT void JNICALL
+Java_cn_garymb_ygomobile_engine_OcgDuelEngine_nativeSetReadExpansions(JNIEnv* /*env*/, jclass /*clazz*/,
+                                                                       jboolean readExpansions) {
+    std::lock_guard<std::mutex> guard(g_scriptMutex);
+    g_readExpansions = readExpansions != JNI_FALSE;
 }
 
 JNIEXPORT jlong JNICALL

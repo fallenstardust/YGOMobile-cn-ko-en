@@ -125,7 +125,7 @@ $(call import-module,android/native_app_glue)
 
 # ==========================================================================
 # 薄 JNI 决斗引擎 libygoengine.so —— 与 libYGOMobile.so 共用同一次 ndk-build 产出。
-# 仅链接 ocgcore + lua + sqlite3，不引入 irrlicht/渲染/音频/网络栈；
+# 仅链接 ocgcore + lua（卡表由 Java 快照注入，不再内嵌 sqlite3），不引入 irrlicht/渲染/音频/网络栈；
 # 录像 LZMA 压缩在 Java 侧（org.tukaani）完成，故本 .so 无需 lzma/spmemvfs。
 # 供局域网主机 / 残局 / 人机 复用，源码位于 jni/。
 # ==========================================================================
@@ -157,7 +157,6 @@ LOCAL_CFLAGS += -mno-unaligned-access
 endif
 
 LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/ocgcore
-LOCAL_C_INCLUDES += $(LOCAL_PATH)/../Classes/sqlite3
 
 # LOCAL_PATH 上方已重置为工程根 libcore（= $(call my-dir)/..），源文件实际在 jni/ 子目录，
 # 故须带 jni/ 前缀，否则会在 libcore/ 下找不到 ygo_engine_jni.cpp。
@@ -167,7 +166,7 @@ LOCAL_SRC_FILES := jni/ygo_engine_jni.cpp
 # -landroid：经 AAssetManager 直读 APK assets 内的 data/scripts.zip（AAsset 随机读 API）
 LOCAL_LDLIBS := -llog -lz -landroid
 
-LOCAL_STATIC_LIBRARIES := libocgcore_static liblua5.4 sqlite3
+LOCAL_STATIC_LIBRARIES := libocgcore_static liblua5.4
 
 include $(BUILD_SHARED_LIBRARY)
 

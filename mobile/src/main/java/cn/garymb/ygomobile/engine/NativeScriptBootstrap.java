@@ -27,53 +27,15 @@ import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.NativeInitOptions;
 import cn.garymb.ygomobile.utils.CrashHandler;
+import ocgcore.DataManager;
 
-/**
- * native 决斗引擎（libygoengine.so）的启动引导：档案直读下的引擎初始化。
- *
- * <p>本类不再解压任何东西。两套 C++ 读取通道都直接从档案里取数据（对齐
- * {@code Classes/gframe/game.cpp::LoadExpansions} 与
- * {@code Classes/gframe/data_manager.cpp::ScriptReaderEx}/{@code LoadDB}）：
- * <ul>
- *   <li>libygoengine.so（本类引导）：{@code ygo_engine_jni.cpp} 自己扫
- *       {@code <root>/expansions/*.zip|*.ypk} 的中央目录建索引（根目录旧包不再识别，与 Java /
- *       gframe / WindBot 统一为仅 expansions/），按需 pread+inflate 就地读包内
- *       卡包 {@code script/*.lua} 与 {@code *.cdb}；主脚本走
- *       {@code assets/data/scripts.zip}（经 assetManager 直读）与主散目录 {@code script/}；</li>
- *   <li>libYGOMobile.so（gframe）：靠 {@code AppsSettings#makeZipList} 把同一批档案挂进
- *       irrlicht FileArchives，脚本与 cdb 由 gframe 就地读。</li>
- * </ul>
- *
- * <p>读取优先级（高→低）与 cdb/pics 统一口径一致：
- * {@code <expansions>/script|*.cdb} 散调试文件 ＞ 卡包 zip/ypk（按包名字典序，靠后的包优先）
- * ＞ 主资源档案（{@code cards.cdb} / {@code scripts.zip}）＞ 主散目录。
- * 因此卡包档案内 cdb 与 script 的效力恒高于 {@code ygocore/cards.cdb} 与
- * {@code scripts.zip}，且都不需要落地解压。
- *
- * <p>主资源档案 {@code scripts.zip} 的主源改为 APK assets（{@code data/scripts.zip}）：
- * Java 侧已不再把它拷到资源根目录，两套 C++ 均直读 asset（libygoengine.so 由 JNI 传入的
- * AssetManager 通过 {@code AAssetManager_open} 直读；gframe 由 {@code makeZipList} 的
- * asset 标记经 irrlicht AndroidAssetFileArchive 挂载）。
- *
- * <p>Java 侧只负责两件事：① 一次性清掉旧版“卡包物化”落地的残留
- *（{@link #pruneLegacyMaterialized}，残留副本会盖住档案里的新内容，必须清）；
- * ② 引导与热重载：卡包增删/覆写不改变 cdb 列表，故用
- *{@link #packsFingerprint} 单独判定并触发 {@code reloadCards}（native 侧重扫档案），
- * 无需重启应用。
- */
+// native 决斗引擎（libygoengine.so）引导：脚本环境在此初始化，卡表由 DataManager 读库后以快照推送并在本类就绪闸门前核验一致。
 public final class NativeScriptBootstrap {
     private static final String TAG = "NativeScriptBootstrap";
 
     /** 已成功 init 的资源根目录；相同路径重复调用直接放行（引擎全局状态幂等）。 */
     private static volatile String sInitedRootPath;
-    /** 上次 init/reloadCards 实际使用的主资源 cdb 列表，用于检测数据库变化。 */
-    private static volatile String[] sInitedCdbPaths = new String[0];
-    /** 上次 init/reloadCards 实际使用的卡包档案指纹，用于检测卡包增删/覆写。 */
-    private static volatile String sInitedPacksFp = "";
-    /** 上次 init/reloadCards 实际使用的主 cdb / scripts.zip 资源指纹（大小+mtime）：
-     *  资源检查“删旧→拷新”完成后据此热重载，避免半套卡数据被永久缓存。 */
-    private static volatile String sInitedResFp = "";
-    /** 上次 init/reloadCards 使用的扩展开关状态，切换后需热重载。 */
+    /** 上次 init/setReadExpansions 使用的扩展开关状态（影响脚本读取范围）。 */
     private static volatile boolean sInitedReadExpansions = true;
     /** 旧版物化残留清理只做一次（进程内首次引导时）。 */
     private static volatile boolean sLegacyPruned;
@@ -109,132 +71,39 @@ public final class NativeScriptBootstrap {
             ScriptLoadStatus.engineProgress(0.08d, 0.12d);
             NativeInitOptions options = AppsSettings.get().getNativeInitOptions();
             final String rootPath = options.mWorkPath;
-            String[] cdbPaths = options.mDbList.toArray(new String[0]);
-            // 卡包列表变化不会改变 mDbList，单独算指纹才能触发热重载
-            final String packs = packsFingerprint(rootPath);
-            // 资源指纹（主 cdb/scripts.zip 的大小+mtime）：资源检查删除旧库再拷新的窗口内
-            // 初始化只能读到半套数据，指纹变化后热重载自愈，不必重启应用
-            final String resFp = resourcesFingerprint(rootPath, cdbPaths);
             final boolean readExpansions = AppsSettings.get().isReadExpansions();
-            long t2 = SystemClock.uptimeMillis();
-            // 诊断：档案直读三段来源的当前态（主 cdb 列表直接打原值：asset: 虚路径与本地路径同列）
             Log.i(TAG, "engine bootstrap root=" + rootPath
                     + " scripts.zip=" + assetScriptsSize()
-                    + " 主cdb=" + Arrays.toString(cdbPaths)
                     + " 卡包=" + countOf(collectPacks(rootPath))
-                    + " readExpansions=" + readExpansions
-                    + " 主cdb数=" + cdbPaths.length);
-            // 分段耗时：开局卡顿定位用（预热未完成时 startDuel 闸门会同步等到这里全部结束）
-            Log.i(TAG, "engine bootstrap 耗时(ms) 旧物化清理=" + (t1 - t0)
-                    + " 选项解算=" + (t2 - t1));
-            if (rootPath.equals(sInitedRootPath)) {
-                // 已初始化：主 cdb 内容变化、卡包增删/覆写或资源检查重写过 scripts.zip 时
-                // 热重载引擎卡数据（native reloadCards 会重扫档案，故包内容变了也不必重启应用）
-                if (!Arrays.equals(sInitedCdbPaths, cdbPaths) || !packs.equals(sInitedPacksFp)
-                        || !resFp.equals(sInitedResFp)
-                        || readExpansions != sInitedReadExpansions) {
-                    long r0 = SystemClock.uptimeMillis();
-                    ScriptLoadStatus.engineProgress(0.20d, 0.90d);
-                    OcgDuelEngine.reloadCards(cdbPaths, readExpansions);
-                    sInitedCdbPaths = cdbPaths;
-                    sInitedPacksFp = packs;
-                    sInitedResFp = resFp;
-                    sInitedReadExpansions = readExpansions;
-                    Log.i(TAG, "卡片数据库/卡包档案/扩展开关变化，热重载引擎卡数据，耗时="
-                            + (SystemClock.uptimeMillis() - r0) + "ms");
+                    + " readExpansions=" + readExpansions);
+            Log.i(TAG, "engine bootstrap 旧物化清理耗时(ms)=" + (t1 - t0));
+            if (!rootPath.equals(sInitedRootPath)) {
+                if (!OcgDuelEngine.init(rootPath, readExpansions, assetManager())) {
+                    Log.e(TAG, "OcgDuelEngine.init 失败: " + rootPath);
+                    ScriptLoadStatus.engineLoadFailed();
+                    return false;
                 }
-                ScriptLoadStatus.engineLoadSucceeded();
-                return true;
+                sInitedRootPath = rootPath;
+                sInitedReadExpansions = readExpansions;
+                Log.i(TAG, "引擎脚本环境 init 完成");
+            } else if (readExpansions != sInitedReadExpansions) {
+                OcgDuelEngine.setReadExpansions(readExpansions);
+                sInitedReadExpansions = readExpansions;
             }
-            // 主 cdb 尚不齐全（资源检查“删旧→拷新”的窗口）：不得以半套数据初始化，
-            // 否则 sInitedRootPath 会把半套卡数据缓存到进程结束，后续补齐也拿不到脚本
-            if (!cdbPathsPresent(cdbPaths)) {
-                Log.w(TAG, "主卡片数据库尚未就绪（资源检查拷贝中），稍后重试");
+            ScriptLoadStatus.engineProgress(0.20d, 0.90d);
+            // 卡表唯一来源为 Java DataManager：确保当前最新快照已推入引擎后才放行开局
+            if (!DataManager.get().ensureCardSnapshotPushed()) {
+                Log.w(TAG, "Java 卡快照尚未就绪，稍后重试");
                 ScriptLoadStatus.engineLoadFailed();
                 return false;
             }
-            ScriptLoadStatus.engineProgress(0.20d, 0.90d);
-            long i0 = SystemClock.uptimeMillis();
-            if (OcgDuelEngine.init(rootPath, cdbPaths, readExpansions, assetManager())) {
-                Log.i(TAG, "引擎 init 完成，耗时=" + (SystemClock.uptimeMillis() - i0)
-                        + "ms cdb数=" + cdbPaths.length + " 卡包数=" + countOf(collectPacks(rootPath)));
-                sInitedRootPath = rootPath;
-                sInitedCdbPaths = cdbPaths;
-                sInitedPacksFp = packs;
-                sInitedResFp = resFp;
-                sInitedReadExpansions = readExpansions;
-                ScriptLoadStatus.engineLoadSucceeded();
-                return true;
-            }
-            Log.e(TAG, "OcgDuelEngine.init 失败: " + rootPath);
-            ScriptLoadStatus.engineLoadFailed();
-            return false;
+            ScriptLoadStatus.engineLoadSucceeded();
+            return true;
         } catch (Throwable t) {
             Log.e(TAG, "引擎引导异常", t);
             ScriptLoadStatus.engineLoadFailed();
             return false;
         }
-    }
-
-    /** 主 cdb 是否都已就绪：资源检查“删旧→拷新”的窗口内不得以半套数据初始化。
-     * <p>直读 assets 改造后 makeCdbList 传的是 {@code asset:<lang>/data/cards.cdb} 虚拟路径
-     *（native loadCdbAny 剥前缀走 AAssetManager）——这类路径不能用 new File().isFile() 判存在
-     *（永远为假，会把本机会话永久卡在“卡片脚本加载失败”），改按 AssetManager 能否打开判定；
-     * 无前置标记的本地路径（老布局/手工覆盖）仍按实体文件存在判定。 */
-    private static boolean cdbPathsPresent(String[] cdbPaths) {
-        App app = App.get();
-        for (String path : cdbPaths) {
-            if (path == null || path.isEmpty()) {
-                return false;
-            }
-            if (path.startsWith(Constants.ASSET_ARCHIVE_PREFIX)) {
-                if (app == null) {
-                    return false;
-                }
-                try (InputStream is = app.getAssets().open(
-                        path.substring(Constants.ASSET_ARCHIVE_PREFIX.length()))) {
-                    if (is == null) {
-                        return false;
-                    }
-                } catch (Throwable t) {
-                    Log.w(TAG, "asset cdb not readable: " + path, t);
-                    return false;
-                }
-            } else if (!new File(path).isFile()) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** 资源指纹：主 cdb 列表、scripts.zip 与 expansions 散 cdb 的大小+mtime；变化即需热重载引擎卡数据。
-     *  scripts.zip 与 asset: 前缀的主库均直读 APK assets：进程内 asset 不可变（升级会重启
-     *  进程），asset 路径拼其长度/标记常量即可，不会因 File 读不到而假报“变化”。 */
-    private static String resourcesFingerprint(String rootPath, String[] cdbPaths) {
-        StringBuilder sb = new StringBuilder(128);
-        for (String path : cdbPaths) {
-            if (path != null && path.startsWith(Constants.ASSET_ARCHIVE_PREFIX)) {
-                // asset 虚拟路径：进程内恒定，按路径本身计入指纹
-                sb.append(path).append(":asset;");
-                continue;
-            }
-            File f = path == null ? new File("") : new File(path);
-            sb.append(path).append(':').append(f.isFile() ? f.length() : -1)
-                    .append(':').append(f.isFile() ? f.lastModified() : 0).append(';');
-        }
-        sb.append("scripts:").append(assetScriptsLength());
-        File expDir = new File(rootPath, Constants.CORE_EXPANSIONS);
-        File[] looseCdbs = expDir.listFiles(f -> f.isFile() && !f.getName().startsWith(".")
-                && f.getName().toLowerCase(Locale.ROOT).endsWith(".cdb"));
-        if (looseCdbs != null && looseCdbs.length > 0) {
-            Arrays.sort(looseCdbs, (a, b) -> a.getName().toLowerCase(Locale.ROOT)
-                    .compareTo(b.getName().toLowerCase(Locale.ROOT)));
-            for (File f : looseCdbs) {
-                sb.append("cdb:").append(f.getName()).append(':').append(f.length())
-                        .append(':').append(f.lastModified()).append(';');
-            }
-        }
-        return sb.toString();
     }
 
     /** APK assets 中主脚本档案（data/scripts.zip）的长度；不可用返回 -1 */
@@ -332,19 +201,6 @@ public final class NativeScriptBootstrap {
             return false;
         }
         return lower.endsWith(".zip") || lower.endsWith(Constants.YPK_FILE_EX);
-    }
-
-    /**
-     * 卡包档案指纹：包名 + 大小 + mtime 串接。任一个包被新增、删除或就地覆写都会变化，
-     * 用于触发 {@code reloadCards}（native 重扫档案）。
-     */
-    private static String packsFingerprint(String resourcePath) {
-        StringBuilder sb = new StringBuilder(128);
-        for (File f : collectPacks(resourcePath)) {
-            sb.append(f.getName()).append(':').append(f.length())
-                    .append(':').append(f.lastModified()).append(';');
-        }
-        return sb.toString();
     }
 
     /**

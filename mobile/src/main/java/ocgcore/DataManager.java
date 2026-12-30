@@ -8,6 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.loader.CardLoader;
 import ocgcore.data.Card;
 import ocgcore.enums.CardLocation;
@@ -110,6 +111,8 @@ public class DataManager {
                 mStringManager.load();
                 mPackManager.load();
                 mLimitManager.load();
+                // 在 mLoaded=true 与 notifyAll 前同步推送卡快照，awaitLoaded 即可兼作引擎卡表就绪闸门
+                pushCardSnapshotToEngine();
                 mLoaded = true;
             } else {
                 // 主库失败：CardManager 未发布新表，保留上次可用数据；若此前从未成功加载则保持未就绪，
@@ -159,6 +162,34 @@ public class DataManager {
     /** 卡数据是否已完成首次加载（force 重载期间保持 true，读者读旧快照） */
     public boolean isDataLoaded() {
         return mLoaded;
+    }
+
+    // 供引擎开局闸门兜底：未加载则先同步加载，再确保引擎卡表已应用当前最新快照（loadLock 内串行，不会旧盖新）
+    public boolean ensureCardSnapshotPushed() {
+        synchronized (loadLock) {
+            if (!mLoaded && !load(false)) {
+                return false;
+            }
+            return pushCardSnapshotToEngine();
+        }
+    }
+
+    private boolean pushCardSnapshotToEngine() {
+        if (!OcgDuelEngine.isAvailable()) {
+            return false;
+        }
+        CardSnapshot snapshot = mCardManager.getCardSnapshot();
+        if (snapshot == null) {
+            return false;
+        }
+        if (OcgDuelEngine.getCardGeneration() == snapshot.generation) {
+            return true;
+        }
+        boolean ok = OcgDuelEngine.setCardTable(snapshot.data);
+        if (!ok) {
+            Log.w(TAG, "push card snapshot to engine failed, gen=" + snapshot.generation);
+        }
+        return ok;
     }
 
     /**
