@@ -3,6 +3,7 @@ package cn.garymb.ygomobile.utils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -152,6 +153,33 @@ public final class CardCodes {
         }
         int o = other(code);
         return o == 0 ? code : o;
+    }
+
+    /** 本机没有、但有同一张卡的另一个卡号的：该卡号 -> 本机有的那个，见 {@link #known} */
+    public Map<Integer, Integer> foreign() {
+        Map<Integer, Integer> result = new HashMap<>();
+        for (Map.Entry<Integer, Integer> e : official.entrySet()) {
+            for (int code : new int[]{e.getKey(), e.getValue()}) {
+                int known = known(code);
+                if (known != code) {
+                    result.put(code, known);
+                }
+            }
+        }
+        return result;
+    }
+
+    /** 此刻的对照：之后本机卡库或对照表再变也不受影响 */
+    public CardCodes frozen() {
+        Set<Integer> have = new HashSet<>();
+        for (Map.Entry<Integer, Integer> e : official.entrySet()) {
+            for (int code : new int[]{e.getKey(), e.getValue()}) {
+                if (has.test(code)) {
+                    have.add(code);
+                }
+            }
+        }
+        return new CardCodes(official, have::contains);
     }
 
     /** 先行号 -> 正式号，只含本机两者都有的卡：规则上是同一张卡 */

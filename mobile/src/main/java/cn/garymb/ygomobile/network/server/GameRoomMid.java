@@ -13,6 +13,7 @@ import java.util.Set;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.network.BufferIO;
 import cn.garymb.ygomobile.network.YGOProtocol;
+import cn.garymb.ygomobile.utils.CardCodes;
 import cn.garymb.ygomobile.utils.HostCodes;
 import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
@@ -404,6 +405,7 @@ abstract class GameRoomMid extends GameRoomBase {
         conn.host = dead != null && dead.host;
         if (dead != null) {
             conn.cardCodes = dead.cardCodes;
+            conn.roomCodes = dead.roomCodes;
         }
         conn.state = ServerConnection.STATE_FREE;
         // 回执本人席位与服务端侧真值（回合/当前玩家/阶段），紧接的重同步批靠本包补齐；
@@ -535,13 +537,15 @@ abstract class GameRoomMid extends GameRoomBase {
         }
         if (PreReleaseCodes.ON) {
             // 对局里每张卡只有一个卡号，发给它时再换回去，见 HostCodes
+            CardCodes cards = cardCodes();
             List<Integer> sent = new ArrayList<>();
             for (int i = 0; i < buf.length; i++) {
                 sent.add(buf[i]);
-                buf[i] = cardCodes.inDuel(buf[i]);
+                buf[i] = cards.inDuel(buf[i]);
             }
+            dp.roomCodes = cards;
             // 纯单人的几份卡组共用一条连接，且客户端就是本机，卡库相同，不必翻译
-            dp.cardCodes = soloMode ? HostCodes.NONE : HostCodes.sentAs(cardCodes, sent);
+            dp.cardCodes = soloMode ? HostCodes.NONE : HostCodes.sentAs(cards, sent);
         }
         // Solo mode: decks fill seats in submission order 0..required-1 (TAG=4, else 2).
         int targetSlot = soloMode ? (duelCount > 0 ? soloSideCount : soloDeckCount) : dp.type;

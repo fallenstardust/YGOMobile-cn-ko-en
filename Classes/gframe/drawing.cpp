@@ -1751,7 +1751,7 @@ void Game::DrawThumb(const CardDataC* cp, irr::core::vector2di pos, const LFList
 	}
 
     // 获取卡片点数，并不能简单判断是否有alias，而是要判断是否是异画还是规则上同名的不同卡，TODO 暂定最大差异值是20，因为目前单张卡异画数量还未到这个值，未来很大可能会出现更多，需要即时调整
-	auto lfcredit = lflist->credits.find(cp->alias && abs(static_cast<int>(cp->alias) - static_cast<int>(cp->code)) <= 20 ? cp->alias : cp->code);
+	auto lfcredit = lflist->credits.find(cp->alias && abs(static_cast<int>(cp->alias) - static_cast<int>(cp->code)) <= 20 ? cp->alias : CardCodes::OfficialHere(cp->code));
     if(lfcredit != lflist->credits.end()) {
         for(auto& credit_entry : lfcredit->second) {
             auto value = credit_entry.second;
@@ -1854,7 +1854,7 @@ void Game::DrawDeckBd() {
                          abs(static_cast<int>(card->code) - static_cast<int>(card->alias)) > 0 &&
                          abs(static_cast<int>(card->code) - static_cast<int>(card->alias)) <= 20)
                         ? card->alias
-                        : card->code;		            auto credit_it = deckBuilder.filterList->credits.find(code);
+                        : CardCodes::OfficialHere(card->code);		            auto credit_it = deckBuilder.filterList->credits.find(code);
             if (credit_it != deckBuilder.filterList->credits.end()) {
                 for (auto& credit_entry : credit_it->second) {
                     if (credit_entry.first == L"genesys") {
@@ -1871,7 +1871,7 @@ void Game::DrawDeckBd() {
                          abs(static_cast<int>(card->code) - static_cast<int>(card->alias)) > 0 &&
                          abs(static_cast<int>(card->code) - static_cast<int>(card->alias)) <= 20)
                         ? card->alias
-                        : card->code;		            auto credit_it = deckBuilder.filterList->credits.find(code);
+                        : CardCodes::OfficialHere(card->code);		            auto credit_it = deckBuilder.filterList->credits.find(code);
             if (credit_it != deckBuilder.filterList->credits.end()) {
                 for (auto& credit_entry : credit_it->second) {
                     if (credit_entry.first == L"genesys") {
@@ -1887,7 +1887,7 @@ void Game::DrawDeckBd() {
                               abs(static_cast<int>(card->code) - static_cast<int>(card->alias)) > 0 &&
                               abs(static_cast<int>(card->code) - static_cast<int>(card->alias)) <= 20)
                              ? card->alias
-                             : card->code;
+                             : CardCodes::OfficialHere(card->code);
             auto credit_it = deckBuilder.filterList->credits.find(code);
             if (credit_it != deckBuilder.filterList->credits.end()) {
                 for (auto& credit_entry : credit_it->second) {

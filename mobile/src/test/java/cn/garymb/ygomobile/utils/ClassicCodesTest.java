@@ -187,4 +187,15 @@ public class ClassicCodesTest {
         assertArrayEquals("no codes of its own", NONE,
                 codes.ask("toClient", "", new int[]{1, 0, 19, 1, B & 0xFF, B >> 8 & 0xFF, B >> 16 & 0xFF, B >>> 24, 5}));
     }
+
+    /** 经典界面作为客户端：对手的卡用了本机没有的卡号 */
+    @Test
+    public void anOpponentsCardIsShownByTheCodeHere() {
+        int[] byA = {19, 1, A & 0xFF, A >> 8 & 0xFF, A >> 16 & 0xFF, A >>> 24, 5};
+        int[] byB = {19, 1, B & 0xFF, B >> 8 & 0xFF, B >> 16 & 0xFF, B >>> 24, 5};
+        assertArrayEquals("both are here", NONE, codes.ask("fromServer", "", byA));
+        codes.ask("here", "", new int[]{B, Y});
+        assertArrayEquals(byB, codes.ask("fromServer", "", byA));
+        assertArrayEquals(NONE, codes.ask("fromServer", "", byB));
+    }
 }

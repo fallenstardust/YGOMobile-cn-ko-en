@@ -426,6 +426,7 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 	case STOC_GAME_MSG: {
 		if (len < 1 + sizeof(unsigned char))
 			return;
+		CardCodes::FromServer(pdata, len - 1);
 		ClientAnalyze(pdata, len - 1);
 		break;
 	}

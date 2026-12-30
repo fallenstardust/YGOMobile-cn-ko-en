@@ -23,6 +23,9 @@ public:
 	/** 正式卡在本机有的先行卡 */
 	static const std::vector<uint32_t>& TemporaryHere(uint32_t official);
 
+	/** 收到的对局消息：本机没有的卡号就地换成同一张卡在本机有的那个，对手的卡才能显示（Java 的 HostCodes.fromServer） */
+	static void FromServer(unsigned char* message, size_t len);
+
 	/** 要发给该服务器的卡组 */
 	static std::vector<int> Deck(const std::string& server, const std::vector<int>& deck);
 	/** 服务器不认识卡组中的 code：应重发的卡组，空为没有可换的 */

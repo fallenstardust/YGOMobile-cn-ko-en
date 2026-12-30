@@ -12,7 +12,8 @@ import java.util.Set;
 /**
  * 本机做主机时：对局里每张卡只有一个卡号（{@link CardCodes#inDuel}），引擎、卡组检查、换备牌、撤回与录像都只见到它；
  * 只在与各客户端收发时翻译成客户端自己卡组里用的那个。规则与 srvpro2 的 client-codes.ts 相同。
- * 两种对局界面的主机共用。不依赖 Android，可单独测试。
+ * 作为客户端时用同一份消息布局把本机没有的卡号换成有的，见 {@link #fromServer}。
+ * 两种对局界面共用。不依赖 Android，可单独测试。
  */
 public final class HostCodes {
 
@@ -74,6 +75,28 @@ public final class HostCodes {
             return payload;
         }
         return w.changed ? w.buf.array() : payload;
+    }
+
+    /**
+     * 作为客户端收到的一条对局消息：本机没有的卡号换成同一张卡在本机有的那个，对手的卡才能显示。
+     * 宣言卡片的询问保持原样：那是条件，由 {@link DeclaredCard} 处理。
+     *
+     * @param foreign {@link CardCodes#foreign} 的结果
+     * @return 没有要换的则为 message 本身，长度不变
+     */
+    public static byte[] fromServer(byte[] message, Map<Integer, Integer> foreign) {
+        if (message.length == 0 || foreign.isEmpty()) {
+            return message;
+        }
+        Writer w = new Writer(message, foreign);
+        w.message(message[0] & 0xFF);
+        return w.changed ? w.buf.array() : message;
+    }
+
+    /** 选择卡片的提示（HINT_SELECTMSG）若是某张卡的文本，则为那张卡的卡号，否则为 0。它也可能是卡号本身，两者只能靠有没有那张卡区分 */
+    public static int hintedCard(byte[] message) {
+        return message.length < 7 || message[0] != 2 || message[1] != 3 ? 0
+                : ByteBuffer.wrap(message).order(ByteOrder.LITTLE_ENDIAN).getInt(3) >>> 4;
     }
 
     /** 可宣言的卡按卡号指定时，把它的其他卡号也列上：客户端可能只有其中一个。放不下（条目数是一个字节）的保持原样 */

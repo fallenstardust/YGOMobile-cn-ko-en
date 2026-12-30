@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import ocgcore.enums.LimitType;
 
 /**
@@ -243,6 +244,10 @@ public class LimitList {
         Integer value = credits.get(key);
         if (value == null && key != code) {
             value = credits.get(code);
+        }
+        if (value == null && !credits.isEmpty()) {
+            // 3) 先行卡与它的正式卡是同一张卡，表里只有正式号
+            value = credits.get(PreReleaseCodes.get().officialHere(code));
         }
         return value;
     }

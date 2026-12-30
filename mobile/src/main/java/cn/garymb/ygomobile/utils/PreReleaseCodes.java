@@ -146,23 +146,60 @@ public final class PreReleaseCodes {
      * 只在 CardManager 的锁内调用。
      */
     public static void nameCards(SparseArray<Card> cards) {
-        // 上一次的先还原：在线对照表可能撤回或改正了条目
-        for (Map.Entry<Card, Integer> e : NAMED.entrySet()) {
-            e.getKey().Alias = e.getValue();
-        }
-        NAMED.clear();
+        // 换了卡表时，旧表的卡可能还显示着，保持原样
+        Map<Card, Integer> before = cards == sNamedIn ? sNamed : new IdentityHashMap<>();
+        Map<Card, Integer> named = new IdentityHashMap<>();
         // Type 为 0 的是查不到的卡号留下的存根卡，不算有这张卡
         CardCodes codes = new CardCodes(table(), code -> cards.get(code) != null && cards.get(code).Type != 0);
         for (Map.Entry<Integer, Integer> e : codes.both().entrySet()) {
             Card official = cards.get(e.getValue());
             Card temporary = cards.get(e.getKey());
-            NAMED.put(temporary, temporary.Alias);
+            Integer original = before.remove(temporary);
+            named.put(temporary, original == null ? temporary.Alias : original);
             temporary.Alias = official.Alias > 0 ? official.Alias : official.Code;
         }
+        // 在线对照表撤回或改正了的条目
+        for (Map.Entry<Card, Integer> e : before.entrySet()) {
+            e.getKey().Alias = e.getValue();
+        }
+        sNamed = named;
+        sNamedIn = cards;
     }
 
-    /** {@link #nameCards} 改过的先行卡 -> 它原来的 Alias */
-    private static final Map<Card, Integer> NAMED = new IdentityHashMap<>();
+    /** {@link #nameCards} 在哪张卡表里改过哪些先行卡 -> 它原来的 Alias */
+    private static Map<Card, Integer> sNamed = new IdentityHashMap<>();
+    private static SparseArray<Card> sNamedIn;
+
+    /** 作为客户端收到的一条对局消息，见 {@link HostCodes#fromServer} */
+    public static byte[] fromServer(byte[] message) {
+        if (!ON) {
+            return message;
+        }
+        CardCodes codes = get();
+        SparseArray<Card> cards = DataManager.get().getCardManager().getAllCards();
+        Foreign foreign = sForeign;
+        if (foreign == null || foreign.codes != codes || foreign.cards != cards) {
+            foreign = new Foreign(codes, cards);
+            sForeign = foreign;
+        }
+        int hinted = HostCodes.hintedCard(message);
+        return hinted != 0 && isRealCard(hinted) ? message : HostCodes.fromServer(message, foreign.map);
+    }
+
+    private static volatile Foreign sForeign;
+
+    /** {@link CardCodes#foreign}：对照表与卡表都没有换时不必重算 */
+    private static final class Foreign {
+        final CardCodes codes;
+        final SparseArray<Card> cards;
+        final Map<Integer, Integer> map;
+
+        Foreign(CardCodes codes, SparseArray<Card> cards) {
+            this.codes = codes;
+            this.cards = cards;
+            this.map = codes.foreign();
+        }
+    }
 
     /** 该先行卡的正式卡也在卡库中，被 {@link #nameCards} 视为它的同名卡 */
     public static boolean isTwin(Card card) {

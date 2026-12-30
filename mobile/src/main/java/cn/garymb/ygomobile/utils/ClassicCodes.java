@@ -16,6 +16,7 @@ public final class ClassicCodes {
     private final Map<Integer, Integer> table;
     private final DuelCodes codes;
     private CardCodes cards;
+    private Map<Integer, Integer> foreign = new HashMap<>();
 
     /** @param table 先行号 -> 正式号 */
     public ClassicCodes(Map<Integer, Integer> table, DuelCodes.Store store) {
@@ -44,7 +45,13 @@ public final class ClassicCodes {
                 // values：对照表里的卡号中，经典界面的卡库有的
                 Set<Integer> here = new HashSet<>(list(values));
                 cards = new CardCodes(table, here::contains);
+                foreign = cards.foreign();
                 return new int[0];
+            }
+            case "fromServer": {
+                // values：收到的对局消息的每个字节 -> 换过卡号的消息，空为不必换
+                byte[] message = bytes(values, 0);
+                return changed(HostCodes.fromServer(message, foreign), message);
             }
             case "deck":
                 // values：玩家的卡组 -> 要发出的卡组
@@ -66,11 +73,7 @@ public final class ClassicCodes {
                 return new int[]{codes.declareRefused(values[0] != 0)};
             case "declareAsked": {
                 // values：是否限时，随后是询问的每个字节 -> 同上
-                byte[] question = new byte[values.length - 1];
-                for (int i = 0; i < question.length; i++) {
-                    question[i] = (byte) values[i + 1];
-                }
-                return new int[]{codes.declareAsked(question, values[0] != 0)};
+                return new int[]{codes.declareAsked(bytes(values, 1), values[0] != 0)};
             }
             case "chat": {
                 // values：聊天内容的每个字符
@@ -115,23 +118,32 @@ public final class ClassicCodes {
                 for (int i = 2; i < at; i += 2) {
                     sentAs.put(values[i], values[i + 1]);
                 }
-                byte[] payload = new byte[values.length - at];
-                for (int i = 0; i < payload.length; i++) {
-                    payload[i] = (byte) values[at + i];
-                }
-                byte[] sent = HostCodes.toClient(values[0], payload, sentAs, cards);
-                if (sent == payload) {
-                    return new int[0];
-                }
-                int[] result = new int[sent.length];
-                for (int i = 0; i < sent.length; i++) {
-                    result[i] = sent[i] & 0xFF;
-                }
-                return result;
+                byte[] payload = bytes(values, at);
+                return changed(HostCodes.toClient(values[0], payload, sentAs, cards), payload);
             }
             default:
                 return new int[0];
         }
+    }
+
+    private static byte[] bytes(int[] values, int from) {
+        byte[] result = new byte[values.length - from];
+        for (int i = 0; i < result.length; i++) {
+            result[i] = (byte) values[from + i];
+        }
+        return result;
+    }
+
+    /** 没有改动时为空数组 */
+    private static int[] changed(byte[] after, byte[] before) {
+        if (after == before) {
+            return new int[0];
+        }
+        int[] result = new int[after.length];
+        for (int i = 0; i < after.length; i++) {
+            result[i] = after[i] & 0xFF;
+        }
+        return result;
     }
 
     private static List<Integer> list(int[] values) {

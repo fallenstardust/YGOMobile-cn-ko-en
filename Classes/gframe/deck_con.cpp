@@ -1682,7 +1682,7 @@ void DeckBuilder::FilterCards() {
                 // genesys点数检查 (filter_lm == 4 对应点数限制)
                 else if(filter_lm == 4) {
                     // 检查该卡片是否在genesys禁卡表中有点数限制
-                    auto credit_it = filterList->credits.find(kv.first);
+                    auto credit_it = filterList->credits.find(lcode);
                     // 同时检查卡片的alias是否在genesys禁卡表中有点数限制
                     auto alias_credit_it = (kv.second.alias != 0) ? filterList->credits.find(kv.second.alias) : filterList->credits.end();
 
@@ -2017,7 +2017,7 @@ bool DeckBuilder::check_limit(const CardDataC* pointer) {
 	auto genesys_code = [](const CardDataC* card) -> uint32_t {
 		return (card->alias > 0 && abs(static_cast<int>(card->alias) - static_cast<int>(card->code)) <= 20)
 				? card->alias
-				: card->code;
+				: CardCodes::OfficialHere(card->code);
 	};
 
 	// ===== 第一段：数量限制 =====

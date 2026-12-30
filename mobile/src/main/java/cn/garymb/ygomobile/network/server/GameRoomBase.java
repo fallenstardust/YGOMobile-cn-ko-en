@@ -13,6 +13,7 @@ import cn.garymb.ygomobile.network.BufferIO;
 import cn.garymb.ygomobile.network.YGOProtocol;
 import cn.garymb.ygomobile.utils.CardCodes;
 import cn.garymb.ygomobile.utils.PreReleaseCodes;
+import ocgcore.DataManager;
 
 /**
  * LAN game room state machine, base layer of the split inheritance
@@ -71,8 +72,24 @@ abstract class GameRoomBase implements YGOProtocol {
     // TAG 赛制需 4 副（4 席位），其余 2 副；统一按 4 槽分配，多余的槽位不使用。
     final PlayerDeck[] decks = new PlayerDeck[]{new PlayerDeck(), new PlayerDeck(), new PlayerDeck(), new PlayerDeck()};
     final int[] deckError = new int[4];
-    /** 本房间自始至终用同一份对照：对局中途在线对照表更新时，宣言的卡号仍要换成与卡组相同的那个 */
-    final CardCodes cardCodes = PreReleaseCodes.get();
+    private volatile CardCodes cardCodes;
+
+    /**
+     * 本房间从第一副卡组起始终用同一份对照：对局中途在线对照表或卡库更新时，
+     * 宣言的卡号仍要换成与卡组相同的那个。
+     */
+    final CardCodes cardCodes() {
+        CardCodes codes = cardCodes;
+        if (codes == null) {
+            codes = PreReleaseCodes.get();
+            // 卡库还没加载完时不能定下：那时一张卡也没有
+            if (DataManager.get().isDataLoaded()) {
+                codes = codes.frozen();
+                cardCodes = codes;
+            }
+        }
+        return codes;
+    }
 
     // —— 开局前猜拳/先攻 ——
     final int[] handResult = new int[2];

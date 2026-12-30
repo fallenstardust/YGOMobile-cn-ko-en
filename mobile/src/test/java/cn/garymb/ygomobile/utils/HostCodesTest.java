@@ -91,12 +91,15 @@ public class HostCodesTest {
             byte[] payload = inDuel.toByteArray(), before = payload.clone();
             byte[] sent = HostCodes.toClient(HostCodes.STOC_GAME_MSG, payload, SENT_A, HOST);
             assertArrayEquals("message " + (payload[0] & 0xFF), seen.toByteArray(), sent);
+            assertArrayEquals("as a client that has only A", seen.toByteArray(), HostCodes.fromServer(payload, SENT_A));
+            assertSame("a client that lacks nothing", payload, HostCodes.fromServer(payload, HostCodes.NONE));
             assertArrayEquals("the packet itself is for others too", before, payload);
             assertSame("a client without codes of its own", payload,
                     HostCodes.toClient(HostCodes.STOC_GAME_MSG, payload, HostCodes.NONE, HOST));
             // 截断的消息不得越界
             for (int length = 0; length < payload.length; length++) {
                 HostCodes.toClient(HostCodes.STOC_GAME_MSG, Arrays.copyOf(payload, length), SENT_A, HOST);
+                HostCodes.fromServer(Arrays.copyOf(payload, length), SENT_A);
             }
         }
     }
@@ -254,6 +257,22 @@ public class HostCodesTest {
         }
     }
 
+    /** 宣言的询问是条件，不是要显示的卡 */
+    @Test
+    public void aQuestionKeepsItsCodes() {
+        byte[] question = announce(B, IS_CODE);
+        assertSame(question, HostCodes.fromServer(question, SENT_A));
+    }
+
+    /** 选择卡片的提示既可能是卡号，也可能是某张卡的文本 */
+    @Test
+    public void theHintToSelect() {
+        assertEquals(N, HostCodes.hintedCard(message(2).u8(3, 0).pair(N * 16 + 5, 0).inDuel.toByteArray()));
+        assertEquals("another hint", 0, HostCodes.hintedCard(message(2).u8(5, 0).code().inDuel.toByteArray()));
+        assertEquals("another message", 0, HostCodes.hintedCard(message(50).code().place().inDuel.toByteArray()));
+        assertEquals(0, HostCodes.hintedCard(new byte[]{2, 3, 0}));
+    }
+
     private static Map<Integer, Integer> pairs(int... codes) {
         Map<Integer, Integer> result = new HashMap<>();
         for (int i = 0; i < codes.length; i += 2) {
@@ -284,5 +303,27 @@ public class HostCodesTest {
         }
         assertEquals("not here at all", A, host(N).inDuel(A));
         assertEquals(N, HOST.inDuel(N));
+    }
+
+    /** 对局中途下载好卡包：卡组是按 A 进的引擎，宣言也要仍是 A */
+    @Test
+    public void aRoomKeepsItsCodes() {
+        Set<Integer> have = new HashSet<>(Arrays.asList(A, N));
+        CardCodes device = new CardCodes(TABLE, have::contains), room = device.frozen();
+        have.add(B);
+        for (int code : new int[]{A, B}) {
+            assertEquals(B, device.inDuel(code));
+            assertEquals(A, room.inDuel(code));
+        }
+        assertEquals(N, room.inDuel(N));
+        assertEquals(device.otherCodes(A), room.otherCodes(A));
+    }
+
+    @Test
+    public void codesTheDeviceLacks() {
+        assertEquals("both here", pairs(), HOST.foreign());
+        assertEquals(pairs(A, B, A2, B), host(B).foreign());
+        assertEquals(pairs(B, A, A2, A), host(A, N).foreign());
+        assertEquals("nothing to show it by", pairs(), host(N).foreign());
     }
 }

@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include "card_codes.h"
 #include "data_manager.h"
 #include "game.h"
@@ -13,6 +14,7 @@ namespace ygo {
 namespace {
 	std::unordered_map<uint32_t, uint32_t> official;                  // 先行号 -> 正式号
 	std::unordered_map<uint32_t, std::vector<uint32_t>> temporary;    // 正式号 -> 本机有的先行号（升序）
+	std::unordered_set<uint32_t> foreign;                             // 本机没有、但有它的另一个卡号的
 	// 从宣言发出到决斗继续为止；其余时候不必询问 Java
 	std::atomic<bool> declaring{ false };
 
@@ -41,6 +43,7 @@ namespace {
 void CardCodes::Load() {
 	official.clear();
 	temporary.clear();
+	foreign.clear();
 	enabled = true;
 	auto table = Ask("table");
 	enabled = !table.empty();
@@ -56,7 +59,32 @@ void CardCodes::Load() {
 	}
 	for(auto& entry : temporary)
 		std::sort(entry.second.begin(), entry.second.end());
+	for(size_t i = 0; i < table.size(); ++i) {
+		if(Known(table[i]) != (uint32_t)table[i])
+			foreign.insert(table[i]);
+	}
 	Ask("here", here);
+}
+void CardCodes::FromServer(unsigned char* message, size_t len) {
+	if(foreign.empty() || len < 5)
+		return;
+	auto value = [message](size_t at) {
+		uint32_t v;
+		std::memcpy(&v, message + at, sizeof(v));
+		return v;
+	};
+	// 选择卡片的提示可能是卡号本身，也可能是某张卡的文本（卡号 * 16 + 第几条）：有那张卡就是文本
+	if(message[0] == MSG_HINT && message[1] == HINT_SELECTMSG && len >= 7 && Here(value(3) >> 4))
+		return;
+	// 几乎所有消息里都没有：先粗略找一遍，不必每条都询问 Java
+	bool found = false;
+	for(size_t at = 1; at + 4 <= len && !found; ++at)
+		found = foreign.count(value(at) & 0x7fffffff) || foreign.count(value(at) >> 4);
+	if(!found)
+		return;
+	auto known = Ask("fromServer", std::vector<int>(message, message + len));
+	if(known.size() == len)
+		std::copy(known.begin(), known.end(), message);
 }
 uint32_t CardCodes::Known(uint32_t code) {
 	if(Here(code))
