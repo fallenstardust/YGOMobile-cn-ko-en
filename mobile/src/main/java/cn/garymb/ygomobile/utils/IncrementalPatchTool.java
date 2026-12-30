@@ -2,6 +2,7 @@ package cn.garymb.ygomobile.utils;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -14,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -26,6 +28,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.zip.Inflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * APK 增量补丁生成工具：把两个已签名 APK（旧包、新包）压成一个小补丁，客户端用本机已安装的旧包
@@ -181,13 +185,26 @@ public final class IncrementalPatchTool {
         if (!newApk.isFile()) {
             throw new IllegalArgumentException("新 APK 不存在：" + newApk);
         }
+        //从 APK 二进制 AndroidManifest.xml 读真实版本：只看文件名会把同版本包配成 _to_ 同名补丁
+        ApkVersion oldInfo = readApkVersion(oldApk);
+        ApkVersion newInfo = readApkVersion(newApk);
+        if (newInfo.versionCode <= oldInfo.versionCode) {
+            throw new IllegalArgumentException("新包 versionCode（" + newInfo.versionCode + "，versionName "
+                    + newInfo.versionName + "）必须大于旧包 versionCode（" + oldInfo.versionCode + "，versionName "
+                    + oldInfo.versionName + "）：客户端会拒绝安装 versionCode 不递增的包");
+        }
         String from = opts.getOrDefault("--from", "").trim();
         if (from.isEmpty()) {
-            from = versionFromName(oldApk);
+            from = !oldInfo.versionName.isEmpty() ? oldInfo.versionName : versionFromName(oldApk);
         }
         String version = opts.getOrDefault("--version", "").trim();
         if (version.isEmpty()) {
-            version = versionFromName(newApk);
+            version = !newInfo.versionName.isEmpty() ? newInfo.versionName : versionFromName(newApk);
+        }
+        String oldFileVersion = versionFromName(oldApk);
+        if (!oldFileVersion.isEmpty() && !oldFileVersion.equals(oldInfo.versionName)) {
+            System.out.println("提示：旧包文件名版本 " + oldFileVersion + " 与 manifest versionName "
+                    + oldInfo.versionName + " 不同，JSON 的 from 取 " + from);
         }
         //旧包对错了版本，客户端会拒绝增量：提前在这里拦住
         String expectFromSha = opts.getOrDefault("--from-sha256", "").trim().toLowerCase(Locale.ROOT);
@@ -222,9 +239,9 @@ public final class IncrementalPatchTool {
         Report r = make(oldApk, newApk, out, block, formatVersion);
         System.out.println();
         System.out.println("旧包：" + oldApk.getName() + "（versionName " + (from.isEmpty() ? "未知" : from)
-                + "），" + r.oldSize + " 字节，sha256 " + r.oldSha256);
+                + "，versionCode " + oldInfo.versionCode + "），" + r.oldSize + " 字节，sha256 " + r.oldSha256);
         System.out.println("新包：" + newApk.getName() + "（versionName " + (version.isEmpty() ? "未知" : version)
-                + "），" + r.newSize + " 字节，sha256 " + r.newSha256);
+                + "，versionCode " + newInfo.versionCode + "），" + r.newSize + " 字节，sha256 " + r.newSha256);
         System.out.println("补丁：" + out + "，" + r.patchSize + " 字节（新包的 "
                 + percent(r.patchSize, r.newSize) + "），sha256 " + r.patchSha256
                 + "，格式版本 " + formatVersion + (formatVersion == FORMAT_VERSION_COPY ? "（旧版兼容，无 zip 成员级差分）" : ""));
@@ -254,8 +271,8 @@ public final class IncrementalPatchTool {
         System.out.println("  --out <文件>        补丁输出路径，默认 <输出目录>/YGOMobile_<旧版本>_to_<新版本>.ymp");
         System.out.println("  --out-dir <目录>    --out 没给时的输出目录，默认新包所在目录");
         System.out.println("  --block <字节>      匹配块大小，默认 8192；调小补丁更细但更慢");
-        System.out.println("  --from <版本名>     旧版本名，默认从旧包文件名解析（YGOMobile_<版本>.apk）");
-        System.out.println("  --version <版本名>  新版本名，默认从新包文件名解析");
+        System.out.println("  --from <版本名>     旧版本名，默认取旧包 manifest versionName（其次文件名）");
+        System.out.println("  --version <版本名>  新版本名，默认取新包 manifest versionName（其次文件名）");
         System.out.println("  --format-version <1|2>  补丁格式版本，默认 2。");
         System.out.println("                      1=纯块差分（旧版 APP 也能应用）；2=zip 成员级差分（更小，仅新版 APP 支持）");
         System.out.println("  --from-sha256 <哈希> 预期旧包 sha256，不一致直接报错");
@@ -286,6 +303,9 @@ public final class IncrementalPatchTool {
         }
         r.oldSha256 = sha256(oldApk);
         r.newSha256 = sha256(newApk);
+        if (r.oldSha256.equals(r.newSha256)) {
+            throw new IllegalArgumentException("新旧 APK 的 sha256 完全相同（同一个包），无需生成增量补丁");
+        }
 
         try (FileChannel oldChannel = new RandomAccessFile(oldApk, "r").getChannel();
              FileChannel newChannel = new RandomAccessFile(newApk, "r").getChannel()) {
@@ -941,6 +961,215 @@ public final class IncrementalPatchTool {
 
     private static String percent(long part, long total) {
         return total <= 0 ? "0%" : String.format("%.2f%%", part * 100.0 / total);
+    }
+
+    // ---------------------------------------------------------------- APK manifest 版本读取
+
+    private static final int RES_XML_TYPE = 0x0003;
+    private static final int RES_STRING_POOL_TYPE = 0x0001;
+    private static final int RES_XML_RESOURCE_MAP_TYPE = 0x0180;
+    private static final int RES_XML_START_ELEMENT_TYPE = 0x0102;
+    private static final int STRING_POOL_UTF8_FLAG = 0x100;
+    private static final int TYPE_STRING = 0x03;
+    private static final int TYPE_INT_DEC = 0x10;
+    private static final int TYPE_INT_HEX = 0x11;
+    /** android:versionCode / android:versionName 的资源 ID */
+    private static final int RES_ID_VERSION_CODE = 0x0101021B;
+    private static final int RES_ID_VERSION_NAME = 0x0101021C;
+
+    private static final class ApkVersion {
+        long versionCode = -1;
+        String versionName = "";
+    }
+
+    /** 纯 Java 解析 APK 里二进制 AndroidManifest.xml 的 versionCode / versionName（不依赖 aapt） */
+    private static ApkVersion readApkVersion(File apk) throws IOException {
+        byte[] xml;
+        try (ZipFile zip = new ZipFile(apk)) {
+            ZipEntry entry = zip.getEntry("AndroidManifest.xml");
+            if (entry == null) {
+                throw new IllegalArgumentException(apk.getName() + " 里没有 AndroidManifest.xml");
+            }
+            long declared = entry.getSize();
+            if (declared > 32 * 1024 * 1024) {
+                throw new IllegalArgumentException("AndroidManifest.xml 异常大：" + declared);
+            }
+            try (InputStream in = new BufferedInputStream(zip.getInputStream(entry))) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream(declared > 0 ? (int) declared : 65536);
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) != -1) {
+                    bos.write(buf, 0, n);
+                }
+                xml = bos.toByteArray();
+            }
+        }
+        try {
+            return parseManifestVersion(xml);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("解析 " + apk.getName() + " 的 AndroidManifest.xml 失败：" + e.getMessage());
+        }
+    }
+
+    private static ApkVersion parseManifestVersion(byte[] b) {
+        ByteBuffer buf = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+        if (buf.capacity() < 8 || u16(buf, 0) != RES_XML_TYPE) {
+            throw new IllegalArgumentException("不是二进制 AndroidManifest.xml");
+        }
+        int fileEnd = (int) Math.min(u32(buf, 4), buf.capacity());
+        String[] strings = new String[0];
+        int[] resourceMap = new int[0];
+        for (int pos = u16(buf, 2); pos + 8 <= fileEnd; ) {
+            int type = u16(buf, pos);
+            int headerSize = u16(buf, pos + 2);
+            int chunkSize = (int) u32(buf, pos + 4);
+            if (headerSize < 8 || chunkSize < headerSize || pos + chunkSize > fileEnd) {
+                break;
+            }
+            if (type == RES_STRING_POOL_TYPE) {
+                strings = readStringPool(buf, pos, headerSize, chunkSize);
+            } else if (type == RES_XML_RESOURCE_MAP_TYPE) {
+                int count = (chunkSize - headerSize) / 4;
+                resourceMap = new int[count];
+                for (int i = 0; i < count; i++) {
+                    resourceMap[i] = (int) u32(buf, pos + headerSize + i * 4);
+                }
+            } else if (type == RES_XML_START_ELEMENT_TYPE) {
+                String element = stringAt(strings, (int) u32(buf, pos + 20));
+                if ("manifest".equals(element)) {
+                    int attrExt = pos + 16;
+                    int attrStart = u16(buf, attrExt + 8);
+                    int attrSize = u16(buf, attrExt + 10);
+                    int attrCount = u16(buf, attrExt + 12);
+                    ApkVersion out = new ApkVersion();
+                    if (attrSize >= 20) {
+                        int attrPos = attrExt + attrStart;
+                        for (int i = 0; i < attrCount && attrPos + 20 <= pos + chunkSize; i++, attrPos += attrSize) {
+                            int nameIdx = (int) u32(buf, attrPos + 4);
+                            long resId = nameIdx >= 0 && nameIdx < resourceMap.length
+                                    ? (resourceMap[nameIdx] & 0xFFFFFFFFL) : 0L;
+                            String attrName = stringAt(strings, nameIdx);
+                            int rawValue = (int) u32(buf, attrPos + 8);
+                            int dataType = u8(buf, attrPos + 15);
+                            int data = (int) u32(buf, attrPos + 16);
+                            if (resId == RES_ID_VERSION_CODE || "versionCode".equals(attrName)) {
+                                out.versionCode = attrLong(buf, strings, rawValue, dataType, data);
+                            } else if (resId == RES_ID_VERSION_NAME || "versionName".equals(attrName)) {
+                                out.versionName = attrString(strings, rawValue, dataType, data);
+                            }
+                        }
+                    }
+                    if (out.versionCode < 0) {
+                        throw new IllegalArgumentException("manifest 里没有找到有效的 versionCode");
+                    }
+                    return out;
+                }
+            }
+            pos += chunkSize;
+        }
+        throw new IllegalArgumentException("没找到 <manifest> 标签");
+    }
+
+    private static long attrLong(ByteBuffer buf, String[] strings, int rawValue, int dataType, int data) {
+        if (dataType == TYPE_INT_DEC || dataType == TYPE_INT_HEX) {
+            return data & 0xFFFFFFFFL;
+        }
+        String text = rawValue >= 0 ? stringAt(strings, rawValue)
+                : dataType == TYPE_STRING ? stringAt(strings, data) : null;
+        if (text != null) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return -1;
+    }
+
+    private static String attrString(String[] strings, int rawValue, int dataType, int data) {
+        if (rawValue >= 0) {
+            return stringAt(strings, rawValue);
+        }
+        if (dataType == TYPE_STRING) {
+            return stringAt(strings, data);
+        }
+        return Long.toString(data & 0xFFFFFFFFL);
+    }
+
+    private static String[] readStringPool(ByteBuffer buf, int pos, int headerSize, int chunkSize) {
+        int count = (int) u32(buf, pos + 8);
+        boolean utf8 = (u32(buf, pos + 16) & STRING_POOL_UTF8_FLAG) != 0;
+        int stringsStart = (int) u32(buf, pos + 20);
+        int stringsBase = pos + stringsStart;
+        int offsetsBase = pos + headerSize;
+        if (count < 0 || offsetsBase + (long) count * 4 > pos + chunkSize || stringsBase > pos + chunkSize) {
+            throw new IllegalArgumentException("字符串池结构越界");
+        }
+        String[] out = new String[count];
+        for (int i = 0; i < count; i++) {
+            int off = stringsBase + (int) u32(buf, offsetsBase + i * 4);
+            if (off >= pos + chunkSize) {
+                throw new IllegalArgumentException("字符串偏移越界");
+            }
+            if (utf8) {
+                //先跳过 u16 字符数（1~2 字节），再读 u8 字节数（1~2 字节）
+                int p = off + (u8(buf, off) >= 0x80 ? 2 : 1);
+                int first = u8(buf, p);
+                int byteLen;
+                int dataOff;
+                if ((first & 0x80) != 0) {
+                    byteLen = ((first & 0x7F) << 8) | u8(buf, p + 1);
+                    dataOff = p + 2;
+                } else {
+                    byteLen = first;
+                    dataOff = p + 1;
+                }
+                if (dataOff + byteLen > pos + chunkSize) {
+                    throw new IllegalArgumentException("UTF-8 字符串长度越界");
+                }
+                out[i] = new String(buf.array(), dataOff, byteLen, StandardCharsets.UTF_8);
+            } else {
+                int first = u16(buf, off);
+                int charCount;
+                int dataOff;
+                if ((first & 0x8000) != 0) {
+                    charCount = ((first & 0x7FFF) << 16) | u16(buf, off + 2);
+                    dataOff = off + 4;
+                } else {
+                    charCount = first;
+                    dataOff = off + 2;
+                }
+                if (dataOff + (long) charCount * 2 > pos + chunkSize) {
+                    throw new IllegalArgumentException("UTF-16 字符串长度越界");
+                }
+                out[i] = new String(buf.array(), dataOff, charCount * 2, StandardCharsets.UTF_16LE);
+            }
+        }
+        return out;
+    }
+
+    private static String stringAt(String[] strings, int index) {
+        return index >= 0 && index < strings.length && strings[index] != null ? strings[index] : "";
+    }
+
+    private static int u8(ByteBuffer buf, int off) {
+        if (off < 0 || off >= buf.capacity()) {
+            throw new IndexOutOfBoundsException("off=" + off);
+        }
+        return buf.get(off) & 0xFF;
+    }
+
+    private static int u16(ByteBuffer buf, int off) {
+        if (off < 0 || off + 2 > buf.capacity()) {
+            throw new IndexOutOfBoundsException("off=" + off);
+        }
+        return buf.getShort(off) & 0xFFFF;
+    }
+
+    private static long u32(ByteBuffer buf, int off) {
+        if (off < 0 || off + 4 > buf.capacity()) {
+            throw new IndexOutOfBoundsException("off=" + off);
+        }
+        return buf.getInt(off) & 0xFFFFFFFFL;
     }
 
     /** 从 YGOMobile_<版本>.apk 文件名解析版本名；不符合命名时用去掉扩展名的文件名 */

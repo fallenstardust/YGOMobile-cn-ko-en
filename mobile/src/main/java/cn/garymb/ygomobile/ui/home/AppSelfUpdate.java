@@ -35,6 +35,7 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -82,7 +83,8 @@ import static cn.garymb.ygomobile.utils.ResumableDownload.elapsed;
  *     {@code ver_code.json} 带 {@code sha256} 时再核对哈希，不带就跳过。任何一项不符都删掉文件；</li>
  *     <li>增量：{@code ver_code.json} 带 {@code incremental}、本机已安装的包与它给的 {@code from_sha256}
  *     一致时，只下补丁（体积远小于完整包），用本机 APK 合成完整的新包再走上面的校验；条件不满足、
- *     补丁或合成出错、本机安装包读不了、补丁地址不满足续传条件就改下完整包，补丁的网络失败与全量一样保留续传；</li>
+ *     补丁或合成出错、合成出的包校验未通过、本机安装包读不了、补丁地址不满足续传条件就改下完整包，
+ *     补丁的网络失败与全量一样保留续传；</li>
  *     <li>导入：外部或应用内网页下载的 {@code .ymp} 走 {@link #importPatch}，在专门的临时目录里合成
  *     （与下载任务互斥，合成完再拷进缓存目录）；</li>
  *     <li>安装：从不自动调起。校验通过只回报 {@link Listener#onReady}，用户点"安装"才调 {@link #install}；
@@ -112,6 +114,8 @@ public final class AppSelfUpdate {
     private static final long MAX_IMPORT_SIZE = 1024L * 1024 * 1024;
     /** 导入 .ymp 的临时子目录（在 {@code app-update} 里面）：与下载任务的续传缓存分开，两边都不会删到对方 */
     private static final String IMPORT_DIR = "import-tmp";
+    /** 本进程内合成成功但整包校验未通过的补丁地址：手动重试也不再下它，直接走全量 */
+    private static final Set<String> BAD_PATCH_URLS = Collections.synchronizedSet(new HashSet<>());
     /** 交给系统的安装会话回调里带上版本号：进程被结束过、收到结果时也知道装的是哪个版本 */
     static final String EXTRA_VERSION = "self_update_version";
 
@@ -824,10 +828,25 @@ public final class AppSelfUpdate {
             if (!TextUtils.isEmpty(sha256) && !MD5Util.isSHA256Hex(sha256)) {
                 throw new FailedException("ver_code.json 里的 sha256 不是 64 位十六进制：\"" + sha256 + "\"");
             }
-            download();
+            boolean fromIncremental = download();
             LogUtil.i(TAG, "安装包完整：" + apk + "，" + apk.length() + " 字节" + elapsed(startTime));
             post(Listener::onVerifying);
-            verify();
+            try {
+                verify();
+            } catch (CancelledException e) {
+                throw e;
+            } catch (Exception e) {
+                if (!fromIncremental || incremental == null) {
+                    throw e;
+                }
+                //verify() 失败时已删掉 apk 与 metaFile：改下完整包再验一次（全量再失败才向上报失败，不循环）
+                LogUtil.w(TAG, "增量合成的安装包校验未通过，改下完整包：" + e.getMessage());
+                BAD_PATCH_URLS.add(incremental.patchUrl);
+                downloadFull();
+                LogUtil.i(TAG, "回退下载的完整包完成：" + apk + "，" + apk.length() + " 字节" + elapsed(startTime));
+                post(Listener::onVerifying);
+                verify();
+            }
             LogUtil.i(TAG, "校验通过，等用户点安装" + elapsed(startTime));
             result = Listener::onReady;
         } catch (CancelledException e) {
@@ -871,19 +890,21 @@ public final class AppSelfUpdate {
 
     // ---------------------------------------------------------------- 下载
 
-    private void download() throws Exception {
+    /** 准备完整安装包；返回 true 表示本次由增量补丁合成产出（用于合并后校验失败时回退全量） */
+    private boolean download() throws Exception {
         String[] meta = readMeta(metaFile);
         long savedSize = parseSize(meta[1]);
         if (savedSize > 0 && apk.length() == savedSize) {
             //已经下完（比如点了"点此安装"、或上次点了"稍后"）：不连服务器，直接本机校验。
             //服务器上同版本的包换了时，ver_code.json 的 sha256 会对不上，校验失败删掉后再下
             LogUtil.i(TAG, "本地安装包已完整（" + savedSize + " 字节），直接校验");
-            return;
+            return false;
         }
         if (incremental != null && tryIncremental()) {
-            return;
+            return true;
         }
         downloadFull();
+        return false;
     }
 
     /** 下完整安装包：HEAD 取大小与 ETag，断点续传；下载途中服务器上的文件换了就重新取一次再下 */
@@ -953,6 +974,10 @@ public final class AppSelfUpdate {
      */
     private boolean tryIncremental() throws Exception {
         if (!incremental.usable()) {
+            return false;
+        }
+        if (BAD_PATCH_URLS.contains(incremental.patchUrl)) {
+            LogUtil.i(TAG, "该补丁此前合成的安装包校验未通过，不再重试增量，直接走全量");
             return false;
         }
         if (!BuildConfig.VERSION_NAME.equalsIgnoreCase(incremental.from)) {
