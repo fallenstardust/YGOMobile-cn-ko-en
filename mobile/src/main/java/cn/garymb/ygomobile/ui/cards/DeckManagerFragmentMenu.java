@@ -733,9 +733,11 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
      */
     protected void doBackUpDeck() {
         File tmp = null;
+        File oldDir = null;
+        File target = null;
+        boolean replaceStarted = false;
         try {
             File src = new File(mSettings.getDeckDir()).getCanonicalFile();
-            File target = null;
             for (File candidate : SharedStoragePaths.deckBackupWriteCandidates()) {
                 File canonical = candidate.getCanonicalFile();
                 if (!SharedStoragePaths.isPathOverlap(src, canonical)) {
@@ -764,29 +766,26 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                     }
                 }
             }
-            // 旧备份先改名为旁路目录，新备份落位失败时可回滚，避免直接删除旧备份
-            File oldDir = null;
+            // 旧备份先改名为旁路目录，新备份落位失败时统一在 catch 回滚；改名失败立即中止，绝不删旧备份
             if (target.exists()) {
                 oldDir = createUniqueSibling(parent, ".deck_backup_old_");
                 if (!target.renameTo(oldDir)) {
-                    oldDir = null;
-                    FileUtils.deleteDir(target);
+                    throw new IOException("Cannot move old backup aside: " + target);
                 }
             }
+            replaceStarted = true;
             if (!tmp.renameTo(target)) {
                 FileUtils.copyDir(tmp.getAbsolutePath(), target.getAbsolutePath(), true);
                 FileUtils.deleteDir(tmp);
             }
             tmp = null;
             if (!target.isDirectory()) {
-                if (oldDir != null && oldDir.isDirectory()) {
-                    oldDir.renameTo(target);
-                    oldDir = null;
-                }
                 throw new IOException("Backup replace failed: " + target);
             }
+            // 只有确认新备份完整落位后才清理旧备份
             if (oldDir != null) {
                 FileUtils.deleteDir(oldDir);
+                oldDir = null;
             }
             mSettings.getSharedPreferences().putString(SharedStoragePaths.KEY_LAST_BACKUP_PATH, target.getAbsolutePath());
             mSettings.getSharedPreferences().putLong(SharedStoragePaths.KEY_LAST_BACKUP_TIME, System.currentTimeMillis());
@@ -800,6 +799,28 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             LogUtil.e(Constants.TAG, "卡组备份失败", e);
             if (tmp != null && tmp.exists()) {
                 FileUtils.deleteDir(tmp);
+            }
+            // 旧备份已被改名但新备份未完成时，清理残缺 target 并把旧备份恢复回原位
+            if (oldDir != null && oldDir.exists()) {
+                try {
+                    if (target != null && target.exists()) {
+                        FileUtils.deleteDir(target);
+                    }
+                    if (oldDir.isDirectory()) {
+                        if (!oldDir.renameTo(target)) {
+                            FileUtils.copyDir(oldDir.getAbsolutePath(), target.getAbsolutePath(), true);
+                            FileUtils.deleteDir(oldDir);
+                        }
+                    } else if (!oldDir.renameTo(target)) {
+                        throw new IOException("Cannot restore old backup: " + target);
+                    }
+                    Log.i(Constants.TAG, "卡组备份失败，旧备份已回滚到 " + target);
+                } catch (Throwable rollbackError) {
+                    LogUtil.e(Constants.TAG, "卡组备份回滚失败，旧备份保留在 " + oldDir.getAbsolutePath(), rollbackError);
+                }
+            } else if (replaceStarted && target != null && target.exists()) {
+                //此前没有旧备份但首次落位中途失败：清掉不完整的残留目录，避免日后误当完整备份恢复
+                FileUtils.deleteDir(target);
             }
             YGOUtil.show(e + "");
         }

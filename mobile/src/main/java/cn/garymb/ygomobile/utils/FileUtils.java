@@ -209,10 +209,14 @@ public class FileUtils {
         //文件名称列表
         String[] filePath = file.list();
 
+        //目录枚举失败（不存在、无权限或 IO 错误）必须抛异常，不能把空目录/不完整副本当作成功
         if (filePath == null)
-            return;
+            throw new IOException("Cannot list directory: " + oldPath);
 
-        IOUtils.createFolder(new File(newPath));
+        File targetDir = new File(newPath);
+        IOUtils.createFolder(targetDir);
+        if (!targetDir.isDirectory())
+            throw new IOException("Cannot create directory: " + newPath);
 
         for (String path : filePath) {
             File src = new File(oldPath, path);
