@@ -6,6 +6,7 @@ import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Message;
 import android.text.SpannableString;
@@ -36,6 +37,10 @@ import com.bm.library.PhotoView;
 import com.feihua.dialogutils.util.DialogUtils;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -54,6 +59,7 @@ import cn.garymb.ygomobile.ui.widget.ShimmerTextView;
 import cn.garymb.ygomobile.utils.BitmapUtil;
 import cn.garymb.ygomobile.utils.DownloadUtil;
 import cn.garymb.ygomobile.utils.FileUtils;
+import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
@@ -302,13 +308,17 @@ abstract class CardDetailMid extends CardDetailBase {
                     ll_btn.startAnimation(AnimationUtils.loadAnimation(context, R.anim.push_out));
                     ll_btn.setVisibility(View.GONE);
 
-                    // 构造分享意图
+                    File shareFile = imageLoader.getImageFile(code);
+                    if (shareFile == null) {
+                        YGOUtil.show(R.string.download_image_error);
+                        return;
+                    }
+                    // 构造分享意图，分享文件与当前实际命中的本地散图保持一致
                     Intent intent = new Intent(Intent.ACTION_SEND);
-                    intent.setType("image/jpeg");
+                    intent.setType("image/*");
 
                     // 使用 FileProvider 生成安全 URI
-                    Uri imageUri = FileProvider.getUriForFile(context, context.getPackageName() + ".gamefiles",
-                            new File(AppsSettings.get().getCardExpansionsImagePath(code)));// 图片文件路径
+                    Uri imageUri = FileProvider.getUriForFile(context, context.getPackageName() + ".gamefiles", shareFile);
                     intent.putExtra(Intent.EXTRA_STREAM, imageUri);
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); // 授予读取权限
 
@@ -337,18 +347,18 @@ abstract class CardDetailMid extends CardDetailBase {
             YGOUtil.show(context.getString(R.string.tip_expansions_image));
             return;
         }
-        File imgFile = new File(AppsSettings.get().getCardExpansionsImagePath(code));
+        //高清卡图统一保存到根 pics/，关闭扩展卡后依然可读
+        File imgFile = new File(AppsSettings.get().getCardImagePath(code));
         final File tmp = new File(imgFile.getAbsolutePath() + ".tmp");
         if (tmp.exists()) {
             if (force) {
-                //强制下载，就删除tmp,重新下载
+                //强制下载只清理临时文件，原图保留到下载成功原子替换为止
                 FileUtils.deleteFile(tmp);
-                //删除原来卡图
-                FileUtils.deleteFile(imgFile);
             } else {
                 return;
             }
         }
+        IOUtils.createFolder(imgFile.getParentFile());
         isDownloadCardImage = false;
         ll_bar.setVisibility(View.VISIBLE);
         ll_bar.startAnimation(AnimationUtils.loadAnimation(context, R.anim.in_from_top));
@@ -356,13 +366,14 @@ abstract class CardDetailMid extends CardDetailBase {
             @Override
             public void onDownloadSuccess(File file) {
                 boolean bad = file.length() < 50 * 1024;
-                if (bad || !tmp.renameTo(imgFile)) {
+                if (bad || !replaceImageFile(tmp, imgFile)) {
                     FileUtils.deleteFile(file);
                     Message message = new Message();
                     message.what = TYPE_DOWNLOAD_CARD_IMAGE_EXCEPTION;
                     message.obj = context.getString(R.string.download_image_error);
                     handler.sendMessage(message);
                 } else {
+                    ImageLoader.notifyCardImageResourcesChanged();
                     Message message = new Message();
                     message.what = TYPE_DOWNLOAD_CARD_IMAGE_OK;
                     message.arg1 = code;
@@ -392,6 +403,27 @@ abstract class CardDetailMid extends CardDetailBase {
             }
         });
 
+    }
+
+    /** 同目录原子替换目标图片，失败时绝不删除原图 */
+    private static boolean replaceImageFile(File tmp, File target) {
+        if (!tmp.isFile()) {
+            return false;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+                return true;
+            }
+            return tmp.renameTo(target);
+        } catch (IOException | RuntimeException e) {
+            Log.w(IrrlichtBridge.TAG, "replace card image failed: " + e.getMessage());
+            return false;
+        }
     }
 
     protected CardDetailMid(View itemView) {

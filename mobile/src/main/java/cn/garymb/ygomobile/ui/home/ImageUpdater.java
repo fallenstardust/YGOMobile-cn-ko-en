@@ -169,9 +169,11 @@ public class ImageUpdater implements DialogInterface.OnCancelListener {
                 if (file.exists()) {
                     return true;
                 }
-                File fileex = new File(mPicsExPath, name + ex);
-                if (fileex.exists()) {
-                    return true;
+                if (AppsSettings.get().isReadExpansions()) {
+                    File fileex = new File(mPicsExPath, name + ex);
+                    if (fileex.exists()) {
+                        return true;
+                    }
                 }
             }
             if (mZipFile != null) {

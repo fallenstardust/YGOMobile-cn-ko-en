@@ -334,14 +334,19 @@ public class ImageLoader implements Closeable {
     }
 
     public File getImageFile(long code) {
-        for (String ex : Constants.IMAGE_EX) {
-            //expansions 散文件优先，与 findCardImageData 统一优先级一致
-            File file_ex = new File(AppsSettings.get().getResourcePath(), Constants.CORE_EXPANSIONS_IMAGE_PATH + "/" + code + ex);
-            if (file_ex.exists()) {
-                return file_ex;
+        String resourcePath = AppsSettings.get().getResourcePath();
+        //expansions 散文件仅在扩展开关开启时优先，与 findCardImageData 的 ES > RS 优先级保持一致
+        if (AppsSettings.get().isReadExpansions()) {
+            for (String ex : Constants.IMAGE_EX) {
+                File file_ex = new File(resourcePath, Constants.CORE_EXPANSIONS_IMAGE_PATH + "/" + code + ex);
+                if (file_ex.isFile()) {
+                    return file_ex;
+                }
             }
-            File file = new File(AppsSettings.get().getResourcePath(), Constants.CORE_IMAGE_PATH + "/" + code + ex);
-            if (file.exists()) {
+        }
+        for (String ex : Constants.IMAGE_EX) {
+            File file = new File(resourcePath, Constants.CORE_IMAGE_PATH + "/" + code + ex);
+            if (file.isFile()) {
                 return file;
             }
         }
