@@ -72,12 +72,7 @@ final class EngineReplaySource extends ReplaySource {
     private ByteBuffer responses;
     /** 响应记录区快照，rewind（undo/restart 重跑）时回到起点 */
     private byte[] originalResponses;
-    /**
-     * 停止重跑（refill 不再推进引擎）。两类终止共用此标志，语义差异只在是否置 lastError：
-     * 响应记录耗尽/停滞均不置错→与 C++ ReadReplayResponse 失败同样落入
-     * 正常收尾（FINISHED→弹「录像播放结束」）；MSG_RETRY（同一询问被拒后重新等待）
-     * 喂回下一条响应记录继续播放，不走此终止路径。
-     */
+    // 停止重跑标志（refill 不再推进引擎）：响应耗尽/停滞或重跑遇 MSG_RETRY 置位，均不置 lastError 而落入正常收尾
     private boolean fatal;
     /**
      * 转码固化采集：重跑产生的全部消息帧（[消息号][原始卡码体]，含合成刷新帧），
@@ -269,26 +264,16 @@ final class EngineReplaySource extends ReplaySource {
         return false;
     }
 
-    /**
-     * SELECT/询问类消息切完后喂回录制响应（对齐 ReadReplayResponse）；MSG_RETRY（同一
-     * 询问被拒后的重新等待）喂回下一条响应记录继续重跑，不中断回放。其余按
-     * ReplayAnalyze 各 case 的 ReplayRefresh 调用点合成区域刷新消息。
-     */
+    // SELECT/询问类切完后喂回录制响应（对齐 ReadReplayResponse）；MSG_RETRY 不额外消费响应而停止重跑；其余按 ReplayAnalyze 合成区域刷新
     @Override
     protected void onSliced(int msgType, byte[] body) {
         captureFrame(msgType, body);       // 先于任何卡码映射/响应喂回：采集引擎原码帧
         switch (msgType) {
             case MSG_RETRY:
-                // 「要求重新选择」：ocgcore playerop.cpp 各校验分支拒绝应答后仅写 MSG_RETRY
-                // 并 return FALSE——不会重发 SELECT 询问（那条只在 step=0 发），而是对同一
-                // 询问继续等新应答（handler 以 step=1 复跑校验）。原对局里客户端收到 RETRY
-                // 后再发一次应答，且每次已发应答都被录进响应流（一条记录=一次真实应答），
-                // 故正确接续就是立即喂回下一条响应记录；若仍被拒会再来一条 RETRY 再消耗
-                // 一条记录，消耗量以记录数为界；记录耗尽时 feedRecordedResponse 静默收尾，
-                // 不弹异常也不会空转卡死
+                // 录制端遇 RETRY 已回滚非法响应（removeData/RemoveData），重跑至此说明失步：不喂下一条响应并停止重跑；本帧仍交 pump 跳过计数（不置 lastError）
                 Log.i(TAG, "MSG_RETRY at step=" + player.getCurrentStep()
-                        + ", feeding next recorded response for the pending query");
-                feedRecordedResponse();
+                        + ", stop rerun without consuming extra response");
+                fatal = true;
                 return;
             case MSG_SELECT_BATTLECMD:
             case MSG_SELECT_IDLECMD:

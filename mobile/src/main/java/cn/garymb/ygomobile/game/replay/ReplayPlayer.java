@@ -645,6 +645,7 @@ public final class ReplayPlayer implements ReplayMessageSlicer.ZoneBlocks,
         ReplayCodeMapper.beginSession();
         replayWinSeen = false;
         currentStep = 0;
+        skippedRetryCount = 0;
         chatTimeline.resetCursor();   // 聊天时间线随回卷重放（落点后按步号批量补齐）
         skipStep = Math.max(0, restartTargetStep);
         restartFromStep = skipStep;
