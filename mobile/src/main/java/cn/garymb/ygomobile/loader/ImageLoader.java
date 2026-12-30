@@ -16,6 +16,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -56,6 +57,16 @@ public class ImageLoader implements Closeable {
     private static final Map<String, CachedZip> ZIP_FILE_CACHE = new ConcurrentHashMap<>();
     //APK assets 内主卡图包（data/pics.zip）的直读缓存：不落地复制，按 asset 路径复用索引
     private static final Map<String, AssetZipFile> ASSET_ZIP_CACHE = new ConcurrentHashMap<>();
+    //卡图资源统一版本号：扩展开关切换、卡包增删/替换/重载时递增，纳入 CardImageModel 缓存键使旧 Glide 缓存失效
+    private static final AtomicLong CARD_IMAGE_RESOURCE_VERSION = new AtomicLong(1L);
+
+    public static long getCardImageResourceVersion() {
+        return CARD_IMAGE_RESOURCE_VERSION.get();
+    }
+
+    public static void notifyCardImageResourcesChanged() {
+        CARD_IMAGE_RESOURCE_VERSION.incrementAndGet();
+    }
 
     private static final class CachedZip {
         final ZipFile zipFile;

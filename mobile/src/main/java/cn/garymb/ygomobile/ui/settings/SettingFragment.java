@@ -74,6 +74,7 @@ import cn.garymb.ygomobile.bean.ImageItem;
 import cn.garymb.ygomobile.bean.events.ExCardEvent;
 import cn.garymb.ygomobile.lite.BuildConfig;
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.ui.adapters.SimpleListAdapter;
 import cn.garymb.ygomobile.ui.file.FileActivity;
 import cn.garymb.ygomobile.ui.file.FileOpenType;
@@ -274,6 +275,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
         int id = button.getId();
         if (id == R.id.switch_read_ex) {
             putPrefBool(PREF_READ_EX, checked);
+            ImageLoader.notifyCardImageResourcesChanged();
             //设置使用额外卡库后后台重新加载卡片数据，避免在主线程全量重载六语言卡库
             DataManager.get().loadAsync(true);
             EventBus.getDefault().postSticky(new ExCardEvent(ExCardEvent.EventType.exCardPrefChange));
@@ -393,6 +395,7 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                 simpleListAdapter.remove(pos);
                 simpleListAdapter.notifyDataSetChanged();
                 FileUtils.delFile(mSettings.getExpansionsPath().getAbsolutePath() + "/" + name);
+                ImageLoader.notifyCardImageResourcesChanged();
                 DataManager.get().loadAsync(true);
                 YGOUtil.show(getString(R.string.done), Toast.LENGTH_LONG);
                 if (name.contains(Constants.officialExCardPackageName)) {//如果删除的是官方先行卡ypk，则更新其相关UI状态

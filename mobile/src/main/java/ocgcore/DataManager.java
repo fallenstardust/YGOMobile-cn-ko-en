@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.loader.CardLoader;
+import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.windbot.WindBotNative;
 import ocgcore.data.Card;
 import ocgcore.enums.CardLocation;
@@ -112,6 +113,8 @@ public class DataManager {
                 mStringManager.load();
                 mPackManager.load();
                 mLimitManager.load();
+                //卡包增删替换/扩展开关变化后递增卡图资源版本号，使 Glide 旧缓存立即失效
+                ImageLoader.notifyCardImageResourcesChanged();
                 // 在 mLoaded=true 与 notifyAll 前同步推送卡快照，awaitLoaded 即可兼作引擎与 WindBot 卡表就绪闸门
                 pushCardSnapshotToEngine();
                 pushCardSnapshotToWindBot();
