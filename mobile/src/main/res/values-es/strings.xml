@@ -393,7 +393,11 @@
     <string name="deck_restore">Restaurar</string>
     <string name="deck_backup_n_restore">Respaldar/Restaurar</string>
     <string name="deck_restore_no_backup">No se encontró ninguna copia de mazos. Haz primero la copia.</string>
-    <string name="deck_explain">Respaldar: Guarda todos los decks en ygocore/deck (o en la carpeta privada de la app)\nRestaurar: Recupera los respaldos encontrados (la copia más reciente tiene prioridad)</string>
+    <string name="deck_explain">Respaldar\: guarda todos los mazos en ygocore/deck (o en la carpeta privada de la app)\nRestaurar\: recupera mazos faltantes del respaldo más reciente y conserva los existentes por defecto</string>
+    <string name="deck_restore_source">Se restaurará desde el respaldo más reciente:\n%1$s\n\nPor defecto se conservan los mazos existentes.</string>
+    <string name="deck_restore_keep">Conservar actuales</string>
+    <string name="deck_restore_overwrite">Sobrescribir…</string>
+    <string name="deck_restore_overwrite_warn">Al sobrescribir, los mazos del respaldo reemplazarán los mazos actuales con el mismo nombre. Los cambios no respaldados podrían perderse. ¿Deseas continuar?</string>
     <string name="deck_backup_done_path">Mazos respaldados en: %1$s</string>
     <string name="deck_backup_private_warn">Nota: esta carpeta es privada de la app; desinstalarla eliminará esta copia.</string>
     <string name="deck_backup_path_conflict">La carpeta de respaldo coincide con la de mazos; se canceló el respaldo para protegerlos.</string>

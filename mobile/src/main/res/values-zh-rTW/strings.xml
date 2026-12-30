@@ -399,7 +399,11 @@
     <string name="deck_backup_n_restore">備份/還原</string>
     <string name="deck_restore_no_backup">沒有找到卡组備份，請先執行備份。</string>
     <string name="deck_explain">備份：將目前所有卡組完整備份到公共 ygocore/deck 目錄（不可寫時備份到應用私有目錄）
-        \n還原：將找到的備份還原到卡組目錄，同名卡組以最近備份為準</string>
+        \n還原：從最近一次完整備份恢復卡組，預設保留目前已有卡組</string>
+    <string name="deck_restore_source">將從以下最近一次完整備份恢復卡組：\n%1$s\n\n預設保留目前已有同名卡組，也可選擇覆蓋恢復。</string>
+    <string name="deck_restore_keep">保留現有恢復</string>
+    <string name="deck_restore_overwrite">覆蓋同名恢復</string>
+    <string name="deck_restore_overwrite_warn">覆蓋恢復會用備份替換目前卡組目錄中的同名卡組檔案，目前未備份的修改可能遺失。確定要覆蓋恢復嗎？</string>
     <string name="deck_backup_done_path">卡組已備份到：%1$s</string>
     <string name="deck_backup_private_warn">注意：該位置屬於應用私有目錄，卸載應用會刪除此備份。</string>
     <string name="deck_backup_path_conflict">備份目錄與卡組目錄相同或互相包含，已取消備份以保護卡組。</string>

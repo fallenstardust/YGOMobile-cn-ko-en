@@ -386,8 +386,12 @@
     <string name="deck_restore">Restaurar</string>
     <string name="deck_backup_n_restore">Backup/Restaurar</string>
     <string name="deck_restore_no_backup">Nenhum backup de decks foi encontrado. Faça o backup primeiro.</string>
-    <string name="deck_explain">Backup: fazer uma cópia de segurança de todos os decks em ygocore/deck (ou na pasta privada do app).
-        \nRestaurar: restaurar os backups encontrados (o backup mais recente prevalece)</string>
+    <string name="deck_explain">Backup\: fazer uma cópia de segurança de todos os decks em ygocore/deck (ou na pasta privada do app).
+        \nRestaurar\: restaura os decks ausentes do backup mais recente e mantém os existentes por padrão</string>
+    <string name="deck_restore_source">Os decks serão restaurados do backup mais recente:\n%1$s\n\nOs decks existentes são mantidos por padrão.</string>
+    <string name="deck_restore_keep">Manter Atuais</string>
+    <string name="deck_restore_overwrite">Sobrescrever…</string>
+    <string name="deck_restore_overwrite_warn">A sobrescrita substituirá os arquivos de decks atuais com o mesmo nome pelos do backup. Alterações não salvas podem ser perdidas. Deseja continuar?</string>
     <string name="deck_backup_done_path">Decks salvos em: %1$s</string>
     <string name="deck_backup_private_warn">Atenção: esta pasta é privada do app; desinstalar o app apagará este backup.</string>
     <string name="deck_backup_path_conflict">A pasta de backup coincide com a pasta de decks; o backup foi cancelado para protegê-los.</string>

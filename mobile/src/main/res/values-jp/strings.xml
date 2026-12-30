@@ -391,7 +391,11 @@
     <string name="deck_backup_n_restore">バックアップ/復元</string>
     <string name="deck_restore_no_backup">デッキのバックアップが見つかりません。先にバックアップしてください。</string>
     <string name="deck_explain">バックアップ：すべてのデッキをygocore/deck（利用不可時はアプリ内フォルダ）に保存します
-        \n復元：見つかったバックアップから復元します（同名は最新のバックアップ優先）</string>
+        \n復元：最新の完全なバックアップから復元し、現在のデッキはデフォルトで保持します</string>
+    <string name="deck_restore_source">最新のバックアップから復元します：\n%1$s\n\n現在の同名デッキはデフォルトで保持されます。</string>
+    <string name="deck_restore_keep">現在のデッキを保持</string>
+    <string name="deck_restore_overwrite">上書き復元…</string>
+    <string name="deck_restore_overwrite_warn">上書き復元はバックアップで現在の同名デッキファイルを置き換えます。未保存の変更が失われる可能性があります。続行しますか？</string>
     <string name="deck_backup_done_path">デッキの保存先：%1$s</string>
     <string name="deck_backup_private_warn">注意：アプリ内の非公開フォルダのため、アンインストールすると削除されます。</string>
     <string name="deck_backup_path_conflict">バックアップ先とデッキフォルダが重複しているため、安全のため中止しました。</string>

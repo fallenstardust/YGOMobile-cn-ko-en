@@ -71,7 +71,6 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -826,39 +825,71 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
         }
     }
 
-    /** 还原卡组：低优先级先复制、最近备份后复制并允许覆盖同名卡组，避免旧公共备份盖住新备份 */
+    /**
+     * 还原卡组：只选一份最近一次完成的完整备份（优先上次成功备份记录，否则取内容最新的备份目录），
+     * 不再合并所有历史备份；默认保留当前已有同名卡组，覆盖需二次确认并明确提示覆盖风险。
+     */
     protected void doRestoreDeck() {
         List<File> candidates = SharedStoragePaths.deckBackupCandidates();
         final File deckDir = new File(mSettings.getDeckDir());
         final String lastPath = mSettings.getSharedPreferences()
                 .getString(SharedStoragePaths.KEY_LAST_BACKUP_PATH, "");
-        List<File> sources = new ArrayList<>();
+        File selected = null;
+        long bestModified = -1;
         for (File candidate : candidates) {
-            if (!SharedStoragePaths.isPathOverlap(candidate, deckDir)) {
-                sources.add(candidate);
+            if (SharedStoragePaths.isPathOverlap(candidate, deckDir) || !candidate.isDirectory()) {
+                continue;
+            }
+            if (!TextUtils.isEmpty(lastPath) && candidate.getAbsolutePath().equals(lastPath)) {
+                selected = candidate;
+                break;
+            }
+            long modified = newestModified(candidate);
+            if (modified > bestModified) {
+                bestModified = modified;
+                selected = candidate;
             }
         }
-        if (sources.isEmpty()) {
+        if (selected == null) {
             LogUtil.i(Constants.TAG, "未找到卡组备份（公共与私有位置都没内容）");
             YGOUtil.show(R.string.deck_restore_no_backup);
             return;
         }
-        sources.sort(new Comparator<File>() {
-            @Override
-            public int compare(File a, File b) {
-                boolean aLast = !TextUtils.isEmpty(lastPath) && a.getAbsolutePath().equals(lastPath);
-                boolean bLast = !TextUtils.isEmpty(lastPath) && b.getAbsolutePath().equals(lastPath);
-                if (aLast != bLast) {
-                    return aLast ? 1 : -1;
-                }
-                return Long.compare(newestModified(a), newestModified(b));
-            }
+        final File source = selected;
+        DialogPlus builder = new DialogPlus(getContext());
+        builder.setTitle(R.string.deck_restore);
+        builder.setMessage(getString(R.string.deck_restore_source, source.getAbsolutePath()));
+        builder.setLeftButtonText(R.string.deck_restore_keep);
+        builder.setLeftButtonListener((dialog, which) -> {
+            dialog.dismiss();
+            doRestoreDeckFrom(source, false);
         });
+        builder.setRightButtonText(R.string.deck_restore_overwrite);
+        builder.setRightButtonListener((dialog, which) -> {
+            dialog.dismiss();
+            confirmOverwriteRestore(source);
+        });
+        builder.show();
+    }
+
+    private void confirmOverwriteRestore(File source) {
+        DialogPlus dialog = new DialogPlus(getContext());
+        dialog.setTitle(R.string.deck_restore);
+        dialog.setMessage(R.string.deck_restore_overwrite_warn);
+        dialog.setLeftButtonText(R.string.Cancel);
+        dialog.setLeftButtonListener((dlg, which) -> dlg.dismiss());
+        dialog.setRightButtonText(R.string.OK);
+        dialog.setRightButtonListener((dlg, which) -> {
+            dlg.dismiss();
+            doRestoreDeckFrom(source, true);
+        });
+        dialog.show();
+    }
+
+    private void doRestoreDeckFrom(File source, boolean overwrite) {
         try {
-            for (File source : sources) {
-                FileUtils.copyDir(source.getAbsolutePath(), mSettings.getDeckDir(), true);
-            }
-            Log.i(Constants.TAG, "卡组从 " + sources + " 还原完成");
+            FileUtils.copyDir(source.getAbsolutePath(), mSettings.getDeckDir(), overwrite);
+            Log.i(Constants.TAG, "卡组从 " + source.getAbsolutePath() + " 还原完成，overwrite=" + overwrite);
         } catch (Throwable e) {
             LogUtil.e(Constants.TAG, "卡组还原失败", e);
             YGOUtil.show(e + "");
