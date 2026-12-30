@@ -219,6 +219,11 @@ abstract class SettingFragmentBase extends BaseFragemnt {
             boolean nativeGameMode = mSettings.isNativeGameMode();
             llYgoproJniSettings.setVisibility(nativeGameMode ? View.GONE : View.VISIBLE);
         }
+        //未打包对应 libygomobile.so 的 ABI 强制开启实验室新游戏UI：隐藏开关卡片，同行沉浸式设置自动填补空位
+        if (swNativeGame != null && swNativeGame.getParent() instanceof View) {
+            ((View) swNativeGame.getParent()).setVisibility(
+                    AppsSettings.isForceNativeGameModeAbi() ? View.GONE : View.VISIBLE);
+        }
     }
 
     protected void setSwitchChecked(Switch sw, boolean checked) {
@@ -279,7 +284,8 @@ abstract class SettingFragmentBase extends BaseFragemnt {
     protected void changeDataLanguage(int code) {
         if (mSettings.getDataLanguage() == code) return;
         final int oldCode = mSettings.getDataLanguage();
-        Dialog dlg = DialogPlus.show(getContext(), null, getString(R.string.message));
+        //选中背景立即响应点击，不等后台卡库重载完成
+        updateLangSelection(code);
         VUiKit.defer().when(() -> {
             // 不再将 cards.cdb / strings.conf / bot.conf / fonts 拷贝到 files/ygocore，
             // 而按当前资料语言直读 APK assets。切语言只写 pref，旧副本回收由升级后的资源检查
@@ -295,11 +301,10 @@ abstract class SettingFragmentBase extends BaseFragemnt {
             // 重载失败：恢复旧语言设置，保持与当前仍可用的卡表/串表一致
             putPrefString(PREF_DATA_LANGUAGE, String.valueOf(oldCode));
             mSettings.setDataLanguage(oldCode);
-            dlg.dismiss();
             Log.e(Constants.TAG, "change language failed " + e);
             YGOUtil.show(R.string.loading_failed);
+            updateLangSelection(oldCode);
         }).done((rs) -> {
-            dlg.dismiss();
             updateLangSelection(mSettings.getDataLanguage());
         });
     }
