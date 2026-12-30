@@ -135,9 +135,14 @@ public class PackManager implements Closeable {
         // asset:data/pack 下的 ydk（与 native 侧 pics.zip / scripts.zip / cards.cdb /
         // strings.conf / bot.conf / single 一致的 asset 直读口径）
         boolean rs1 = tmp.loadAssetPackDir();
-        boolean rs2 = tmp.loadFile(AppsSettings.get().getExpansionsPath() + "/" + Constants.CORE_PACK_PATH);
-        // 卡包 ydk 不再解压到 cacheDeck：就地读 expansions 下 zip/ypk 里的 pack/*.ydk
-        boolean rs3 = tmp.loadArchivePackYdks();
+        // 关闭扩展卡时不加载扩展目录与扩展压缩包中的卡包 ydk（与 gframe 跳过 LoadExpansions 一致）
+        boolean rs2 = true;
+        boolean rs3 = true;
+        if (AppsSettings.get().isReadExpansions()) {
+            rs2 = tmp.loadFile(AppsSettings.get().getExpansionsPath() + "/" + Constants.CORE_PACK_PATH);
+            // 卡包 ydk 不再解压到 cacheDeck：就地读 expansions 下 zip/ypk 里的 pack/*.ydk
+            rs3 = tmp.loadArchivePackYdks();
+        }
         mSnapshot = new Snapshot(tmp);
         return rsSql && rs1 && rs2 && rs3;
     }
