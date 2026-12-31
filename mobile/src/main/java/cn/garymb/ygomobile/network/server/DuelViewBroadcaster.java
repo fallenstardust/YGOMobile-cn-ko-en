@@ -48,9 +48,10 @@ final class DuelViewBroadcaster implements YGOProtocol {
             return;
         }
         byte[] waiting = new byte[]{(byte) EngineMessage.MSG_WAITING};
-        // 「在等谁」扩展包（本工程私有）：MSG_WAITING 无载荷且系统串不带占位符，客户端只能显示
-        // 「等待行动中...」；同批发一条带应答席位号的包，提示栏就能补成「等待<某人>行动中...」
-        byte[] waitingSeat = new byte[]{(byte) (acting != null ? (acting.type & 0xFF) : 0xFF)};
+        // 「在等谁」扩展包（本工程私有）：载荷必须与 STOC_HS_PLAYER_ENTER 的 pos 同口径（大厅座位号，
+        // 客户端 seatNames 按它索引）。开局选后攻交换 players[] 并把 type 改写为决斗侧 0/1，直接用
+        // acting.type 会在我后攻时把「在等对手」报成我自己的大厅席位号（显示成等我自己）。
+        byte[] waitingSeat = new byte[]{(byte) lobbySeatOf(acting)};
         // MSG_WAITING 发给除应答席位以外的全部决斗位（对齐 tag_duel.cpp L1580-1582）
         for (ServerConnection other : analyzer.room.otherSeats(acting)) {
             other.send(STOC_GAME_MSG, waiting);
@@ -75,6 +76,19 @@ final class DuelViewBroadcaster implements YGOProtocol {
         } else if (acting != null) {
             acting.state = CTOS_RESPONSE;
         }
+    }
+
+    /** 应答连接对应的大厅座位号：pplayer 存的是交换先后攻之前的大厅座位序连接。 */
+    private int lobbySeatOf(ServerConnection acting) {
+        if (acting == null) {
+            return 0xFF;
+        }
+        for (int i = 0; i < analyzer.room.seatCount(); i++) {
+            if (analyzer.room.pplayer[i] == acting) {
+                return i;
+            }
+        }
+        return acting.type & 0xFF;
     }
 
     private static byte[] timeLimitPayload(int player, int left) {
@@ -187,10 +201,13 @@ final class DuelViewBroadcaster implements YGOProtocol {
             }
             return;
         }
-        // 记下这条询问（首字节即引擎消息号，MSG_SELECT_* 编号连续取 10..26 区间）
+        // 记下这条询问（与客户端 AskWatchdog.isAnswerableQuestion 同口径：MSG_SELECT_* 10..26、
+        // 决斗中猜拳 132、宣言类 140..143；漏存后两类会让 MSG_RETRY 落到 1 字节 MSG_RETRY 兜底，直接关掉 WindBot）
         if (data != null && data.length > 0) {
             int qtype = data[0] & 0xFF;
-            if (qtype >= EngineMessage.MSG_SELECT_BATTLECMD && qtype <= EngineMessage.MSG_SELECT_UNSELECT_CARD) {
+            if (qtype >= EngineMessage.MSG_SELECT_BATTLECMD && qtype <= EngineMessage.MSG_SELECT_UNSELECT_CARD
+                    || qtype == EngineMessage.MSG_ROCK_PAPER_SCISSORS
+                    || (qtype >= EngineMessage.MSG_ANNOUNCE_RACE && qtype <= EngineMessage.MSG_ANNOUNCE_NUMBER)) {
                 analyzer.liveQuestion = data;
                 analyzer.liveQuestionGeneration = analyzer.askGeneration;
                 if (!analyzer.resendingAfterRetry) {

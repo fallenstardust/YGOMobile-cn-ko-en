@@ -88,7 +88,12 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     if (ask != null) {
                         sendToPlayer(room.duelPlayer(rseat), ask);
                     } else {
-                        sendToPlayer(room.duelPlayer(rseat), range(msg, start, cursor));
+                        // 无留存询问才退回 1 字节 MSG_RETRY；WindBot 收到 MSG_RETRY 会直接关连接，
+                        // 本机拉起的人机席位不发（正常询问均已缓存进 liveQuestion，走不到这里）
+                        ServerConnection target = room.duelPlayer(rseat);
+                        if (!room.peerNeedsReplayResync || target == room.hostPlayer) {
+                            sendToPlayer(target, range(msg, start, cursor));
+                        }
                     }
                     return 1;
                 }
@@ -864,6 +869,19 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
                     if (room.matchMode) {
                         room.matchKill = code;
                         broadcastMsg(range(msg, start, cursor));
+                    }
+                    break;
+                }
+                case EngineMessage.MSG_AI_NAME:
+                case EngineMessage.MSG_SHOW_HINT: {
+                    // libdebug.cpp debug_set_ai_name / debug_show_hint：u16 len + len 字节文本 + 1 字节 NUL。
+                    // 只消费消息号会让游标落进字符串字节里，后续字节被误当消息号解析（甚至误切出询问/RETRY）
+                    if (cursor + 2 <= len) {
+                        int textLen = (msg[cursor] & 0xFF) | ((msg[cursor + 1] & 0xFF) << 8);
+                        cursor += 3 + textLen;
+                        if (cursor > len) cursor = len;
+                    } else {
+                        cursor = len;
                     }
                     break;
                 }

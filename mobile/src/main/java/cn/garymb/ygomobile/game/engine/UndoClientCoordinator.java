@@ -332,6 +332,9 @@ class UndoClientCoordinator {
         lastQuestionType = -1;
         lastQuestionBody = null;
         engine.animGateClosed = false;
+        // 对话框持闸一并清：撤回点击时的关窗若因时序未触发 onDismiss，残留 dialogGateHeld=true 会让
+        // 下一次动画闭闸后 reopenAnimGate 拒绝重开（重同步与后续询问永久卡死）
+        engine.dialogGateHeld = false;
         engine.animHoldUntilMs = 0;
         engine.mainHandler.removeCallbacks(engine.animGatePoller);
         engine.mainHandler.removeCallbacks(engine.animGateFailsafe);

@@ -502,8 +502,29 @@ final class ServerDuel extends ServerDuelBase {
         // 真 TAG 先把请求席位归队，并只接受该队当前行动席位的求援
         int responder = room.soloMode ? room.lastResponse : room.seatTeam(conn.type);
         if (responder != room.lastResponse || conn != room.duelPlayer(responder)) {
-            Log.i(TAG, "ask-resend from seat " + conn.type
-                    + " ignored: engine is waiting on " + room.lastResponse);
+            // 非当前应答席位（正停在「等待…」的一方）求援：对方询问可能丢失在人机收包异常/闸门里。
+            // 仅在引擎确实仍挂着一条未答询问时，把该询问原样补发给原应答席位（rehangPendingQuestion
+            // 在待应答态只重发询问本身给 dp，不重发 MSG_WAITING、不推进代次），同样共用重发上限。
+            ServerConnection asked = room.duelPlayer(room.lastResponse);
+            if (analyzer.silent || room.soloMode || asked == null || conn == asked
+                    || analyzer.undoAskResponder >= 0
+                    || (asked.state != CTOS_RESPONSE && asked.state != CTOS_TIME_CONFIRM)
+                    || !analyzer.canRedeliverQuestion(ASK_RESEND_MAX_REDELIVERIES)) {
+                Log.i(TAG, "ask-resend from seat " + conn.type
+                        + " ignored: engine is waiting on " + room.lastResponse);
+                return;
+            }
+            boolean seated = false;
+            for (ServerConnection other : room.otherSeats(asked)) {
+                if (other == conn) {
+                    seated = true;
+                    break;
+                }
+            }
+            if (!seated) {
+                return;
+            }
+            analyzer.rehangPendingQuestion("peer ask-resend");
             return;
         }
         if (analyzer.undoAskResponder >= 0) {

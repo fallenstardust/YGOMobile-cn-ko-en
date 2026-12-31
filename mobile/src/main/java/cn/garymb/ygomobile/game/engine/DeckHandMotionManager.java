@@ -322,7 +322,11 @@ public class DeckHandMotionManager {
                 engine.releaseMsgGateForDialog(); // 不会弹：释放上方可能已同步持有的闸门，避免永久挂起
                 return;
             }
-            if (engine.listener != null) engine.listener.onSelectRequired(27, packed);
+            if (engine.listener != null) {
+                engine.listener.onSelectRequired(27, packed);
+            } else {
+                engine.releaseMsgGateForDialog(); // 无监听可弹窗：释放上方同步持有的闸门
+            }
         });
     }
 

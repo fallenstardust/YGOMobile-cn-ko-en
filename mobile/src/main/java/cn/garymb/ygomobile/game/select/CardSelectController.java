@@ -763,6 +763,14 @@ class CardSelectController {
                     util.engine().releaseMsgGateForDialog();
                 })
                 .show();
+        // CardDisplayDialog.show 内部吞异常/窗口 token 未就绪时会静默不弹：没弹出来绝不能持闸，
+        // 否则不会有任何 onDismiss 来放闸（该弹窗持闸无超时兜底），整条消息链永久卡死
+        if (!dialog.isShowing()) {
+            util.panel().hideCancelOrFinishButton();
+            util.panel().setCardDisplayDialog(null);
+            util.engine().releaseMsgGateForDialog();
+            return;
+        }
         // 对齐 C++ MSG_CONFIRM_CARDS 显示面板后 actionSignal.Wait()：持闸暂停决斗进度，直到点确定
         util.engine().holdMsgGateForDialog();
     }

@@ -22,6 +22,12 @@ class AskWatchdog {
     /** 看门狗复查周期。 */
     private static final long ASK_WATCHDOG_TICK_MS = 500L;
     /**
+     * 本端停在「等待行动中…」多久仍无任何新消息派发，判定对方那一步询问可能丢失而向服务端求援。
+     * 阈值刻意放宽到 12s 且服务端对非应答方求援有未答态与次数双重门槛：对方正常长考时客户端
+     * 只会按重复待答询问丢弃补发包，不叠弹窗。
+     */
+    private static final long PEER_WAIT_STUCK_MS = 12000L;
+    /**
      * 不依赖服务端求援能力的链路卡死判定窗口：本端答完之后既没有新询问也没有等待提示
      * 达此时长，即认为与主机的链路已经不通，转入断线重连。
      * <p>取宽于求援窗口（2.5s）的 8s，是为了把“服务端只是慢/求援能修好”与“链路已断”分开；
@@ -64,6 +70,22 @@ class AskWatchdog {
                     && engine.beginLinkResume("no message " + (now - tx) + "ms after our response")) {
                 Log.w(TAG, "no ask/waiting message " + (now - tx) + "ms after our response: link lost, resuming");
                 askWatchdogRunning = false;
+                return;
+            }
+            // 本端正停在「等待行动中…」（服务端在等对方/人机应答）：若对方那条询问在收包或本地链路
+            // 丢失，双方会永久互等。只要等待提示还挂着（任何非 MSG_WAITING 消息派发都会把它停掉）
+            // 且长时间无进展，就有上限地向服务端求援一次。
+            if (engine.hintManager.isWaitHintShowing() && canProbeAsk()) {
+                if (askProbeCount < ASK_PROBE_MAX
+                        && now - lastAskRxAt >= PEER_WAIT_STUCK_MS
+                        && now - askProbeAt >= ASK_PROBE_INTERVAL_MS) {
+                    askProbeCount++;
+                    askProbeAt = now;
+                    Log.w(TAG, "waiting on peer " + (now - lastAskRxAt)
+                            + "ms without progress: ask server to re-hang peer question (try " + askProbeCount + ")");
+                    engine.client.sendAskResend();
+                }
+                engine.mainHandler.postDelayed(this, ASK_WATCHDOG_TICK_MS);
                 return;
             }
             if (tx == 0L || tx <= lastAskRxAt || !canProbeAsk() || askProbeCount >= ASK_PROBE_MAX) {
@@ -124,6 +146,11 @@ class AskWatchdog {
             lastQuestionRxAt = now;
         }
         askProbeCount = 0;
+        // MSG_WAITING 不一定跟在本端应答之后（如对手回合开连锁先问别人）：等待期间同样起看门狗
+        if (msgType == GameMessage.Waiting.value() && canProbeAsk() && !askWatchdogRunning) {
+            askWatchdogRunning = true;
+            engine.mainHandler.postDelayed(askWatchdogTask, ASK_WATCHDOG_TICK_MS);
+        }
     }
 
     /** 本端是否仍有一条尚未应答的询问：最近一条需应答的询问晚于最近一次实际发出的应答。 */

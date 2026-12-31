@@ -529,6 +529,9 @@ public class YGOProActivity extends YGOProActivityEngine {
     public boolean closeDuelUiForUndo() {
         boolean closedOther = false;
         if (dialogUtil != null) closedOther = dialogUtil.dismissOpenGameDialogs();
+        // 与 DUEL_END 同一兜底：dismissOpenGameDialogs 只关 isShowing 的窗，若确认卡弹窗未能挂上窗口
+        // 或回调未触发，dialogGateHeld 会残留把撤回后的重同步与新询问永远压在 pendingMsgs 里
+        if (engine != null) engine.releaseMsgGateForDialog();
         if (cardDetailPanel != null) {
             // 与 dismissOpenGameDialogs 内部的同一方去重关闭（已关时仅返回 false）：保留原有
             // 双重收口调用点，避免撤回链上因 dialogUtil 未就绪而漏关
