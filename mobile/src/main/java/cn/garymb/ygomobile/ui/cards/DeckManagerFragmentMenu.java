@@ -781,19 +781,8 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
             if (!target.isDirectory()) {
                 throw new IOException("Backup replace failed: " + target);
             }
-            // 只有确认新备份完整落位后才清理旧备份
-            if (oldDir != null) {
-                FileUtils.deleteDir(oldDir);
-                oldDir = null;
-            }
-            mSettings.getSharedPreferences().putString(SharedStoragePaths.KEY_LAST_BACKUP_PATH, target.getAbsolutePath());
-            mSettings.getSharedPreferences().putLong(SharedStoragePaths.KEY_LAST_BACKUP_TIME, System.currentTimeMillis());
-            Log.i(Constants.TAG, "卡组已备份到 " + target.getAbsolutePath());
-            String msg = getString(R.string.deck_backup_done_path, target.getAbsolutePath());
-            if (!target.getCanonicalPath().equals(new File(Constants.ORI_DECK).getCanonicalPath())) {
-                msg += "\n" + getString(R.string.deck_backup_private_warn);
-            }
-            YGOUtil.show(msg);
+            // 新备份已完整落位：立即结束回滚保护范围，后续清理/记录/提示异常绝不误删新备份
+            replaceStarted = false;
         } catch (Throwable e) {
             LogUtil.e(Constants.TAG, "卡组备份失败", e);
             if (tmp != null && tmp.exists()) {
@@ -822,7 +811,29 @@ public abstract class DeckManagerFragmentMenu extends DeckManagerFragmentSearch 
                 FileUtils.deleteDir(target);
             }
             YGOUtil.show(e + "");
+            return;
         }
+        // 以下均为备份成功后的收尾：失败只记日志，不回滚、不改报备份失败
+        try {
+            mSettings.getSharedPreferences().putString(SharedStoragePaths.KEY_LAST_BACKUP_PATH, target.getAbsolutePath());
+            mSettings.getSharedPreferences().putLong(SharedStoragePaths.KEY_LAST_BACKUP_TIME, System.currentTimeMillis());
+        } catch (Throwable prefError) {
+            Log.w(Constants.TAG, "保存卡组备份记录失败: " + prefError);
+        }
+        // 只有确认新备份完整落位后才清理旧备份
+        if (oldDir != null) {
+            FileUtils.deleteDir(oldDir);
+        }
+        Log.i(Constants.TAG, "卡组已备份到 " + target.getAbsolutePath());
+        String msg = getString(R.string.deck_backup_done_path, target.getAbsolutePath());
+        try {
+            if (!target.getCanonicalPath().equals(new File(Constants.ORI_DECK).getCanonicalPath())) {
+                msg += "\n" + getString(R.string.deck_backup_private_warn);
+            }
+        } catch (Throwable pathError) {
+            Log.w(Constants.TAG, "检查备份目录路径失败: " + pathError);
+        }
+        YGOUtil.show(msg);
     }
 
     /**
