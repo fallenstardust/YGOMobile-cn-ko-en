@@ -3,11 +3,14 @@ package ocgcore;
 import android.text.TextUtils;
 import android.util.Log;
 
+import java.io.File;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.loader.CardLoader;
 import cn.garymb.ygomobile.loader.ImageLoader;
@@ -90,6 +93,8 @@ public class DataManager {
      * 旧数据依然完整可读，因此保持 mLoaded=true 不清零；仅首次加载期间为 false。
      */
     private volatile boolean mLoaded;
+    /** 上次成功加载卡表时对应的卡数据来源指纹（扩展库/档案与扩展开关、资料语言）；仅在 loadLock 内访问 */
+    private String mLoadedCardSourceFingerprint;
     private final Object loadLock = new Object();
     private final Object mAsyncLock = new Object();
     private boolean mAsyncRunning;
@@ -104,7 +109,9 @@ public class DataManager {
     public boolean load(boolean force) {
         //LogUtil.i("webCrawler", "DataManager load data");
         synchronized (loadLock) {
-            if (mLoaded && !force) {
+            // load(false) 除首次加载外，还在外部扩展包/散 cdb 被文件管理器改动后触发重载，避免新脚本配旧卡表
+            String sourceFingerprint = computeCardSourceFingerprint();
+            if (mLoaded && !force && sourceFingerprint.equals(mLoadedCardSourceFingerprint)) {
                 return true;
             }
             boolean wasLoaded = mLoaded;
@@ -118,6 +125,7 @@ public class DataManager {
                 // 在 mLoaded=true 与 notifyAll 前同步推送卡快照，awaitLoaded 即可兼作引擎与 WindBot 卡表就绪闸门
                 pushCardSnapshotToEngine();
                 pushCardSnapshotToWindBot();
+                mLoadedCardSourceFingerprint = sourceFingerprint;
                 mLoaded = true;
             } else {
                 // 主库失败：CardManager 未发布新表，保留上次可用数据；若此前从未成功加载则保持未就绪，
@@ -169,10 +177,41 @@ public class DataManager {
         return mLoaded;
     }
 
-    // 供引擎开局闸门兜底：未加载则先同步加载，再确保引擎卡表已应用当前最新快照（loadLock 内串行，不会旧盖新）
+    /**
+     * 卡表数据来源轻量指纹：只 stat expansions/ 下参与载卡的 cdb/zip/ypk 文件名、长度与修改时间，
+     * 不解压、不开库，与 native 脚本侧感知档案变化的粒度对齐。
+     */
+    private String computeCardSourceFingerprint() {
+        AppsSettings settings = AppsSettings.get();
+        StringBuilder sb = new StringBuilder(256);
+        sb.append(MultiLangData.resolveMainLangIndex()).append(';')
+                .append(settings.isReadExpansions()).append(';');
+        File exDir = settings.getExpansionsPath();
+        File[] files = exDir != null ? exDir.listFiles(file -> {
+            if (!file.isFile()) return false;
+            String lower = file.getName().toLowerCase(Locale.ROOT);
+            if (lower.startsWith(".") || lower.equals(Constants.CORE_PICS_ZIP)
+                    || lower.equals(Constants.CORE_SCRIPTS_ZIP)) {
+                return false;
+            }
+            return lower.endsWith(".cdb") || lower.endsWith(".zip")
+                    || lower.endsWith(Constants.YPK_FILE_EX);
+        }) : null;
+        if (files != null) {
+            Arrays.sort(files, (a, b) -> a.getName().toLowerCase(Locale.ROOT)
+                    .compareTo(b.getName().toLowerCase(Locale.ROOT)));
+            for (File f : files) {
+                sb.append(f.getName()).append(':').append(f.length())
+                        .append(':').append(f.lastModified()).append(';');
+            }
+        }
+        return sb.toString();
+    }
+
+    // 供引擎开局闸门兜底：未加载或外部扩展卡数据变化则先同步加载，再确保引擎卡表已应用当前最新快照
     public boolean ensureCardSnapshotPushed() {
         synchronized (loadLock) {
-            if (!mLoaded && !load(false)) {
+            if (!load(false)) {
                 return false;
             }
             return pushCardSnapshotToEngine();
@@ -197,10 +236,10 @@ public class DataManager {
         return ok;
     }
 
-    // 供 WindBot 初始化与拉起前兜底：未加载则先同步加载，再确保 WindBot 卡表已应用当前最新快照
+    // 供 WindBot 初始化与拉起前兜底：未加载或外部扩展卡数据变化则先同步加载，再确保 WindBot 卡表已应用当前最新快照
     public boolean ensureWindBotCardsPushed() {
         synchronized (loadLock) {
-            if (!mLoaded && !load(false)) {
+            if (!load(false)) {
                 return false;
             }
             return pushCardSnapshotToWindBot();
