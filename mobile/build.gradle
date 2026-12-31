@@ -9,7 +9,7 @@ android {
         minSdkVersion 25
         //noinspection ExpiredTargetSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 312014008
+        versionCode 312014009
         versionName "3.14.1"
         // 主程序协议版本号（十六进制），供 Constants.PRO_VERSION 使用
         buildConfigField 'int', 'PRO_VERSION', '0x1362'
