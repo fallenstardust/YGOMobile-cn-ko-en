@@ -100,6 +100,8 @@ public interface Constants {
      */
     String PREF_KEYWORD_DIALOG_RESULT_GRID = "pref_key_keyword_card_result_grid";
     int KEYWORD_DIALOG_RESULT_GRID_SPAN = 3;
+    /** 持续适用中效果面板展现模式（0=列表带文本，1=单行宫格纯卡图），我方/对方共用并持久化 */
+    String PREF_APPLYING_EFFECTS_GRID = "pref_key_applying_effects_grid";
 
     String SETTINGS_COVER = "settings_game_diy_card_cover";
     String SETTINGS_AVATAR = "settings_game_avatar";

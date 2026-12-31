@@ -8,6 +8,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
@@ -17,6 +18,8 @@ import android.widget.TextView;
 import java.util.Collections;
 import java.util.List;
 
+import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
 
@@ -45,6 +48,9 @@ import cn.garymb.ygomobile.loader.ImageLoader;
  * 都没变就一律不动（连重绘也不做，不打断滚动），条目变了也只重建该侧行并用
  * {@code PopupWindow.update} 改尺寸与位置，按重建前的滚动位置回贴；该侧条目清空只关该侧窗口。
  * <p>缩放：卡图/内边距全部乘 HUD 等比系数 f（与血条面板同源），平板与手机上占比恒定。
+ * <p>展现模式：标题最右侧小按钮在「列表（卡图+自肃子句）」与「宫格（纯卡图换行居中）」间切换，
+ * 双方面板共用一份开关并持久化；两种模式下点卡图/行都走同一 {@link OnCardClick}，
+ * 卡详照旧显示该卡并高亮对应的自肃子句。
  */
 public final class ApplyingEffectsPopup {
 
@@ -53,6 +59,8 @@ public final class ApplyingEffectsPopup {
     /** 卡图缩略版基准尺寸（dp，f=1）：按 177:254 原比例，随 HUD 系数等比放大 */
     private static final float CARD_W_DP = 20f;
     private static final float CARD_H_DP = 29f;
+    /** 宫格模式相邻卡图间距与相邻行间距基准（dp，随 HUD 系数） */
+    private static final float GRID_ITEM_GAP_DP = 3f;
     /** 正文/标题字号（sp）：硬 7sp 不随 HUD 缩放（用户新规格：长句要在窄面板里放得下） */
     private static final float TEXT_SIZE_SP = 7f;
     /** 行内文字右侧留白基准（dp，随 HUD 系数）：卡图与文字之间的间隙不在这里，
@@ -75,12 +83,16 @@ public final class ApplyingEffectsPopup {
         PopupWindow window;
         View content;
         TextView tvTitle;
+        ImageButton btnViewMode;
         LinearLayout rows;
         ScrollView scroll;
-        /** 上一次落地到窗口里的条目指纹与缩放/宽度基准（原地刷新据此判断要不要重绘） */
+        ScrollView gridScroll;
+        LinearLayout gridRows;
+        /** 上一次落地到窗口里的条目指纹与缩放/宽度/展现模式基准（原地刷新据此判断要不要重绘） */
         String shownKeys = "";
         float shownScale;
         int shownWidth;
+        boolean shownGridMode;
         /** 上一次落地的窗口位置与高度（锚视图随输入法升降时据此判断需不需要重贴） */
         int shownX, shownY, shownHeight;
 
@@ -95,6 +107,12 @@ public final class ApplyingEffectsPopup {
     private final Panel panelOpp;
     /** 行点击回调（由 GameTopInfoManager 注入） */
     private OnCardClick onCardClick;
+    /** 展现模式（false=列表带文本，true=单行宫格纯卡图），双方共用并落盘持久化 */
+    private boolean gridMode;
+    /** 最近一次 show 的入参：切换展现模式时据此原地重刷两侧仍在展示的面板 */
+    private View lastAnchor, lastSelfPanel, lastOppPanel;
+    private List<ContinuousEffectApplier.Applying> lastSelfItems, lastOppItems;
+    private float lastHudScale = 1f;
     /** 列表高度上限的基准窗口高：同一宽度内取历史最大值，输入法把窗口压矮期间沿用静置值，
      *  避免列表高度随键盘升降跳变（宽度变化即重采，覆盖旋转/分屏/折叠） */
     private int availBaseW, availBaseH;
@@ -102,6 +120,8 @@ public final class ApplyingEffectsPopup {
     public ApplyingEffectsPopup(Activity activity, ImageLoader imageLoader) {
         this.activity = activity;
         this.imageLoader = imageLoader;
+        this.gridMode = AppsSettings.get().getIntSettings(
+                Constants.PREF_APPLYING_EFFECTS_GRID, Constants.PREF_DEF_RESULT_GRID) == 1;
         panelSelf = new Panel(0);
         panelOpp = new Panel(1);
     }
@@ -138,6 +158,12 @@ public final class ApplyingEffectsPopup {
                      List<ContinuousEffectApplier.Applying> oppItems, float hudScale) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
         float f = hudScale <= 0 ? 1f : hudScale;
+        lastAnchor = anchor;
+        lastSelfPanel = selfPanel;
+        lastOppPanel = oppPanel;
+        lastSelfItems = selfItems;
+        lastOppItems = oppItems;
+        lastHudScale = hudScale;
         showPanel(panelSelf, anchor, selfPanel,
                 selfItems == null ? Collections.<ContinuousEffectApplier.Applying>emptyList() : selfItems, f);
         showPanel(panelOpp, anchor, oppPanel,
@@ -171,7 +197,7 @@ public final class ApplyingEffectsPopup {
         // 该侧窗口还在且条目与缩放都没变就一律不动（连重绘也不做，不打断玩家滚动），
         // 但输入法把窗口压缩/还原会带动血条面板升降，位置变了仍要重贴（用户反馈：列表不随血条框抬高）
         if (live && key.equals(p.shownKeys) && Math.abs(f - p.shownScale) < 0.001f
-                && width == p.shownWidth) {
+                && width == p.shownWidth && gridMode == p.shownGridMode) {
             if (x != p.shownX || y != p.shownY) {
                 p.window.update(x, y, width, p.shownHeight);
                 p.shownX = x;
@@ -181,10 +207,19 @@ public final class ApplyingEffectsPopup {
         }
         ensureContent(p);
         int scrollY = live && p.scroll != null ? p.scroll.getScrollY() : 0;
+        int gridScrollY = live && p.gridScroll != null ? p.gridScroll.getScrollY() : 0;
         p.tvTitle.setText(p.side == 0
                 ? R.string.applying_effects_self : R.string.applying_effects_opponent);
         p.tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, TEXT_SIZE_SP);
-        buildRows(p, items, f);
+        p.btnViewMode.setImageResource(gridMode
+                ? R.drawable.ic_view_grid_24 : R.drawable.ic_view_list_24);
+        p.scroll.setVisibility(gridMode ? View.GONE : View.VISIBLE);
+        p.gridScroll.setVisibility(gridMode ? View.VISIBLE : View.GONE);
+        if (gridMode) {
+            buildGrid(p, items, f, width);
+        } else {
+            buildRows(p, items, f);
+        }
         p.content.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int height = Math.min(p.content.getMeasuredHeight(), Math.round(avail * MAX_HEIGHT_FRACTION));
@@ -193,11 +228,15 @@ public final class ApplyingEffectsPopup {
             p.shownKeys = key;
             p.shownScale = f;
             p.shownWidth = width;
+            p.shownGridMode = gridMode;
             p.shownX = x;
             p.shownY = y;
             p.shownHeight = height;
             // 行重建会连带重排版面，把玩家原本滚到的位置在下一帧贴回去（新内容更短时 ScrollView 自行夹取）
-            if (p.scroll != null && scrollY > 0) {
+            if (gridMode && p.gridScroll != null && gridScrollY > 0) {
+                final int restoreGridY = gridScrollY;
+                p.gridScroll.post(() -> p.gridScroll.scrollTo(0, restoreGridY));
+            } else if (!gridMode && p.scroll != null && scrollY > 0) {
                 final int restore = scrollY;
                 p.scroll.post(() -> p.scroll.scrollTo(0, restore));
             }
@@ -220,6 +259,7 @@ public final class ApplyingEffectsPopup {
             p.shownKeys = key;
             p.shownScale = f;
             p.shownWidth = width;
+            p.shownGridMode = gridMode;
             p.shownX = x;
             p.shownY = y;
             p.shownHeight = height;
@@ -241,6 +281,7 @@ public final class ApplyingEffectsPopup {
         p.shownKeys = "";
         p.shownScale = 0f;
         p.shownWidth = 0;
+        p.shownGridMode = false;
         if (w == null) return;
         try {
             w.setOnDismissListener(null);
@@ -282,6 +323,10 @@ public final class ApplyingEffectsPopup {
             iLP.width = w;
             iLP.height = h;
             iv.setLayoutParams(iLP);
+            // 文本区高度与卡图一致（原 wrap_content 随句数变化、行容器上下各 2dp 内边距导致整行比卡图高 4dp）
+            ViewGroup.LayoutParams tLP = tv.getLayoutParams();
+            tLP.height = h;
+            tv.setLayoutParams(tLP);
             imageLoader.bindImage(iv, item.code, ImageLoader.Type.small);
             tv.setText(item.text);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, TEXT_SIZE_SP);
@@ -306,6 +351,60 @@ public final class ApplyingEffectsPopup {
         }
     }
 
+    /** 标题右侧按钮点击：翻转展现模式、保存用户设置，并原地重刷两侧在显面板 */
+    private void toggleViewMode() {
+        gridMode = !gridMode;
+        AppsSettings.get().saveIntSettings(Constants.PREF_APPLYING_EFFECTS_GRID, gridMode ? 1 : 0);
+        if (lastAnchor != null) {
+            show(lastAnchor, lastSelfPanel, lastOppPanel,
+                    lastSelfItems, lastOppItems, lastHudScale);
+        }
+    }
+
+    /** 宫格模式：纯卡图（不放效果文本）一行放不下即换下一行，每行卡图整体居中；点卡图回调卡详高亮自肃子句 */
+    private void buildGrid(Panel p, List<ContinuousEffectApplier.Applying> items, float f, int panelWidth) {
+        p.gridRows.removeAllViews();
+        float density = activity.getResources().getDisplayMetrics().density;
+        int w = Math.round(CARD_W_DP * f * density);
+        int h = Math.round(CARD_H_DP * f * density);
+        int gap = Math.round(GRID_ITEM_GAP_DP * f * density);
+        int availW = panelWidth - p.content.getPaddingLeft() - p.content.getPaddingRight();
+        // n*w + (n-1)*gap <= availW 反推每行最多张数（最后一张不带尾间距）
+        int span = Math.max(1, (availW + gap) / Math.max(1, w + gap));
+        for (int start = 0; start < items.size(); start += span) {
+            int end = Math.min(items.size(), start + span);
+            LinearLayout line = new LinearLayout(activity);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (start > 0) lineLp.setMargins(0, gap, 0, 0);
+            line.setLayoutParams(lineLp);
+            for (int i = start; i < end; i++) {
+                ContinuousEffectApplier.Applying item = items.get(i);
+                ImageView iv = new ImageView(activity);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
+                if (i < end - 1) lp.setMarginEnd(gap);
+                iv.setLayoutParams(lp);
+                iv.setAdjustViewBounds(true);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setContentDescription(null);
+                imageLoader.bindImage(iv, item.code, ImageLoader.Type.small);
+                final int clickedCode = item.code;
+                final int clickedSide = item.side;
+                final String clickedClause = item.text;
+                final int clickedOffset = item.offset;
+                iv.setOnClickListener(v -> {
+                    if (onCardClick != null) {
+                        onCardClick.onCardClick(clickedCode, clickedSide, clickedClause, clickedOffset);
+                    }
+                });
+                line.addView(iv);
+            }
+            p.gridRows.addView(line);
+        }
+    }
+
     /** 条目集合指纹（卡码×段落×半场×回合×整局/本回合×文本长度）：完全一致才允许跳过重绘 */
     private static String itemsKey(List<ContinuousEffectApplier.Applying> items) {
         StringBuilder sb = new StringBuilder();
@@ -323,8 +422,12 @@ public final class ApplyingEffectsPopup {
         if (p.content != null) return;
         p.content = LayoutInflater.from(activity).inflate(R.layout.layout_applying_effects, null);
         p.tvTitle = p.content.findViewById(R.id.tv_applying_title);
+        p.btnViewMode = p.content.findViewById(R.id.btn_applying_view_mode);
+        p.btnViewMode.setOnClickListener(v -> toggleViewMode());
         p.rows = p.content.findViewById(R.id.layout_applying_rows);
         p.scroll = p.content.findViewById(R.id.scroll_applying_effects);
+        p.gridScroll = p.content.findViewById(R.id.scroll_applying_grid);
+        p.gridRows = p.content.findViewById(R.id.layout_applying_grid);
     }
 
     private Panel panel(int side) {
