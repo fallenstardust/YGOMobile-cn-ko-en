@@ -48,6 +48,7 @@ import java.util.Set;
 import java.util.Stack;
 
 import cn.garymb.ygomobile.AppsSettings;
+import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.core.IrrlichtBridge;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.CardLoader;
@@ -373,7 +374,9 @@ abstract class CardDetailMid extends CardDetailBase {
                     message.obj = context.getString(R.string.download_image_error);
                     handler.sendMessage(message);
                 } else {
-                    ImageLoader.notifyCardImageResourcesChanged();
+                    // 单张高清图更新由 CardImageModel.localVersion 的文件 mtime 捕获，不再递增全局版本号刷掉全部卡图缓存；
+                    // 同时把优先级更高、可能残留旧版下载图或自定义图的 expansions/pics/ 同名散图改名备份让位
+                    moveAsideExpansionImages(code);
                     Message message = new Message();
                     message.what = TYPE_DOWNLOAD_CARD_IMAGE_OK;
                     message.arg1 = code;
@@ -403,6 +406,27 @@ abstract class CardDetailMid extends CardDetailBase {
             }
         });
 
+    }
+
+    /**
+     * 旧版把高清图下载到 expansions/pics/，优先级高于根 pics/：新图落位后把同名散图改名为 .bak 备份（不删除），
+     * 让刚下载的高清图立即生效且分享一致，同时保留原文件可恢复。
+     */
+    private static void moveAsideExpansionImages(int code) {
+        String resourcePath = AppsSettings.get().getResourcePath();
+        for (String ex : Constants.IMAGE_EX) {
+            File oldFile = new File(resourcePath, Constants.CORE_EXPANSIONS_IMAGE_PATH + "/" + code + ex);
+            if (!oldFile.isFile()) {
+                continue;
+            }
+            File backup = new File(oldFile.getParentFile(), oldFile.getName() + ".bak");
+            for (int i = 1; backup.exists() && i < 1000; i++) {
+                backup = new File(oldFile.getParentFile(), oldFile.getName() + ".bak" + i);
+            }
+            if (!oldFile.renameTo(backup)) {
+                Log.w(IrrlichtBridge.TAG, "备份旧扩展卡图失败: " + oldFile.getAbsolutePath());
+            }
+        }
     }
 
     /** 同目录原子替换目标图片，失败时绝不删除原图 */
