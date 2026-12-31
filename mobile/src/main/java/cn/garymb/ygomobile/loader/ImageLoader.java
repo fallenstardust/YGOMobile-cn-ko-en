@@ -59,9 +59,42 @@ public class ImageLoader implements Closeable {
     private static final Map<String, AssetZipFile> ASSET_ZIP_CACHE = new ConcurrentHashMap<>();
     //卡图资源统一版本号：扩展开关切换、卡包增删/替换/重载时递增，纳入 CardImageModel 缓存键使旧 Glide 缓存失效
     private static final AtomicLong CARD_IMAGE_RESOURCE_VERSION = new AtomicLong(1L);
+    /** 卡包档案指纹的短时缓存（ms）：避免列表滑动每次 bindImage 都重新 list/sort 扩展目录 */
+    private static final long PACK_FINGERPRINT_CACHE_MS = 500L;
+    private static volatile long sCachedPackFingerprint;
+    private static volatile long sPackFingerprintCachedAt;
 
     public static long getCardImageResourceVersion() {
         return CARD_IMAGE_RESOURCE_VERSION.get();
+    }
+
+    /**
+     * expansions/ 下卡包档案（zip/ypk）的稳定指纹（文件名+长度+修改时间组合）：
+     * 跨进程重启保持一致，外部文件管理器增删/替换卡包后变化，用于 Glide 磁盘缓存键。
+     */
+    public static long getExpansionPackFingerprint() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - sPackFingerprintCachedAt < PACK_FINGERPRINT_CACHE_MS) {
+            return sCachedPackFingerprint;
+        }
+        synchronized (ImageLoader.class) {
+            now = android.os.SystemClock.uptimeMillis();
+            if (now - sPackFingerprintCachedAt < PACK_FINGERPRINT_CACHE_MS) {
+                return sCachedPackFingerprint;
+            }
+            long fp = 1L;
+            File[] files = AppsSettings.get().getExpansionFiles();
+            if (files != null) {
+                for (File f : files) {
+                    fp = fp * 31 + f.getName().hashCode();
+                    fp = fp * 31 + f.length();
+                    fp = fp * 31 + f.lastModified();
+                }
+            }
+            sCachedPackFingerprint = fp;
+            sPackFingerprintCachedAt = now;
+            return fp;
+        }
     }
 
     public static void notifyCardImageResourcesChanged() {

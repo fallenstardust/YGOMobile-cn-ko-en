@@ -14,9 +14,9 @@ import cn.garymb.ygomobile.Constants;
 
 /**
  * 卡图Glide加载模型(卡号 -> pics中的图片数据，含zip/ypk内)。
- * 同时作为缓存Key：同一卡号+同一资源目录+同一本地图片文件版本+扩展开关+卡图资源版本共享Glide缓存；
- * 下载新卡图后本地文件lastModified变化，扩展开关或扩展卡包变动后版本号变化，
- * 缓存Key随之变化，保证 Glide 不会继续命中已过期的扩展卡图缓存。
+ * 同时作为缓存Key：同一卡号+同一资源目录+同一本地图片文件版本+扩展开关+卡包档案指纹+卡图资源版本共享Glide缓存；
+ * 下载新卡图后本地文件lastModified变化，扩展开关切换或扩展卡包变动后对应版本变化，
+ * 缓存Key随之变化（含跨进程磁盘缓存），保证 Glide 不会继续命中已过期的扩展卡图缓存。
  */
 public class CardImageModel implements Key {
     private final long code;
@@ -24,6 +24,7 @@ public class CardImageModel implements Key {
     private final long localVersion;
     private final boolean readExpansions;
     private final long resourceVersion;
+    private final long packFingerprint;
 
     public CardImageModel(long code) {
         this.code = code;
@@ -32,6 +33,8 @@ public class CardImageModel implements Key {
         this.readExpansions = settings.isReadExpansions();
         this.localVersion = buildLocalVersion(code, resourcePath, readExpansions);
         this.resourceVersion = ImageLoader.getCardImageResourceVersion();
+        // 仅在开启扩展开关时纳入卡包档案指纹：关闭扩展时替换扩展包不影响卡图，跨进程也稳定
+        this.packFingerprint = readExpansions ? ImageLoader.getExpansionPackFingerprint() : 0L;
     }
 
     public long getCode() {
@@ -64,18 +67,20 @@ public class CardImageModel implements Key {
                 && localVersion == that.localVersion
                 && readExpansions == that.readExpansions
                 && resourceVersion == that.resourceVersion
+                && packFingerprint == that.packFingerprint
                 && Objects.equals(resourcePath, that.resourcePath);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(code, resourcePath, localVersion, readExpansions, resourceVersion);
+        return Objects.hash(code, resourcePath, localVersion, readExpansions, resourceVersion, packFingerprint);
     }
 
     @Override
     public void updateDiskCacheKey(@NonNull MessageDigest messageDigest) {
-        messageDigest.update(ByteBuffer.allocate(25).putLong(code).putLong(localVersion)
-                .putLong(resourceVersion).put((byte) (readExpansions ? 1 : 0)).array());
+        messageDigest.update(ByteBuffer.allocate(33).putLong(code).putLong(localVersion)
+                .putLong(resourceVersion).putLong(packFingerprint)
+                .put((byte) (readExpansions ? 1 : 0)).array());
         if (resourcePath != null) {
             messageDigest.update(resourcePath.getBytes(CHARSET));
         }
@@ -84,6 +89,6 @@ public class CardImageModel implements Key {
     @Override
     public String toString() {
         return "CardImageModel{code=" + code + ", v=" + localVersion
-                + ", rv=" + resourceVersion + ", ex=" + readExpansions + '}';
+                + ", rv=" + resourceVersion + ", pf=" + packFingerprint + ", ex=" + readExpansions + '}';
     }
 }
