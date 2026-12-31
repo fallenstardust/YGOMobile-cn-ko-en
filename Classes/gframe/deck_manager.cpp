@@ -2,6 +2,7 @@
 #include <cerrno>
 #include <cstring>
 #include "deck_manager.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "game.h"
 #include "file_system.h"
@@ -490,7 +491,7 @@ uint32_t DeckManager::LoadDeckFromStream(Deck& deck, std::istringstream& deckStr
 		auto code = std::strtoul(linebuf.c_str(), nullptr, 10);
 		if (errno || code > UINT32_MAX)
 			continue;
-		cardlist[ct++] = code;
+		cardlist[ct++] = CardCodes::Known(code);
 		if (is_side)
 			++sidec;
 		else

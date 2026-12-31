@@ -1,10 +1,6 @@
 package cn.garymb.ygomobile.utils;
 
 import static cn.garymb.ygomobile.Constants.YDK_FILE_EX;
-import static cn.garymb.ygomobile.ui.home.HomeActivity.pre_code_list;
-import static cn.garymb.ygomobile.ui.home.HomeActivity.released_code_list;
-import static cn.garymb.ygomobile.utils.ComparisonTableUtil.newIDsArray;
-import static cn.garymb.ygomobile.utils.ComparisonTableUtil.oldIDsArray;
 
 import android.content.Context;
 import android.text.TextUtils;
@@ -42,7 +38,6 @@ import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.cards.deck.DeckItemType;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.MyOnlineDeckDetail;
 import cn.garymb.ygomobile.ui.cards.deck.MyDeckItem;
-import cn.hutool.core.util.ArrayUtil;
 
 public class DeckUtil {
     private static final String TAG = "DeckUtil";
@@ -672,14 +667,7 @@ public class DeckUtil {
                         Log.w("kk", "read not number " + line);
                     continue;
                 }
-                Integer id = Integer.parseInt(line);
-                if (released_code_list.contains(id)) {//先查看id对应的卡片密码是否在正式数组中存在
-                    id = pre_code_list.get(released_code_list.indexOf(id));//替换成对应先行数组里的code
-                }//执行完后变成先行密码，如果constants对照表里存在该密码，则如下又转换一次，所以发布app后必须及时更新在线对照表
-                if (ArrayUtil.contains(oldIDsArray, id)) {
-                    id = ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, id));
-                }
-                return id;
+                return PreReleaseCodes.fromFile(Integer.parseInt(line));
             }
         } catch (IOException e) {
             Log.e("deckreader", "read 2", e);

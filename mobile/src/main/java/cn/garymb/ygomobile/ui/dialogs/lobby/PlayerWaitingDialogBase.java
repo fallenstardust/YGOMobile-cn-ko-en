@@ -48,6 +48,7 @@ import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
@@ -529,6 +530,12 @@ abstract class PlayerWaitingDialogBase {
                 updateDeckSelectButtonState();
                 // 自身准备态变化：TAG 切席键可用性随之重估（已准备不可切席）
                 updateDuelistModeButtonState();
+                // 服务器告知的状态不是玩家的点击，不得触发监听再发一次准备/取消准备：
+                // 卡组被拒绝后自动换号重发时，两者会互相触发，没完没了
+                if (PreReleaseCodes.ON) {
+                    syncSelfCheckboxAndStartState(checkboxes);
+                    return;
+                }
             }
             checkboxes[pos].setChecked(ready);
         }
@@ -833,7 +840,8 @@ abstract class PlayerWaitingDialogBase {
                 if (line.equalsIgnoreCase("!side")) { section = 3; continue; }
                 if (line.startsWith("#")) continue;
                 try {
-                    int code = Integer.parseInt(line);
+                    // 本机没有的卡号换成同一张卡的另一个，与组卡界面读出的一致：换副卡组时要能显示，也要能按它重置
+                    int code = PreReleaseCodes.known(Integer.parseInt(line));
                     switch (section) {
                         case 1: main.add(code); break;
                         case 2: extra.add(code); break;

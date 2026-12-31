@@ -138,6 +138,9 @@ public class MsgDispatchGate {
             engine.hintManager.stopWaitHint();
             engine.hintManager.postDuelHintHide();
         }
+        if (!engine.replayMode) {
+            engine.gameActions.onDuelMessage(msgType);
+        }
         try {
             // 场地事件 handler = DuelEventHandler（实现 MessageHandler；选择/提示类转发 messageParser，召唤动画类转发 summonAnim）
             GameMessageParser.parse(msgType, data, engine.duelEvents);

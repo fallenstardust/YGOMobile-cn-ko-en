@@ -24,9 +24,11 @@ import cn.garymb.ygomobile.ui.cards.deck_square.api_response.MyDeckResponse;
 import cn.garymb.ygomobile.ui.cards.deck_square.api_response.MyOnlineDeckDetail;
 import cn.garymb.ygomobile.ui.home.AppSelfUpdate;
 import cn.garymb.ygomobile.ui.plus.VUiKit;
+import cn.garymb.ygomobile.utils.ClassicCodes;
 import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.LogUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.ProcessUtils;
 import ocgcore.MultiLangData;
 
@@ -71,6 +73,9 @@ public class App extends GameApplication {
         // ensureEngineReady 同步幂等，与 YGOProActivity 启动预热/建主引导并发时
         // 串行合并互不重复
         if (!ProcessUtils.getCurrentProcessName(this).contains(":")) {
+            if (!PreReleaseCodes.ON) {
+                AppsSettings.get().removeKeptCardCodes();
+            }
             //对局页面开没开；应用内更新据此在对局中暂停下载、通知不切出对局
             DuelPresence.watch(this);
             AppSelfUpdate.init(this);
@@ -156,6 +161,21 @@ public class App extends GameApplication {
     /** native（:game 进程）设置里用户主动切换禁卡表时的落盘入口：表名、锁定标记、N/A 记账一次写齐 */
     public void selectLimitList(String limitName, boolean genesys, boolean locked) {
         AppsSettings.get().setLastLimitByUser(limitName, genesys, locked);
+    }
+
+    private ClassicCodes classicCodes;
+
+    @Override
+    public int[] cardCodes(String request, String server, int[] values) {
+        if (!PreReleaseCodes.ON) {
+            return new int[0]; // 对照表为空：经典界面不再询问
+        }
+        synchronized (this) {
+            if (classicCodes == null) {
+                classicCodes = new ClassicCodes(PreReleaseCodes.table(), AppsSettings.SERVER_CARD_CODES);
+            }
+        }
+        return classicCodes.ask(request, server, values);
     }
 
     @Override

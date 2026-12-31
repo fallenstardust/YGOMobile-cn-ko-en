@@ -4,6 +4,7 @@
 #include "network.h"
 #include "game.h"
 #include "duelclient.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "image_manager.h"
 #include "sound_manager.h"
@@ -488,7 +489,8 @@ bool ClientField::OnEvent(const irr::SEvent& event) {
 				int sel = mainGame->lstANCard->getSelected();
 				if(sel == -1)
 					break;
-				DuelClient::SetResponseI(ancard[sel]);
+				// 残局的列表中两个卡号都有，发玩家选的那个
+				DuelClient::SetResponseI(mainGame->dInfo.isSingleMode ? ancard[sel] : CardCodes::Declare(ancard[sel]));
 				mainGame->HideElement(mainGame->wANCard, true);
 				break;
 			}

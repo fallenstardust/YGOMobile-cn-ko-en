@@ -19,6 +19,7 @@ import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.engine.OcgDuelEngine;
 import cn.garymb.ygomobile.engine.ScriptLoadStatus;
 import cn.garymb.ygomobile.network.YGOProtocol;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
 
 /**
@@ -490,6 +491,10 @@ abstract class ServerDuelBase implements YGOProtocol {
         int len = Math.min(resp.length, EngineMessage.SIZE_RETURN_VALUE - 1);
         byte[] resb = new byte[EngineMessage.SIZE_RETURN_VALUE];
         System.arraycopy(resp, 0, resb, 0, len);
+        if (PreReleaseCodes.ON && analyzer.cardAsked) {
+            ByteBuffer answer = ByteBuffer.wrap(resb).order(ByteOrder.LITTLE_ENDIAN);
+            answer.putInt(0, room.cardCodes().inDuel(answer.getInt(0)));
+        }
         // 撤回快照：在写录像与扣减计时之前记下这一步（应答字节 + 应答方 + 计时回滚点 +
         // 是否行动宣言锚点）；引擎若回以 MSG_RETRY（应答不合法重问）则由 discardPendingUndoStep() 弹出
         int anchorType = analyzer.pendingActionQuestion;

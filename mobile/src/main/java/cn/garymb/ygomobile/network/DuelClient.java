@@ -17,6 +17,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.LogUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
 public class DuelClient implements YGOProtocol {
     private static final String TAG = "DuelClient";
@@ -320,6 +322,15 @@ public class DuelClient implements YGOProtocol {
 
         if (Constants.DEBUG) {
             LogUtil.d(TAG, "◀ RECV [" + stocName(proto) + " 0x" + Integer.toHexString(proto) + "] len=" + data.length + " data=" + bytesToHex(data));
+        }
+
+        if (proto == STOC_GAME_MSG) {
+            // 只在这里换：之后见到的都是本机认识的卡号
+            byte[] message = Arrays.copyOfRange(data, 1, data.length);
+            byte[] known = PreReleaseCodes.fromServer(message);
+            if (known != message) {
+                System.arraycopy(known, 0, data, 1, known.length);
+            }
         }
 
         mainHandler.post(() -> {

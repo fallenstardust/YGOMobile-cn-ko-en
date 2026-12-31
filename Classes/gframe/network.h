@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <vector>
 
 struct bufferevent;
 struct event;
@@ -196,6 +197,7 @@ struct DuelPlayer {
 	uint8_t type{};
 	uint8_t state{};
 	bufferevent* bev{};
+	std::vector<int> card_codes; // 对局里的卡号、该客户端卡组里用的卡号相间，见 CardCodes::ToClient
 };
 
 inline unsigned int GetPosition(unsigned char* qbuf, size_t offset) {

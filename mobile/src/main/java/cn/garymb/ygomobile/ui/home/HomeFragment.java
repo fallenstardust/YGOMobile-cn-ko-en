@@ -7,10 +7,6 @@ package cn.garymb.ygomobile.ui.home;
  */
 
 import static cn.garymb.ygomobile.Constants.ASSET_SERVER_LIST;
-import static cn.garymb.ygomobile.ui.home.HomeActivity.pre_code_list;
-import static cn.garymb.ygomobile.ui.home.HomeActivity.released_code_list;
-import static cn.garymb.ygomobile.utils.ComparisonTableUtil.newIDsArray;
-import static cn.garymb.ygomobile.utils.ComparisonTableUtil.oldIDsArray;
 
 import android.annotation.SuppressLint;
 import android.content.Intent;
@@ -89,7 +85,6 @@ import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
-import cn.hutool.core.util.ArrayUtil;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
 import ocgcore.data.Card;

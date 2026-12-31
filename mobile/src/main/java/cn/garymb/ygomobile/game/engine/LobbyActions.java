@@ -21,6 +21,7 @@ public class LobbyActions {
     }
 
     public void sendNotReady() {
+        engine.gameActions.onNotReady();
         engine.client.sendNotReady();
     }
 

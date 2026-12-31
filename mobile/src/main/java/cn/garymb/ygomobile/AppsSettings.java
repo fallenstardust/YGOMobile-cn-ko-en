@@ -71,7 +71,9 @@ import cn.garymb.ygomobile.core.IrrlichtBridge;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.ui.settings.SharedPreferencesPlus;
 import cn.garymb.ygomobile.utils.DeckUtil;
+import cn.garymb.ygomobile.utils.DuelCodes;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.PuzzleUtil;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
@@ -84,6 +86,33 @@ public class AppsSettings extends AppsSettingsBase {
 
     /** 旧版自动副本一次性迁移清理完成标记（v2 起按内容比对识别，不删用户改过的文件） */
     private static final String KEY_LEGACY_LOCAL_CLEANED = "pref_legacy_local_cleaned_v2";
+
+    private static final String KEY_SERVER_CARD_CODES = "server_card_codes";
+
+    /** 各服务器认识的卡号（先行号/正式号），两种对局界面共用，见 {@link DuelCodes} */
+    public static final DuelCodes.Store SERVER_CARD_CODES = new DuelCodes.Store() {
+        @Override
+        public String load() {
+            return PreReleaseCodes.ON ? get().getSettings(KEY_SERVER_CARD_CODES) : null;
+        }
+
+        @Override
+        public void save(String codes) {
+            if (PreReleaseCodes.ON) {
+                get().saveSettings(KEY_SERVER_CARD_CODES, codes);
+            }
+        }
+    };
+
+    /** 编译开关 PRERELEASE_BOTH_CODES 关闭时，清除开着的版本存下的 */
+    void removeKeptCardCodes() {
+        for (String key : new String[]{KEY_SERVER_CARD_CODES, PreReleaseCodes.KEY_SAVED}) {
+            // 不能用 getSettings 判断：没有这一项时它返回文字 "null"
+            if (mSharedPreferences.contains(Constants.PREF_START + key)) {
+                mSharedPreferences.remove(Constants.PREF_START + key);
+            }
+        }
+    }
 
     private AppsSettings(Context context) {
         super(context);

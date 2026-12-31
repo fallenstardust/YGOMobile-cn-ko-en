@@ -18,6 +18,7 @@ import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.ui.cards.deck.ImageTop;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.data.Card;
 import ocgcore.data.LimitList;
@@ -188,7 +189,7 @@ public class CardView extends FrameLayout {
                 } else if (limitList.check(mCard, LimitType.GeneSys)) {
                     Integer creditValue = 0;
                     if (limitList.getCredits() != null) {
-                        creditValue = limitList.getCredits().get(mCard.getCode());
+                        creditValue = limitList.getCredits().get(PreReleaseCodes.get().officialHere(mCard.getCode()));
                     }
                     if (creditValue != null && creditValue > 0) {
                         mTopImage.setImageBitmap(imageTop.credits);

@@ -2,9 +2,16 @@ package cn.garymb.ygomobile.game.engine;
 
 import android.util.Log;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.List;
 
+import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.render.field.TextureLoader;
+import cn.garymb.ygomobile.utils.DuelCodes;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
+import ocgcore.enums.GameMessage;
 
 /**
  * === Game Actions ===
@@ -26,8 +33,110 @@ public class GameActions {
         engine.client.sendTPResult(chooseFirst);
     }
 
+    /** 发给服务器的卡号（先行号/正式号） */
+    private final DuelCodes codes = new DuelCodes(PreReleaseCodes::get, AppsSettings.SERVER_CARD_CODES);
+    /** 最近提交的主卡组、额外卡组的张数 */
+    private int mainCount, extraCount;
+
+    private synchronized void sendDeck(List<Integer> main, List<Integer> extra, List<Integer> side) {
+        List<Integer> deck = new ArrayList<>(main);
+        deck.addAll(extra);
+        deck.addAll(side);
+        mainCount = main.size();
+        extraCount = extra.size();
+        sendDeck(codes.deck(engine.connection.serverAddress(), System.currentTimeMillis() / 1000, deck));
+    }
+
+    private void sendDeck(List<Integer> deck) {
+        int side = mainCount + extraCount;
+        engine.client.sendUpdateDeck(deck.subList(0, mainCount), deck.subList(mainCount, side), deck.subList(side, deck.size()));
+    }
+
+    /**
+     * 服务器不认识卡组中的 code 而拒绝了卡组：有同一张卡的另一个卡号可换时，换号重发并重新准备。
+     *
+     * @return 是否已重发；否则照常提示玩家
+     */
+    public synchronized boolean resendRefusedDeck(int code) {
+        // 单人双开的几份卡组共用一条连接，且主机就是本机，卡库相同
+        if (engine.soloMode) {
+            return false;
+        }
+        List<Integer> deck = codes.deckRefused(code);
+        if (deck == null) {
+            return false;
+        }
+        Log.i("GameActions", "server does not know " + code + ": deck sent again with the card's other code");
+        sendDeck(deck);
+        engine.client.sendReady();
+        return true;
+    }
+
+    /** 玩家宣言了这张卡 */
+    public void sendDeclaredCard(int code) {
+        // 残局脚本里写的可能是任一个卡号，列表中两个都有，发玩家选的那个
+        sendDeclaredCode(engine.isSingleMode ? code : codes.declare(code));
+    }
+
+    private void sendDeclaredCode(int code) {
+        ByteBuffer buf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
+        buf.putInt(code);
+        engine.sendResponse(buf.array());
+    }
+
+    private boolean redeclare(int code) {
+        if (code == 0) {
+            return false;
+        }
+        Log.i("GameActions", "the declared card was refused: its other code goes out, " + code);
+        // 重发的询问带来的标题没有弹窗来用
+        engine.field.selectHint = 0;
+        if (code != DuelCodes.WAIT) {
+            sendDeclaredCode(code);
+        }
+        return true;
+    }
+
+    private boolean timed() {
+        return !engine.isSingleMode && engine.field.dInfo.timeLimit > 0;
+    }
+
+    /** 收到 MSG_RETRY。返回 true 时已改发宣言卡片的另一个卡号，不必让玩家重选 */
+    boolean redeclareAfterRetry() {
+        return redeclare(codes.declareRefused(timed()));
+    }
+
+    /** 收到宣言卡片的询问，返回值同上 */
+    boolean redeclareAsked(byte[] question) {
+        return redeclare(codes.declareAsked(question, timed()));
+    }
+
+    /** 收到聊天 */
+    public void onChat(String message) {
+        codes.chat(message);
+    }
+
+    /** 玩家取消了准备 */
+    public void onNotReady() {
+        codes.notReady();
+    }
+
+    /** 收到对局消息，在派发之前 */
+    void onDuelMessage(int msgType) {
+        if (msgType == GameMessage.Retry.value() || msgType == GameMessage.Hint.value()
+                || msgType == GameMessage.AnnounceCard.value()) {
+            // srvpro 重发询问前会先重发它的提示
+            return;
+        }
+        if (msgType == GameMessage.Start.value() || msgType == GameMessage.Win.value()) {
+            codes.newDuel();
+        } else {
+            codes.wentOn();
+        }
+    }
+
     public void sendDeckUpdate(List<Integer> main, List<Integer> extra, List<Integer> side) {
-        engine.client.sendUpdateDeck(main, extra, side);
+        sendDeck(main, extra, side);
         // 预读本方卡组全部卡图（TextureLoader 后台解码 + LRU 缓存、内部去重），
         // 对局开始后我方抽卡/召唤直接带图，消除灰色占位闪现
         try {
@@ -72,6 +181,7 @@ public class GameActions {
             engine.singleRunner.submitResponse(responseData);
             return;
         }
+        codes.answering();
         engine.client.sendResponse(responseData);
         // 应答确实发出去了：从此刻起服务端应当要么把下一条询问挂给本席位、要么回一条 MSG_WAITING。
         // 两者都没到的看门狗会请服务端重发（询问丢失自愈，见 GameEngine#notifyResponseSent）
@@ -80,6 +190,10 @@ public class GameActions {
 
     public void sendTimeConfirm() {
         engine.client.sendTimeConfirm();
+        int code = codes.timerConfirmed();
+        if (code != 0) {
+            sendDeclaredCode(code);
+        }
     }
 
     public int getSelfType() {

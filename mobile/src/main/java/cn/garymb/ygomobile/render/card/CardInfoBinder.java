@@ -53,6 +53,7 @@ import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.ui.cards.CardFavorites;
 import cn.garymb.ygomobile.ui.dialogs.duel.KeywordCardListDialog;
 import cn.garymb.ygomobile.utils.CardUtils;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.MultiLangData;
@@ -692,7 +693,8 @@ class CardInfoBinder {
     private void bindCardNameByGameCode(Card cardData) {
         if (tvCardName == null) return;
         nameByGameCode = true;
-        int gameCode = cardData.getGameCode();
+        // 先行卡与它的正式卡在规则上同名，但显示自己的卡号
+        int gameCode = PreReleaseCodes.isTwin(cardData) ? cardData.Code : cardData.getGameCode();
         // 多语言 tab：按目标卡码取当前语言的卡名（主表卡上的 6 语言缓存槽，缺该语言回退主表）
         Card gameCard = DataManager.get().getCardManager().getCard(gameCode);
         String name = null;
