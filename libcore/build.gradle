@@ -93,6 +93,10 @@ def windbotDirRaw = (project.findProperty('windbot.dir') ?: windbotLocalProps.ge
 def windbotDir = windbotDirRaw ? rootProject.file(windbotDirRaw) : null
 // 配置阶段先取好默认目录，避免 doFirst 闭包里引用 rootProject（配置缓存不支持）
 def windbotDefaultDir = new File(rootProject.rootDir.parentFile, 'windbot')
+// 未显式配置 windbot.dir 时，与 Makefile 一致：优先环境变量 WINDBOT_DIR，再回落默认同级 windbot 目录
+//（Gradle environment(...) 显式赋值只发生在 windbotDir != null 时，否则子进程继承当前环境变量）
+def windbotEnvDirRaw = System.getenv('WINDBOT_DIR')
+def effectiveWindbotDir = windbotDir ?: (windbotEnvDirRaw ? rootProject.file(windbotEnvDirRaw) : windbotDefaultDir)
 
 tasks.register('buildWindbotNative', Exec) {
     group = 'ygo'
@@ -112,13 +116,11 @@ tasks.register('buildWindbotNative', Exec) {
         'windbot/ILLink.Descriptors.xml',
         fileTree('windbot/glue') { include '**/*.cs' }
     )
-    if (windbotDir != null) {
-        inputs.files(fileTree(windbotDir) {
-            include '**/*.cs'
-            exclude '**/bin/**', '**/obj/**'
-        })
-    }
-    inputs.property('windbotSourceDir', windbotDir != null ? windbotDir.absolutePath : '')
+    inputs.files(fileTree(effectiveWindbotDir) {
+        include '**/*.cs'
+        exclude '**/bin/**', '**/obj/**', '**/.git/**'
+    })
+    inputs.property('windbotSourceDir', effectiveWindbotDir.absolutePath)
 
     outputs.files(
         rootProject.file('mobile/libs/arm64-v8a/libwindbot.so'),
@@ -127,7 +129,7 @@ tasks.register('buildWindbotNative', Exec) {
 
     doFirst {
         if (windbotDir == null) {
-            println "未配置 windbot.dir，WINDBOT_DIR 交给 Makefile 决定（默认：${windbotDefaultDir}）"
+            println "未配置 windbot.dir，使用 windbot 源码目录：${effectiveWindbotDir.absolutePath}"
             return
         }
         // local.properties 里写单个反斜杠会被 Properties 当转义符吞掉（D:\windbot 读出来是 D:windbot）
