@@ -26,6 +26,7 @@ import cn.garymb.ygomobile.loader.ImageLoader;
 import cn.garymb.ygomobile.ui.cards.deck.ImageTop;
 import cn.garymb.ygomobile.ui.widget.CardGridInfoView;
 import cn.garymb.ygomobile.utils.CardUtils;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -476,7 +477,7 @@ public class DeckCardAdapter extends RecyclerView.Adapter<DeckCardAdapter.CardVi
         } else if (mLimitList.check(card, LimitType.GeneSys)) {
             Integer creditValue = 0;
             if (mLimitList.getCredits() != null) {
-                creditValue = mLimitList.getCredits().get(card.getCode());
+                creditValue = mLimitList.getCredits().get(PreReleaseCodes.get().officialHere(card.getCode()));
             }
             holder.ivLimitTop.setVisibility(View.VISIBLE);
             holder.ivLimitTop.setImageBitmap(mImageTop.credits);

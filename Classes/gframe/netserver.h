@@ -16,6 +16,8 @@ private:
 	static bool CanWriteToPlayer(DuelPlayer* dp) {
 		return dp && dp->bev && dp->bev != disconnecting_bev;
 	}
+	/** 发出 net_server_write 里的包。只在这里换成该客户端的卡号：主机的其他地方见到的都是对局里的卡号 */
+	static void WriteToPlayer(DuelPlayer* dp);
 
 public:
 	static bool StartServer(unsigned short port, unsigned int ip = 0, unsigned short* out_actual_port = nullptr, bool enable_broadcast = true);
@@ -67,7 +69,7 @@ public:
 
 		// 如果目标玩家存在，则发送数据包
 		if (CanWriteToPlayer(dp))
-			WriteBufferEvent(dp->bev, net_server_write, 3);
+			WriteToPlayer(dp);
 	}
 	/**
 	 * @brief 向指定玩家发送数据包
@@ -102,7 +104,7 @@ public:
 
 		// 如果目标玩家存在，则实际发送数据包
 		if (CanWriteToPlayer(dp))
-			WriteBufferEvent(dp->bev, net_server_write, sizeof(ST) + 3);
+			WriteToPlayer(dp);
 	}
 	/**
 	 * @brief 发送数据缓冲区到指定玩家
@@ -129,7 +131,7 @@ public:
 		last_sent = len + 3;
 			// 如果目标玩家存在，则通过bufferevent发送数据
 		if (CanWriteToPlayer(dp))
-			WriteBufferEvent(dp->bev, net_server_write, len + 3);
+			WriteToPlayer(dp);
 	}
 	/**
 	 * @brief 重新发送数据给指定的决斗玩家
@@ -141,7 +143,7 @@ public:
 	static void ReSendToPlayer(DuelPlayer* dp) {
 			// 如果玩家指针有效，则重新发送数据
 		if (CanWriteToPlayer(dp))
-			WriteBufferEvent(dp->bev, net_server_write, last_sent);
+			WriteToPlayer(dp);
 	}
 };
 

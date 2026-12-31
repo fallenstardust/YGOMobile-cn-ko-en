@@ -85,6 +85,7 @@ import cn.garymb.ygomobile.ui.home.HomeActivity;
 import cn.garymb.ygomobile.ui.plus.DialogPlus;
 import cn.garymb.ygomobile.utils.FileUtils;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
 import cn.garymb.ygomobile.utils.SystemUtils;
@@ -521,6 +522,12 @@ public class SettingFragment extends SettingFragmentBase implements View.OnClick
                     sb.append(preCode).append(" ").append(preReleaseCode.optString(preCode)).append("\n");
                 }
                 activity.Cache_pre_release_code = sb.toString();
+            } else if (PreReleaseCodes.ON && preReleaseCode != null) {
+                // 在线对照表已清空：存在本机的条目也随之清除
+                activity.Cache_pre_release_code = "";
+                activity.pre_code_list.clear();
+                activity.released_code_list.clear();
+                PreReleaseCodes.setOnline(activity.pre_code_list, activity.released_code_list);
             }
             if (activity.Cache_pre_release_code != null && !activity.Cache_pre_release_code.isEmpty()) {
                 activity.pre_code_list.clear();

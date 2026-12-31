@@ -4,6 +4,7 @@
 #include "single_duel.h"
 #include "netserver.h"
 #include "game.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "deck_manager.h"
 #include "../ocgcore/mtrandom.h"
@@ -302,6 +303,7 @@ void SingleDuel::UpdateDeck(DuelPlayer* dp, unsigned char* pdata, unsigned int l
 	}
 	uint32_t deckbuf[MAINC_MAX + SIDEC_MAX];
 	std::memcpy(deckbuf, pdata, (mainc + sidec) * sizeof(uint32_t));
+	dp->card_codes = CardCodes::FromClient(deckbuf, mainc + sidec);
 	if(duel_count == 0) {
 		deck_error[dp->type] = DeckManager::LoadDeck(pdeck[dp->type], deckbuf, mainc, sidec);
 	} else {
@@ -583,6 +585,8 @@ int SingleDuel::Analyze(unsigned char* msgbuffer, unsigned int len) {
 	while (pbuf - msgbuffer < (int)len) {
 		offset = pbuf;
 		unsigned char engType = BufferIO::Read<uint8_t>(pbuf);
+		if(engType != MSG_RETRY)
+			card_asked = engType == MSG_ANNOUNCE_CARD;
 		switch (engType) {
 		case MSG_RETRY: {
 			if(last_replay_response_size) {
@@ -1430,6 +1434,8 @@ void SingleDuel::GetResponse(DuelPlayer* dp, unsigned char* pdata, unsigned int 
 	if (len > UINT8_MAX)
 		len = UINT8_MAX;
 	std::memcpy(resb, pdata, len);
+	if(card_asked)
+		CardCodes::DeclaredByClient(resb);
 	last_replay_response_size = last_replay.WriteResponse(resb, len);
 	set_responseb(pduel, resb);
 	players[dp->type]->state = 0xff;

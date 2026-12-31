@@ -2,6 +2,7 @@
 #include <array>
 #include "config.h"
 #include "deck_con.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "deck_manager.h"
 #include "file_system.h"
@@ -1675,12 +1676,13 @@ void DeckBuilder::FilterCards() {
             // 检查当前卡片是否符合指定的禁限状态
             if(filter_lm <= 4) {
                 // 普通禁限卡检查
-                if(filter_lm <= 3 && (!filterList->content.count(kv.first) || filterList->content.at(kv.first) != filter_lm - 1))
+                auto lcode = CardCodes::OfficialHere(kv.first);
+                if(filter_lm <= 3 && (!filterList->content.count(lcode) || filterList->content.at(lcode) != filter_lm - 1))
                     continue;
                 // genesys点数检查 (filter_lm == 4 对应点数限制)
                 else if(filter_lm == 4) {
                     // 检查该卡片是否在genesys禁卡表中有点数限制
-                    auto credit_it = filterList->credits.find(kv.first);
+                    auto credit_it = filterList->credits.find(lcode);
                     // 同时检查卡片的alias是否在genesys禁卡表中有点数限制
                     auto alias_credit_it = (kv.second.alias != 0) ? filterList->credits.find(kv.second.alias) : filterList->credits.end();
 
@@ -1986,8 +1988,12 @@ bool DeckBuilder::check_limit(const CardDataC* pointer) {
 	// 注意：原生 C++ 加载 cards.cdb 时会把 DB 原始 alias 拆到两个字段（见 data_manager.cpp）：
 	//   异画卡（|alias-code|<=OFFSET）保留在 alias；同名不同效果卡（|alias-code|>OFFSET）移到 rule_code 且把 alias 置 0。
 	// 因此“DB 原始 alias”= alias!=0 ? alias : rule_code，这样 Java getGameCode() 读取的 Alias 在本端就对应此值。
+	// 先行卡与它的正式卡是同一张卡，合计投入张数、同受禁限卡表限制（对应 Java PreReleaseCodes.nameCards）
 	auto raw_alias = [](const CardDataC* card) -> uint32_t {
-		return card->alias ? card->alias : card->rule_code;
+		if(card->alias || card->rule_code)
+			return card->alias ? card->alias : card->rule_code;
+		auto official = CardCodes::OfficialHere(card->code);
+		return official == card->code ? 0 : official;
 	};
 	// 严格同名：用于最大投入数量判断。对应 Java getGameCode()，沿 alias 链一直上溯到根卡（raw_alias==0 的那张），
 	// 保证所有通过 alias 关联的卡都归为同一组共享投入上限——
@@ -2011,7 +2017,7 @@ bool DeckBuilder::check_limit(const CardDataC* pointer) {
 	auto genesys_code = [](const CardDataC* card) -> uint32_t {
 		return (card->alias > 0 && abs(static_cast<int>(card->alias) - static_cast<int>(card->code)) <= 20)
 				? card->alias
-				: card->code;
+				: CardCodes::OfficialHere(card->code);
 	};
 
 	// ===== 第一段：数量限制 =====

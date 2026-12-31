@@ -28,6 +28,7 @@ import cn.garymb.ygomobile.ui.dialogs.duel.OptionDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.PosSelectDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.RPSDialog;
 import cn.garymb.ygomobile.ui.dialogs.duel.YesOrNoDialog;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import ocgcore.DataManager;
 
 /**
@@ -346,7 +347,7 @@ public class ShowDialogUtil {
                         continue;
                     }
                     try {
-                        int code = Integer.parseInt(line);
+                        int code = PreReleaseCodes.known(Integer.parseInt(line));
                         switch (section) {
                             case 1:
                                 main.add(code);

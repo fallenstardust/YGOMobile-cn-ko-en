@@ -4,6 +4,7 @@
 #include <random>
 #include "config.h"
 #include "duelclient.h"
+#include "card_codes.h"
 #include "data_manager.h"
 #include "client_card.h"
 #include "materials.h"
@@ -47,6 +48,28 @@ namespace {
 	std::set<std::pair<unsigned int, unsigned short>> remotes{};
 	event* resp_event{};
 	const std::set<int> select_effectyn_id{ 95, 96, 97, 218, 219, 220 };
+
+	/** 当前服务器的地址，见 CardCodes::Deck */
+	std::string server_address;
+	/** 最近提交的卡组中主卡组与额外卡组的张数 */
+	size_t sent_main{};
+
+	bool IsTimed() {
+		return !mainGame->dInfo.isSingleMode && mainGame->dInfo.time_limit > 0;
+	}
+
+	/** 宣言被拒绝后改发 code（见 CardCodes::DeclareRefused）。返回是否已处理，否则由玩家重选 */
+	bool DeclareAgain(int code) {
+		if(!code)
+			return false;
+		// 重发的询问带来的标题没有弹窗来用
+		select_hint = 0;
+		if(code != CardCodes::WAIT) {
+			DuelClient::SetResponseI(code);
+			DuelClient::SendResponse();
+		}
+		return true;
+	}
 
 	void EndRefreshHost() {
 		is_refreshing = false;
@@ -106,6 +129,14 @@ bool DuelClient::StartClient(unsigned int ip, unsigned short port, bool create_g
 		return false;
 	}
 	connect_state = CONNECT_STATE_CONNECTING;
+	if(create_game) {
+		server_address = "127.0.0.1:" + std::to_string(port);
+	} else {
+		// 用玩家填写的地址：域名对应的 IP 会变
+		char host[300];
+		BufferIO::EncodeUTF8(mainGame->gameConf.lasthost, host);
+		server_address = std::string(host) + ":" + std::to_string(port);
+	}
 	// 初始化随机数种子
 	rnd.seed(std::random_device()());
 	// 如果不是创建游戏，则设置连接超时事件
@@ -395,6 +426,7 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 	case STOC_GAME_MSG: {
 		if (len < 1 + sizeof(unsigned char))
 			return;
+		CardCodes::FromServer(pdata, len - 1);
 		ClientAnalyze(pdata, len - 1);
 		break;
 	}
@@ -425,9 +457,18 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 			break;
 		}
 		case ERRMSG_DECKERROR: {
-			mainGame->gMutex.lock();
 			unsigned int code = pkt->code & MAX_CARD_ID;
 			unsigned int flag = pkt->code >> 28;
+			if(flag == DECKERROR_UNKNOWNCARD) {
+				// 同一张卡有另一个卡号可换时，换号重发并重新准备
+				auto deck = CardCodes::DeckRefused(code);
+				if(!deck.empty()) {
+					SendDeckCodes(deck);
+					SendPacketToServer(CTOS_HS_READY);
+					break;
+				}
+			}
+			mainGame->gMutex.lock();
 			wchar_t msgbuf[256];
 			switch(flag)
 			{
@@ -1094,6 +1135,8 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		mainGame->dInfo.time_player = lplayer;
 		mainGame->dInfo.time_left[lplayer] = pkt->left_time;
 		mainGame->RefreshTimeDisplay();
+		if(lplayer == 0)
+			DeclareAgain(CardCodes::TimerConfirmed());
 		break;
 	}
 	case STOC_CHAT: {
@@ -1112,6 +1155,9 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 		if (chat_msg[chat_msg_len - 1] != 0)
 			return;
 		int player = chat_player_type;
+		wchar_t msg[LEN_CHAT_MSG]; // UTF-16 to wchar_t
+		BufferIO::CopyCharArray(chat_msg, msg);
+		CardCodes::Chat(msg);
 		auto play_sound = false;
 		if(player < 4) {
 			if(mainGame->chkIgnore1->isChecked())
@@ -1131,9 +1177,6 @@ void DuelClient::HandleSTOCPacketLan(unsigned char* data, size_t len) {
 				player = 10;
 			}
 		}
-		// UTF-16 to wchar_t
-		wchar_t msg[LEN_CHAT_MSG];
-		BufferIO::CopyCharArray(chat_msg, msg);
 		mainGame->gMutex.lock();
 		mainGame->AddChatMsg(msg, player, play_sound);
 		mainGame->gMutex.unlock();
@@ -1301,6 +1344,14 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		// 记录消息长度
 		last_successful_msg_length = len;
 	}
+	// srvpro 重发询问前会先重发它的提示
+	if(!mainGame->dInfo.isReplay && mainGame->dInfo.curMsg != MSG_RETRY && mainGame->dInfo.curMsg != MSG_HINT
+		&& mainGame->dInfo.curMsg != MSG_ANNOUNCE_CARD) {
+		if(mainGame->dInfo.curMsg == MSG_START || mainGame->dInfo.curMsg == MSG_WIN)
+			CardCodes::NewDuel();
+		else
+			CardCodes::WentOn();
+	}
 	// 隐藏当前显示的游戏菜单
 	mainGame->dField.HideMenu();
 	// 如果不是回放模式，且当前消息不是等待或卡片选择消息
@@ -1349,6 +1400,8 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 	// 根据消息类型分发到相应的处理函数
 	switch(mainGame->dInfo.curMsg) {
 	case MSG_RETRY: {
+		if(DeclareAgain(CardCodes::DeclareRefused(IsTimed())))
+			return true;
 		if(last_successful_msg_length) {
 			auto p = last_successful_msg;
 			auto last_msg = BufferIO::Read<uint8_t>(p);
@@ -4035,6 +4088,8 @@ bool DuelClient::ClientAnalyze(unsigned char* msg, size_t len) {
 		return false;
 	}
 	case MSG_ANNOUNCE_CARD: {
+		if(DeclareAgain(CardCodes::DeclareAsked(msg + 1, len - 1, IsTimed())))
+			return true;
 		/*int player = */mainGame->LocalPlayer(BufferIO::Read<uint8_t>(pbuf));
 		int count = BufferIO::Read<uint8_t>(pbuf);
 		mainGame->dField.declare_opcodes.clear();
@@ -4542,20 +4597,28 @@ void DuelClient::SendResponse() {
 	} else {
 		// 联机模式：重置计时器并将响应数据发送到服务器
 		mainGame->dInfo.time_player = 2;
+		CardCodes::Answering();
 		SendBufferToServer(CTOS_RESPONSE, response_buf, response_len);
 	}
 }
 void DuelClient::SendUpdateDeck(const Deck& deck) {
+	std::vector<int> codes;
+	for (const auto& card: deck.main)
+		codes.push_back(card->code);
+	for (const auto& card: deck.extra)
+		codes.push_back(card->code);
+	sent_main = codes.size();
+	for (const auto& card: deck.side)
+		codes.push_back(card->code);
+	SendDeckCodes(CardCodes::Deck(server_address, codes));
+}
+void DuelClient::SendDeckCodes(const std::vector<int>& codes) {
 	std::vector<unsigned char> deckbuf;
 	deckbuf.reserve(1024);
-	BufferIO::VectorWrite<uint32_t>(deckbuf, static_cast<uint32_t>(deck.main.size() + deck.extra.size()));
-	BufferIO::VectorWrite<uint32_t>(deckbuf, static_cast<uint32_t>(deck.side.size()));
-	for (const auto& card: deck.main)
-		BufferIO::VectorWrite<uint32_t>(deckbuf, card->code);
-	for (const auto& card: deck.extra)
-		BufferIO::VectorWrite<uint32_t>(deckbuf, card->code);
-	for (const auto& card: deck.side)
-		BufferIO::VectorWrite<uint32_t>(deckbuf, card->code);
+	BufferIO::VectorWrite<uint32_t>(deckbuf, static_cast<uint32_t>(sent_main));
+	BufferIO::VectorWrite<uint32_t>(deckbuf, static_cast<uint32_t>(codes.size() - sent_main));
+	for (auto code: codes)
+		BufferIO::VectorWrite<uint32_t>(deckbuf, static_cast<uint32_t>(code));
 	SendBufferToServer(CTOS_UPDATE_DECK, deckbuf.data(), deckbuf.size());
 }
 /**

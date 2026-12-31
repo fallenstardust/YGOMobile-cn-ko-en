@@ -344,6 +344,12 @@ public class DuelEventHandler extends DuelEventHandlerBase {
 
     @Override
     public void onAnnounceCard(int player, ByteBuffer data) {
+        if (!engine.replayMode) {
+            ByteBuffer question = data.duplicate();
+            byte[] body = new byte[question.remaining()];
+            question.get(body);
+            if (engine.gameActions.redeclareAsked(body)) return;
+        }
         engine.mainHandler.post(() -> {
             if (engine.listener != null) engine.listener.onSelectRequired(142, data);
         });

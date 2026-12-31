@@ -64,6 +64,7 @@ import cn.garymb.ygomobile.utils.CrashHandler;
 import cn.garymb.ygomobile.utils.DownloadUtil;
 import cn.garymb.ygomobile.utils.LogUtil;
 import cn.garymb.ygomobile.utils.OkhttpUtil;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.garymb.ygomobile.utils.ScreenUtil;
 import cn.garymb.ygomobile.utils.ServerUtil;
 import cn.garymb.ygomobile.utils.SharedPreferenceUtil;
@@ -604,6 +605,7 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
         } catch (Exception e) {
             Log.e(Constants.TAG, e + "");
         } finally {
+            PreReleaseCodes.setOnline(pre_code_list, released_code_list);
         }
     }
 
@@ -625,6 +627,12 @@ public abstract class HomeActivity extends BaseActivity implements BottomNavigat
                     sb.append(preCode).append(" ").append(preReleaseCode.optString(preCode)).append("\n");
                 }
                 Cache_pre_release_code = sb.toString();
+            } else if (PreReleaseCodes.ON && preReleaseCode != null) {
+                // 在线对照表已清空：存在本机的条目也随之清除
+                Cache_pre_release_code = "";
+                pre_code_list.clear();
+                released_code_list.clear();
+                PreReleaseCodes.setOnline(pre_code_list, released_code_list);
             }
             if (!TextUtils.isEmpty(Cache_pre_release_code)) {
                 pre_code_list.clear();

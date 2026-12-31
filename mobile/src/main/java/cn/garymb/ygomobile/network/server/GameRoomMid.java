@@ -5,12 +5,17 @@ import android.util.Log;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.network.BufferIO;
 import cn.garymb.ygomobile.network.YGOProtocol;
+import cn.garymb.ygomobile.utils.CardCodes;
+import cn.garymb.ygomobile.utils.HostCodes;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 
 /**
  * LAN game room state machine, middle layer of the split inheritance
@@ -398,6 +403,10 @@ abstract class GameRoomMid extends GameRoomBase {
         players[seat] = conn;
         conn.type = seat;
         conn.host = dead != null && dead.host;
+        if (dead != null) {
+            conn.cardCodes = dead.cardCodes;
+            conn.roomCodes = dead.roomCodes;
+        }
         conn.state = ServerConnection.STATE_FREE;
         // 回执本人席位与服务端侧真值（回合/当前玩家/阶段），紧接的重同步批靠本包补齐；
         // duel 为空（理论上进不到本分支，掉线保留只对存在的对局生效）时给零值而不是 null，
@@ -525,6 +534,18 @@ abstract class GameRoomMid extends GameRoomBase {
         int[] buf = new int[mainc + sidec];
         for (int i = 0; i < buf.length; i++) {
             buf[i] = body.getInt();
+        }
+        if (PreReleaseCodes.ON) {
+            // 对局里每张卡只有一个卡号，发给它时再换回去，见 HostCodes
+            CardCodes cards = cardCodes();
+            List<Integer> sent = new ArrayList<>();
+            for (int i = 0; i < buf.length; i++) {
+                sent.add(buf[i]);
+                buf[i] = cards.inDuel(buf[i]);
+            }
+            dp.roomCodes = cards;
+            // 纯单人的几份卡组共用一条连接，且客户端就是本机，卡库相同，不必翻译
+            dp.cardCodes = soloMode ? HostCodes.NONE : HostCodes.sentAs(cards, sent);
         }
         // Solo mode: decks fill seats in submission order 0..required-1 (TAG=4, else 2).
         int targetSlot = soloMode ? (duelCount > 0 ? soloSideCount : soloDeckCount) : dp.type;

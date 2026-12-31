@@ -642,6 +642,48 @@ void saveSetting(ANDROID_APP app, const char* key, const char* value) {
 	app->activity->vm->DetachCurrentThread();
 }
 
+std::vector<int> cardCodes(ANDROID_APP app, const char* request, const char* server, const std::vector<int>& values) {
+	std::vector<int> ret;
+	if (!app || !app->activity || !app->activity->vm)
+		return ret;
+	JNIEnv* jni = nullptr;
+	app->activity->vm->AttachCurrentThread(&jni, NULL);
+	if (!jni)
+		return ret;
+	// Retrieves NativeActivity.
+	jobject lNativeActivity = app->activity->clazz;
+	jclass ClassNativeActivity = jni->GetObjectClass(lNativeActivity);
+	jmethodID MethodGetApp = jni->GetMethodID(ClassNativeActivity,
+			"getApplication", "()Landroid/app/Application;");
+	jobject application = jni->CallObjectMethod(lNativeActivity, MethodGetApp);
+	jclass classApp = jni->GetObjectClass(application);
+	jmethodID method = jni->GetMethodID(classApp, "cardCodes",
+			"(Ljava/lang/String;Ljava/lang/String;[I)[I");
+	jstring requestString = jni->NewStringUTF(request);
+	jstring serverString = jni->NewStringUTF(server);
+	jintArray valueArray = jni->NewIntArray((jsize)values.size());
+	jni->SetIntArrayRegion(valueArray, 0, (jsize)values.size(), values.data());
+	jintArray result = (jintArray) jni->CallObjectMethod(application, method,
+			requestString, serverString, valueArray);
+	if (jni->ExceptionCheck()) {
+		jni->ExceptionDescribe();
+		jni->ExceptionClear();
+	} else if (result) {
+		ret.resize(jni->GetArrayLength(result));
+		jni->GetIntArrayRegion(result, 0, (jsize)ret.size(), ret.data());
+	}
+	if (result)
+		jni->DeleteLocalRef(result);
+	jni->DeleteLocalRef(valueArray);
+	jni->DeleteLocalRef(serverString);
+	jni->DeleteLocalRef(requestString);
+	jni->DeleteLocalRef(classApp);
+	jni->DeleteLocalRef(application);
+	jni->DeleteLocalRef(ClassNativeActivity);
+	app->activity->vm->DetachCurrentThread();
+	return ret;
+}
+
 bool perfromTrick(ANDROID_APP app) {
 	bool ret = true;
 	if (!app || !app->activity || !app->activity->vm)

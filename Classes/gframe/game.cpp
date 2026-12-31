@@ -4,6 +4,7 @@
 #include "file_system.h"
 #include "image_manager.h"
 #include "data_manager.h"
+#include "card_codes.h"
 #include "deck_manager.h"
 #include "materials.h"
 #include "duelclient.h"
@@ -444,6 +445,7 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
     deckManager.LoadLFListFromLocal(options);
     // 加载扩展卡包（其散文件中的 strings/lflist 为最高优先级）
     LoadExpansions();
+    CardCodes::Load();
     deckManager.FinishLFListLoad();
 	if(gameConf.default_lflist >= (int)deckManager._lfList.size() || gameConf.default_lflist < 0)
 		gameConf.default_lflist = 0;

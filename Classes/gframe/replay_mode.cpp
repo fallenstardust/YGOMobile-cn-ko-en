@@ -1,7 +1,9 @@
+#include <cstring>
 #include <random>
 #include <thread>
 #include <vector>
 #include "replay_mode.h"
+#include "card_codes.h"
 #include "duelclient.h"
 #include "game.h"
 #include "data_manager.h"
@@ -23,6 +25,8 @@ namespace {
 	int skip_turn{};
 	int current_step{};
 	int skip_step{};
+	/** 刚读出的应答是宣言卡片时的卡号，否则为 0 */
+	uint32_t declared_card{};
 
 	inline void ReloadLocation(int player, int location, int flag, std::vector<unsigned char>& queryBuffer) {
 		query_field_card(pduel, player, location, flag, queryBuffer.data(), 0);
@@ -62,8 +66,12 @@ void ReplayMode::Pause(bool is_pause, bool is_step) {
 bool ReplayMode::ReadReplayResponse() {
 	unsigned char resp[SIZE_RETURN_VALUE];
 	bool result = cur_replay.ReadNextResponse(resp);
-	if(result)
+	declared_card = 0;
+	if(result) {
+		if(mainGame->dInfo.curMsg == MSG_ANNOUNCE_CARD)
+			std::memcpy(&declared_card, resp, sizeof declared_card);
 		set_responseb(pduel, resp);
+	}
 	return result;
 }
 void ReplayMode::ReplayThread() {
@@ -190,7 +198,14 @@ bool ReplayMode::StartDuel() {
 	myswprintf(mainGame->dInfo.strLP[0], L"%d", mainGame->dInfo.lp[0]);
 	myswprintf(mainGame->dInfo.strLP[1], L"%d", mainGame->dInfo.lp[1]);
 	mainGame->dInfo.turn = 0;
+	declared_card = 0;
 	if(!(rh.flag & REPLAY_SINGLE_MODE)) {
+		for (auto& deck : cur_replay.decks) {
+			for (auto& code : deck.main)
+				code = CardCodes::Known(code);
+			for (auto& code : deck.extra)
+				code = CardCodes::Known(code);
+		}
 		if(!(rh.flag & REPLAY_TAG)) {
 			for (int i = 0; i < 2; ++i) {
 				for (const auto& code : cur_replay.decks[i].main)
@@ -311,6 +326,15 @@ bool ReplayMode::ReplayAnalyze(unsigned char* msg, unsigned int len) {
 		mainGame->dInfo.curMsg = BufferIO::Read<uint8_t>(pbuf);
 		switch (mainGame->dInfo.curMsg) {
 		case MSG_RETRY: {
+			// 录像中宣言的卡号本机没有：同一张卡有另一个卡号时换它再答，每次宣言只换一次
+			auto other = declared_card ? CardCodes::Other(declared_card) : 0;
+			declared_card = 0;
+			if(other) {
+				unsigned char resp[SIZE_RETURN_VALUE]{};
+				std::memcpy(resp, &other, sizeof other);
+				set_responseb(pduel, resp);
+				return true;
+			}
 			if(mainGame->dInfo.isReplaySkiping) {
 				mainGame->dInfo.isReplaySkiping = false;
 				mainGame->dField.RefreshAllCards();

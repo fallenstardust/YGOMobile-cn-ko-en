@@ -4,6 +4,7 @@
 #include "file_system.h"
 #include "netserver.h"
 #include "duelclient.h"
+#include "card_codes.h"
 #include "deck_manager.h"
 #include "replay_mode.h"
 #include "single_mode.h"
@@ -252,6 +253,7 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 				break;
 			}
 			case BUTTON_HP_NOTREADY: {
+				CardCodes::NotReady();
 				DuelClient::SendPacketToServer(CTOS_HS_NOTREADY);
                 mainGame->HideElement(mainGame->wDeckManage);
 				mainGame->cbCategorySelect->setEnabled(true);
@@ -725,6 +727,7 @@ bool MenuHandler::OnEvent(const irr::SEvent& event) {
 					mainGame->cbDeckSelect->setEnabled(false);
                     mainGame->btnHostDeckSelect->setEnabled(false);
 				} else {
+					CardCodes::NotReady();
 					DuelClient::SendPacketToServer(CTOS_HS_NOTREADY);
 					mainGame->cbCategorySelect->setEnabled(true);
 					mainGame->cbDeckSelect->setEnabled(true);

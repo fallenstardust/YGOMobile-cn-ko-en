@@ -26,15 +26,19 @@ import androidx.core.content.ContextCompat;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import cn.garymb.ygomobile.YGOProActivity;
 import cn.garymb.ygomobile.audio.SoundManager;
 import cn.garymb.ygomobile.lite.R;
 import cn.garymb.ygomobile.utils.DraggablePopupHelper;
 import cn.garymb.ygomobile.utils.ImeDialogLift;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import ocgcore.CardManager;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -106,9 +110,10 @@ public class AnnounceCardDialog {
         if (current != null) current.dismiss();
         AnnounceCardDialog dialog = new AnnounceCardDialog(activity);
         current = dialog;
+        dialog.apart = activity.getEngine().isSingleMode;
         dialog.setTitle(selectTitleText(activity, 564, "宣言卡片"))
                 .setOpcodes(opcodes)
-                .setOnCardDeclaredListener(activity::sendResponseInt)
+                .setOnCardDeclaredListener(code -> activity.getEngine().sendDeclaredCard(code))
                 .setOnDismissListener(() -> current = null);
         dialog.show();
     }
@@ -306,6 +311,9 @@ public class AnnounceCardDialog {
         int tryCode = parseVal(pname);
         if (tryCode > 0) {
             Card cd = cardManager.getAllCards().get(tryCode);
+            if (cd != null && !apart && PreReleaseCodes.isTwin(cd)) {
+                cd = cardManager.getAllCards().get(cd.Alias);
+            }
             if (cd != null && isDeclarable(cd)) {
                 results.add(cd);
                 // 单结果自动选中：输入卡号后直接点「确定」即可完成宣言（确定键未选卡时禁用，
@@ -322,18 +330,12 @@ public class AnnounceCardDialog {
         android.util.SparseArray<Card> all = cardManager.getAllCards();
         for (int i = 0; i < all.size(); i++) {
             Card cd = all.valueAt(i);
-            if (cd.Alias != 0) continue;
-            boolean nameHit = lower.isEmpty() || cd.containsName(lower);
-            boolean setHit = false;
-            if (!nameHit && !setCodes.isEmpty()) {
-                for (long sc : setCodes) {
-                    if (cardHasSetCode(cd, sc)) {
-                        setHit = true;
-                        break;
-                    }
-                }
+            if (isAlias(cd)) continue;
+            boolean hit = matches(cd, lower, setCodes);
+            for (Card twin : twinsOf(cd)) {
+                hit |= matches(twin, lower, setCodes);
             }
-            if ((nameHit || setHit) && isDeclarable(cd)) {
+            if (hit && isDeclarable(cd)) {
                 if ((cd.Name != null && cd.Name.equals(pname)) || cd.Code == tryCode) {
                     results.add(0, cd);
                 } else {
@@ -347,6 +349,42 @@ public class AnnounceCardDialog {
             btnOk.setEnabled(true);
         }
         adapter.notifyDataSetChanged();
+    }
+
+    /** 卡名包含输入文本，或属于名称包含它的系列 */
+    private static boolean matches(Card cd, String lower, List<Long> setCodes) {
+        if (lower.isEmpty() || cd.containsName(lower)) return true;
+        for (long sc : setCodes) {
+            if (cardHasSetCode(cd, sc)) return true;
+        }
+        return false;
+    }
+
+    /** 正式卡 -> 卡库中它的先行卡：两者是同一张卡，列表中只显示正式卡，服务器按先行卡的卡号或系列询问时也列出它 */
+    private Map<Integer, List<Card>> twins;
+
+    /** 残局：脚本里写的可能是任一个卡号，本机引擎视为两张卡，故两个都列出，由玩家选 */
+    private boolean apart;
+
+    /** 不列出的同名卡 */
+    private boolean isAlias(Card cd) {
+        return cd.Alias != 0 && !(apart && PreReleaseCodes.isTwin(cd));
+    }
+
+    private List<Card> twinsOf(Card cd) {
+        if (apart) return Collections.emptyList();
+        if (twins == null) {
+            twins = new HashMap<>();
+            android.util.SparseArray<Card> all = DataManager.get().getCardManager().getAllCards();
+            for (int code : PreReleaseCodes.get().both().keySet()) {
+                Card twin = all.get(code);
+                if (twin != null && PreReleaseCodes.isTwin(twin)) {
+                    twins.computeIfAbsent(twin.Alias, k -> new ArrayList<>()).add(twin);
+                }
+            }
+        }
+        List<Card> result = twins.get(cd.Code);
+        return result == null ? Collections.emptyList() : result;
     }
 
     /** 对齐 BufferIO::GetVal：十进制或 0x 前缀十六进制转卡号，失败返回 0 */
@@ -381,7 +419,15 @@ public class AnnounceCardDialog {
      * 须出现在 second_code 映射中才可宣言。
      */
     private boolean isDeclarable(Card cd) {
-        if (cd.Alias != 0) return false;
+        if (isAlias(cd)) return false;
+        if (fitsOpcodes(cd)) return true;
+        for (Card twin : twinsOf(cd)) {
+            if (fitsOpcodes(twin)) return true;
+        }
+        return false;
+    }
+
+    private boolean fitsOpcodes(Card cd) {
         Deque<Integer> stack = new ArrayDeque<>();
         for (int op : opcodes) {
             switch (op) {

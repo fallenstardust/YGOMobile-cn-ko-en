@@ -23,6 +23,7 @@ import cn.garymb.ygomobile.ui.cards.deck.DeckItemType;
 import cn.garymb.ygomobile.ui.cards.deck.DeckUtils;
 import cn.garymb.ygomobile.utils.DeckUtil;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import cn.hutool.core.util.ArrayUtil;
 import ocgcore.data.Card;
 
@@ -149,7 +150,6 @@ public class DeckLoader {
         }
         DeckInfo deckInfo = new DeckInfo();
         SparseArray<Card> tmp = cardLoader.readCards(deck.getMainlist(), true);
-        int code;
         isChanged = false;
         if (deck.deckId != null)
             deckInfo.setDeckId(deck.deckId);
@@ -157,17 +157,7 @@ public class DeckLoader {
             deckInfo.setUserId(deck.userId);
         for (Integer id : deck.getMainlist()) {
             if (tmp.get(id) != null) {
-                if (released_code_list.contains(tmp.get(id).getCode())) {//先查看id对应的卡片密码是否在正式数组中存在
-                    code = pre_code_list.get(released_code_list.indexOf(tmp.get(id).getCode()));//替换成对应先行数组里的code
-                    if (cardLoader.readAllCardCodes().get(code) != null) {//万一他还没下载扩展卡包就不执行否则会空指错误
-                        tmp.set(id, cardLoader.readAllCardCodes().get(code));
-                    }
-                }//执行完后变成先行密码，如果constants对照表里存在该密码，则如下又转换一次，确保正式更新后不会出错，最好发布app后必须及时更新在线对照表
-                if (ArrayUtil.contains(oldIDsArray, tmp.get(id).getCode())) {
-                    code = ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, tmp.get(id).getCode()));
-                    tmp.set(id, cardLoader.readAllCardCodes().get(code));
-                    isChanged = true;
-                }
+                tmp.set(id, knownCard(cardLoader, tmp.get(id)));
                 deckInfo.addMainCards(id, tmp.get(id), type == DeckItemType.Pack);
             } else {
                 Log.w("deckreader", "Card is unexpectedly null for id: " + id);
@@ -177,17 +167,7 @@ public class DeckLoader {
         tmp = cardLoader.readCards(deck.getExtraList(), true);
         for (Integer id : deck.getExtraList()) {
             if (tmp.get(id) != null) {
-                if (released_code_list.contains(tmp.get(id).getCode())) {
-                    code = pre_code_list.get(released_code_list.indexOf(tmp.get(id).getCode()));
-                    if (cardLoader.readAllCardCodes().get(code) != null) {
-                        tmp.set(id, cardLoader.readAllCardCodes().get(code));
-                    }
-                }
-                if (ArrayUtil.contains(oldIDsArray, tmp.get(id).getCode())) {
-                    code = ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, tmp.get(id).getCode()));
-                    tmp.set(id, cardLoader.readAllCardCodes().get(code));
-                    isChanged = true;
-                }
+                tmp.set(id, knownCard(cardLoader, tmp.get(id)));
                 deckInfo.addExtraCards(tmp.get(id));
             } else {
                 Log.w("deckreader", "Card is unexpectedly null for id: " + id);
@@ -197,17 +177,7 @@ public class DeckLoader {
 //        Log.i("kk", "desk:" + tmp.size()+"/"+side.size());
         for (Integer id : deck.getSideList()) {
             if (tmp.get(id) != null) {
-                if (released_code_list.contains(tmp.get(id).getCode())) {
-                    code = pre_code_list.get(released_code_list.indexOf(tmp.get(id).getCode()));
-                    if (cardLoader.readAllCardCodes().get(code) != null) {
-                        tmp.set(id, cardLoader.readAllCardCodes().get(code));
-                    }
-                }
-                if (ArrayUtil.contains(oldIDsArray, tmp.get(id).getCode())) {
-                    code = ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, tmp.get(id).getCode()));
-                    tmp.set(id, cardLoader.readAllCardCodes().get(code));
-                    isChanged = true;
-                }
+                tmp.set(id, knownCard(cardLoader, tmp.get(id)));
                 deckInfo.addSideCards(tmp.get(id));
             } else {
                 Log.w("deckreader", "Card is unexpectedly null for id: " + id);
@@ -216,5 +186,40 @@ public class DeckLoader {
         }
         //Log.w("deck.source", deckInfo.toLongString());
         return deckInfo;
+    }
+
+    /**
+     * 本机没有的卡，换成它的另一个卡号（先行号/正式号）的卡。本机有的卡原样保留：服务器认识的可能就是这个卡号。
+     * 先行卡已从本机移除、换成正式卡时，卡组文件随之回写。
+     */
+    private static Card knownCard(CardLoader cardLoader, Card card) {
+        if (!PreReleaseCodes.ON) {
+            return officialCard(cardLoader, card);
+        }
+        int code = PreReleaseCodes.known(card.Code);
+        if (code == card.Code) {
+            return card;
+        }
+        if (PreReleaseCodes.get().isTemporary(card.Code)) {
+            isChanged = true;
+        }
+        return cardLoader.readAllCardCodes().get(code);
+    }
+
+    /** 编译开关关闭时原来的单向换号：对照表中的先行卡一律换成正式卡 */
+    private static Card officialCard(CardLoader cardLoader, Card card) {
+        int code;
+        if (released_code_list.contains(card.getCode())) {//先查看id对应的卡片密码是否在正式数组中存在
+            code = pre_code_list.get(released_code_list.indexOf(card.getCode()));//替换成对应先行数组里的code
+            if (cardLoader.readAllCardCodes().get(code) != null) {//万一他还没下载扩展卡包就不执行否则会空指错误
+                card = cardLoader.readAllCardCodes().get(code);
+            }
+        }//执行完后变成先行密码，如果constants对照表里存在该密码，则如下又转换一次，确保正式更新后不会出错，最好发布app后必须及时更新在线对照表
+        if (ArrayUtil.contains(oldIDsArray, card.getCode())) {
+            code = ArrayUtil.get(newIDsArray, ArrayUtil.indexOf(oldIDsArray, card.getCode()));
+            card = cardLoader.readAllCardCodes().get(code);
+            isChanged = true;
+        }
+        return card;
     }
 }

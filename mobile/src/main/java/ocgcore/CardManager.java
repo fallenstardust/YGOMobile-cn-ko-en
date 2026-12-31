@@ -27,6 +27,7 @@ import cn.garymb.ygomobile.App;
 import cn.garymb.ygomobile.AppsSettings;
 import cn.garymb.ygomobile.Constants;
 import cn.garymb.ygomobile.utils.IOUtils;
+import cn.garymb.ygomobile.utils.PreReleaseCodes;
 import ocgcore.data.Card;
 
 
@@ -267,6 +268,9 @@ public class CardManager {
             cardDataHashMap = map;   // volatile 整表发布（与 getCard 同一把锁，发布后别名计算期间无并发写）
             cardSnapshot = snapshot;
             buildAliasCards();
+            // 在 buildAliasCards 之后：先行卡不是正式卡的异画，仍显示自己的卡号；
+            // 也须在快照之后：同名只用于界面与组卡，引擎/AI 用卡库原样的数据
+            PreReleaseCodes.nameCards(map);
         }
         return true;
     }
@@ -283,6 +287,11 @@ public class CardManager {
             map.put(part.keyAt(i), part.valueAt(i));
         }
         Log.i(TAG, "load " + count + " cdb:" + cdbFile);
+    }
+
+    /** 先行号对照表更新之后：它与卡库各自加载，先后不定 */
+    public synchronized void onPreReleaseCodes() {
+        PreReleaseCodes.nameCards(cardDataHashMap);
     }
 
     /**

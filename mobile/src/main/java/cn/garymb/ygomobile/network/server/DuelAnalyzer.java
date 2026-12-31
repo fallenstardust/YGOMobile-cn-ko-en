@@ -35,6 +35,9 @@ final class DuelAnalyzer extends DuelAnalyzerBase {
             if (!silent && isVisibleActionMsg(engType)) {
                 actionMsgSeq++;
             }
+            if (engType != EngineMessage.MSG_RETRY) {
+                cardAsked = engType == EngineMessage.MSG_ANNOUNCE_CARD;
+            }
             int player;
             int count;
             switch (engType) {

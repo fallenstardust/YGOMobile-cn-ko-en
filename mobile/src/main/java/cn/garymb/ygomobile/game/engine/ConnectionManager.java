@@ -629,6 +629,13 @@ public class ConnectionManager {
     private volatile String resumeHost;
     private volatile int resumePort;
     private volatile String resumePass = "";
+
+    /** 本次入房的服务器，「地址:端口」 */
+    String serverAddress() {
+        // 本机开房时 resumeHost 还是上一台服务器的
+        return isLocalHostedRoom() ? "127.0.0.1" : resumeHost + ":" + resumePort;
+    }
+
     /** 本轮重连的截止时间（超过即放弃）。 */
     private volatile long resumeDeadlineMs;
     /**
