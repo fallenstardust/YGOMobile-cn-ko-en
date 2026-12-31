@@ -144,54 +144,63 @@
     -->
     <script type="text/plain" class="log-source">
 ## 更新
-1. 更新 ygopro 内核；
-2. 2026.10 TCG 禁卡表；
-3.新增人机卡组：艮鬼、黑魔术师
-4.新卡包YAC1+1307+T1306+VJ
+1. 新增2027.1 OCG禁卡表；
+2. 新增亚马逊等人机卡组；
+3. 应用内更新支持增量补丁合成；
+4. 支持手动导入增量升级包；
+5. 核心数据与资源直读APK；
+6. 移除设置页重置资源按钮；
+
 ## 变更
-1. 新增原生 UI 游戏模式，可在我的设置中开启；
-（以下原生 UI 游戏模式增加的新功能）
-● 新增竖屏显示支持高刷屏幕（突破 60 帧）；
-● 人机模式支持 3 局、22 局游戏模式；修改基本分、起手和抽卡数；
-● 人机模式支持修改基本分、起手和抽卡数；
-● 人机列表增加收藏置顶功能；
-● 新增左右互博模式支持 3 局、22 局游戏模式；修改基本分、起手和抽卡数；
-● 人机模式、左右互博支持撤回上一步；
-● 房主可以直接点击 /ai 按钮并呼叫指定 ai 加房；
-● 录像机制改善，可脱离内核和脚本播放；
-● 录像支持保存聊天记录；
-● 录像支持自动替换先行卡为正式卡继续播放；
-● 新版录像依旧可在其他原版客户端上播放（包括自身旧版 ygopro）；
-● 新增持续适用中效果提示（包括自肃等誓约）；
-● 可操作卡片角上增加呼吸点动画（发动是绿色、其他蓝色）；
-● 卡片详情标记可发动与已发动效果段落；
-● 场上怪兽攻守根据表示形式放大对应数字；
-● 询问弹窗显示相关卡片图示和可连锁卡片图示；
-● 可开关召唤、盖放、灵摆发动前确认询问；
-● 可开关单独显示手卡灵摆刻度发动按钮；
-● 查看墓地、除外、额外等不会随着有操作自动关闭；
-● 决斗记录支持查看聊天记录和系统消息；
-● 实时更新查看墓地、除外、额外的卡片变动情况；
-● 卡组编辑支持长按批量与拖拽加卡、删除；
-● 观战可一键跳转当前；
-● 可左右互换「是/否」按钮；
-● 局内窗口全部支持最小化；
-● 决斗中停用聊天会同时开启关键词查卡功能；
-● 卡片详情增加关联卡片查看功能；
-● 卡组编辑支持批量选卡、拖拽和删除卡片，支持撤回、重做；
-● 3 局间更换副卡租支持多选批量拖拽更换；
-2. 卡片搜索、编辑卡组的搜索结果增加以下新功能：
-● 按卡片发售时间轴过滤搜索结果；
-● 搜索结果可切换宫格显示模式；
-● 可切换多种排序规则（时间、星数、攻击、守备、名称）；
-● 可从搜索结果按住拖拽卡片到卡组；
-● 选中卡片后，可拖拽或者点击垃圾桶图标删除卡片；
-3. 优化开局卡顿与卡图加载速度；
-4. 我的设置布局改为宫格式；
-5. 恢复机型调试群入口；
-6. 修正用异画卡 id 规定起源点数造成原画卡点数错误的问题；
-7. 修正一些情况下关键词记录列表错误停留在首页的问题；
-8. 修正开启起源点数模式后，用「上一次/下一次」撤回到关联卡片或高亮词的搜索结果时，开关被自动切回禁限常规模式的问题；
+1. 支持随机起手预览与重抽；
+2. 支持后攻抽1与指定起手人机；
+3. 服务器列表新增邀请码约战；
+4. 支持P2P邀请码直连；
+5. 创建主机可启用P2P复制邀请码；
+6. 查卡、卡组与关键词多语言搜索；
+7. 卡详支持六种语言标签切换；
+8. 对局中新增收藏卡按钮；
+9. 切换收藏不再收起结果抽屉；
+10. 新游戏UIygo卡组编辑以下改动
+● 搜索结果改为右缘抽屉；
+● 拖卡离开卡组区即可删除；
+● 长按滑动可批量选中路径卡片；
+● 多选拖出卡组区可整组删除；
+● 横竖屏切换保留搜索与另存；
+11. 竖屏卡组编辑外部打开卡组先确认未存修改；
+12. 优化场上滑动浏览与过渡动画；
+13. 持续适用面板支持宫格切换；
+14. 强制连锁改为简洁确认提示；
+15. 左右互博新增不显示对方卡信息；
+16. 萌卡观战列表支持手动自动刷新；
+17. 录像支持多选分享与删除；
+18. 登录萌卡账号后自动登录聊天室；
+19. 优化/ai呼叫匹配与人机对话；
+20. 萌卡聊天室提升重连稳定；
+21. 非arm64部分设备强制适用新游戏UI；
+22. 选头像卡背背景图片升级选择器和裁剪；
+23. 提升切换首选语言的速度并不用重启；
+24. P2选择卡组不再保存选择记录；
+
+## 修复
+1. 修复禁卡表保存与被覆盖问题；
+2. 区分跟随最新与手动固定自定禁卡表；
+3. 修复上级召唤完成按钮不显示；
+4. 修复联机等待误显昵称与卡死；
+5. 转让房主自动取消自身准备；
+6. 防止选卡弹窗连点重复应答；
+7. 修复场地背景开关无法关闭；
+8. 修复盖放魔陷与特效不显示；
+9. 修复回卡组动画起点错误；
+10. 修复真印寂血残局宣言卡死；
+11. 修复观战聊天重复与旋转回显；
+12. 修复录像查看卡组只显示全部卡；
+13. 高清卡图统一存根pics目录；
+14. 修复扩展变更后卡图不刷新；
+15. 修复资源清理误删文件字体；
+16. 修复卡组备份丢失与恢复异常；
+17. 修复在线备份与分类同步残留；
+18. 修复服务器为空崩溃等问题。
     </script>
 </section>
 
@@ -226,54 +235,63 @@
     -->
     <script type="text/plain" class="log-source">
 ## Update
-1. Updated the ygopro core;
-2. October 2026 TCG forbidden / limited list;
-3. New bot decks: Ashtra, Dark Magician
+1. 2027.1 OCG banlist;
+2. New Amazoness bot decks;
+3. Incremental update patching;
+4. Manual ymp pack import;
+5. Core files read from APK;
+6. Removed reset-res button;
 
 ## Changes
-1. Added the native UI game mode, which can be enabled in My Settings;
-(New features added by the native UI game mode below)
-● Added portrait display support for high refresh rate screens (beyond 60 FPS);
-● Bot mode supports 3-duel and 22-duel matches; adjustable starting LP, starting hand and draw count;
-● Bot mode supports adjusting starting LP, starting hand and draw count;
-● Added favorites and pin-to-top to the bot list;
-● Added the left/right hand mode with 3-duel and 22-duel matches; adjustable starting LP, starting hand and draw count;
-● Bot mode and left/right hand mode support undoing the previous step;
-● The host can directly tap the /ai button and call a specified AI to join the room;
-● Improved replay system, replays can be played without the core and scripts;
-● Replays can save chat logs;
-● Replays automatically replace pre-release cards with official cards and continue playing;
-● New replays can still be played on other original clients (including older ygopro versions);
-● Added prompts for continuously applied effects (including self-restrictions and other pledges);
-● Added breathing dot animation at the corner of actionable cards (green for activation, blue for others);
-● Card details now mark activatable and activated effect paragraphs;
-● Monster ATK/DEF on the field are enlarged according to battle position;
-● Confirmation dialogs show the related card image and cards that can be chained;
-● Added toggles for confirmation prompts before Summon, Set and Pendulum activation;
-● Added a toggle to show a separate Pendulum Scale activation button in hand;
-● Viewing Graveyard, Banished and Extra Deck no longer closes automatically when you perform an action;
-● Duel log supports viewing chat logs and system messages;
-● Real-time updates of card changes in Graveyard, Banished and Extra Deck;
-● Deck editing supports long-press multi-select and drag to add or remove cards;
-● Spectating supports one-tap jump to the current state;
-● "Yes/No" buttons can be swapped left and right;
-● All in-duel windows can be minimized;
-● Disabling chat during a duel also enables keyword card search;
-● Card details add a related-card view;
-● Deck editing supports batch selection, dragging and deleting cards, with undo and redo;
-● Side Deck changes between matches support multi-select batch drag replacement;
-2. Card search and deck editing search results gain the following new features:
-● Filter search results by card release timeline;
-● Switch search results to grid display;
-● Switch between multiple sort rules (date, level, ATK, DEF, name);
-● Press and drag cards from search results into the deck;
-● After selecting cards, drag them or tap the trash icon to delete them;
-3. Optimized start-of-duel lag and card image loading speed;
-4. My Settings layout changed to a grid layout;
-5. Restored the device debugging group entry;
-6. Fixed an issue where using an alternate art card id to set Genesis points caused incorrect points on the original art card;
-7. Fixed an issue where the keyword history list sometimes stayed on the home page by mistake;
-8. Fixed an issue where, after enabling Genesis points mode, using "Previous/Next" to go back to related cards or highlighted keyword search results automatically switched the toggle back to the regular banlist mode;
+1. Preview and redraw hands;
+2. Second-turn draw, fixed hand;
+3. P2P invite in server list;
+4. Direct P2P invite link;
+5. Host P2P and copy code;
+6. Multilingual card search;
+7. Six language tabs in details;
+8. Favorite button in duels;
+9. Fav toggle keeps panel open;
+10. New Game UI deck editor:
+● Right-edge results drawer;
+● Drag out of deck to delete;
+● Slide to multi-select cards;
+● Drag group out to delete all;
+● Rotation keeps search inputs;
+11. Confirm unsaved external ydk;
+12. Smoother field browse and FX;
+13. Grid view for active effects;
+14. Simpler forced chain prompt;
+15. Self-play hide info option;
+16. Spectator manual/auto refresh;
+17. Batch replay share and delete;
+18. Auto login MoHuKa chat room;
+19. Better /ai bot matching;
+20. MoHuKa chat reconnect boost;
+21. Forced new UI on non-arm64;
+22. New image picker and crop;
+23. Quick lang switch, no restart;
+24. P2 deck pick not saved;
+
+## Fixes
+1. Banlist save and overwrite;
+2. Follow latest or pin custom;
+3. Tribute finish button;
+4. Room nickname and freeze;
+5. Host transfer clears ready;
+6. Multi-tap duplicate responses;
+7. Field background switch;
+8. Set S/T and specFX visuals;
+9. Deck return animation start;
+10. Scenario declare freeze;
+11. Spectator chat and rotation;
+12. Replay deck shows remaining;
+13. HD images in root pics;
+14. Refresh card art on expansion;
+15. Cleanup deleting fonts/files;
+16. Deck backup and restore loss;
+17. Online backup sync issues;
+18. Empty server list crash.
     </script>
 </section>
 
@@ -307,54 +325,63 @@
     -->
     <script type="text/plain" class="log-source">
 ## 更新
-1. ygopro コアを更新；
-2. 2026.10 TCG リミットレギュレーション；
-3. 新しい BOT デッキ：艮鬼（Ashtra）、ブラック・マジシャンを追加
+1. 2027.1 OCG禁限リスト追加；
+2. アマゾネス等Bot追加；
+3. 差分パッチ更新と合成対応；
+4. ymp手動読み込み対応；
+5. コアデータをAPKから直読み；
+6. リソースリセット削除；
 
 ## 変更
-1. ネイティブ UI ゲームモードを追加（「マイ設定」で有効化可能）；
-（以下はネイティブ UI ゲームモードで追加された新機能）
-● 縦画面表示で高リフレッシュレート画面に対応（60 フレームを突破）；
-● BOT モードで 3 戦、22 戦のゲームモードに対応；初期ライフ、初期手札、ドロー枚数を変更可能；
-● BOT モードで初期ライフ、初期手札、ドロー枚数を変更可能；
-● BOT リストにお気に入り・ピン留め機能を追加；
-● 左右互闘モードで 3 戦、22 戦のゲームモードに対応；初期ライフ、初期手札、ドロー枚数を変更可能；
-● BOT モード、左右互闘モードで一手戻しに対応；
-● ホストは /ai ボタンを直接押して指定した AI を部屋に呼べる；
-● リプレイ機構を改善し、コアやスクリプトなしで再生可能；
-● リプレイでチャットログを保存可能；
-● リプレイで先行カードを正式カードに自動置換して再生を継続；
-● 新形式のリプレイは他のオリジナルクライアント（旧バージョンの ygopro を含む）でも再生可能；
-● 持続適用中の効果（自粛などの誓約を含む）の表示を追加；
-● 操作可能なカードの角に呼吸するドットのアニメーションを追加（発動は緑、その他は青）；
-● カード詳細で発動可能・発動済みの効果段落を表示；
-● フィールドのモンスターの攻守を表示形式に応じて拡大表示；
-● 確認ダイアログに関連カードの画像とチェーン可能なカードの画像を表示；
-● 召喚・セット・ペンデュラム発動前の確認ダイアログをオン/オフ可能；
-● 手札のペンデュラムスケール発動ボタンを単独表示するかオン/オフ可能；
-● 墓地・除外・エクストラの表示は操作しても自動で閉じない；
-● デュエルログでチャットログとシステムメッセージを表示可能；
-● 墓地・除外・エクストラのカードの変動をリアルタイムに更新；
-● デッキ編集で長押しによる一括選択とドラッグでのカード追加・削除に対応；
-● 観戦時にワンタップで現在の状況へジャンプ可能；
-● 「はい/いいえ」ボタンを左右入れ替え可能；
-● デュエル中のウィンドウをすべて最小化可能；
-● デュエル中にチャットを無効化すると同時にキーワードカード検索を有効化；
-● カード詳細に関連カードの表示機能を追加；
-● デッキ編集でカードの一括選択、ドラッグ、削除に対応し、元に戻す・やり直しに対応；
-● 3 戦の間のサイドチェンジを複数選択して一括ドラッグで交換可能；
-2. カード検索・デッキ編集の検索結果に以下の新機能を追加：
-● カードの発売日タイムラインで検索結果を絞り込み；
-● 検索結果をグリッド表示に切り替え可能；
-● 複数の並び替えルール（日時、レベル、攻撃力、守備力、名前）を切り替え可能；
-● 検索結果からカードを押したままドラッグしてデッキへ；
-● カードを選択後、ドラッグまたはゴミ箱アイコンをタップして削除；
-3. デュエル開始時のカクつきとカード画像の読み込み速度を最適化；
-4. 「マイ設定」のレイアウトをグリッド形式に変更；
-5. 機種デバッググループの入口を復活；
-6. 異画カードの ID で起源点数を指定すると元絵カードの点数が誤る問題を修正；
-7. 一部の状況でキーワード履歴リストが誤ってホームページに留まる問題を修正；
-8. 起源点数モードを有効にした後、「前へ/次へ」で関連カードやハイライトキーワードの検索結果に戻ると、スイッチが自動的に制限カード通常モードへ切り替わる問題を修正；
+1. 初手プレビューと引き直し；
+2. 後攻ドローと指定初手Bot；
+3. サーバーに招待コード対戦追加；
+4. P2P招待コード直結；
+5. ホストP2Pとコード共有；
+6. 多言語カード検索に対応；
+7. カード詳細に6言語タブ；
+8. 対戦中にお気に入りボタン追加；
+9. 切替で結果ドロワーを閉じない；
+10. 新ゲームUIのデッキ編集変更点：
+● 結果は右端ドロワーに；
+● デッキ外ドラッグで削除；
+● スライドで経路を複数選択；
+● グループごと外へドラッグ削除；
+● 回転で検索・保存名を保持；
+11. 外部ydk読込時に未保存確認；
+12. 場のスライド閲覧と演出改善；
+13. 適用中効果をグリッド表示；
+14. 強制チェーンを確認表示に簡略；
+15. セルフ対戦で相手情報非表示；
+16. 萌卡観戦リストの手動・自動更新；
+17. リプレイの一括共有・削除；
+18. 萌卡ログインでチャット自動入室；
+19. /aiのBot照合と会話改善；
+20. 萌卡チャット再接続を強化；
+21. 非arm64機種で新UI強制有効；
+22. 画像選択と切抜きを強化；
+23. 優先言語切替高速化・再起動不要；
+24. P2デッキ選択を履歴に残さない；
+
+## 修正
+1. 禁限リストの保存と上書き；
+2. 最新追従と手動固定カスタム区別；
+3. アドバンス完了ボタン非表示；
+4. 待機画面の名前誤表示・固まり；
+5. ホスト移譲時に準備解除；
+6. 連打による二重応答を防止；
+7. フィールド背景OFF不具合；
+8. セット魔罠とspecFX表示；
+9. デッキ戻り演出の起点修正；
+10. 真印寂血の宣言フリーズ修正；
+11. 観戦チャット重複と回転復元；
+12. リプレイは残りデッキ表示；
+13. 高画質カードをpicsへ統一；
+14. 拡張変更後のカード画像更新；
+15. フォント等の誤削除を修正；
+16. バックアップ欠損と復元異常；
+17. オンライン同期と削除残留；
+18. サーバー空クラッシュ等修正。
     </script>
 </section>
 
@@ -388,54 +415,63 @@
     -->
     <script type="text/plain" class="log-source">
 ## 업데이트
-1. ygopro 코어 업데이트;
-2. 2026.10 TCG 금제 리스트;
-3. 신규 봇 덱: 艮鬼(Ashtra), 블랙 매지션
+1. 2027.1 OCG 금제 추가;
+2. 아마조네스 등 봇 추가;
+3. 차등 패치 업데이트 합성 지원;
+4. ymp 수동 가져오기 지원;
+5. 핵심 데이터 APK 직접 읽기;
+6. 리소스 초기화 버튼 제거;
 
 ## 변경
-1. 네이티브 UI 게임 모드 추가, '내 설정'에서 활성화 가능;
-(아래는 네이티브 UI 게임 모드에서 추가된 신규 기능)
-● 세로 화면 표시로 고주사율 화면 지원(60프레임 돌파);
-● 봇 모드에서 3판, 22판 게임 모드 지원; 초기 LP, 초기 패, 드로우 수 변경 가능;
-● 봇 모드에서 초기 LP, 초기 패, 드로우 수 변경 지원;
-● 봇 목록에 즐겨찾기 및 상단 고정 기능 추가;
-● 좌우 대전 모드에서 3판, 22판 게임 모드 지원; 초기 LP, 초기 패, 드로우 수 변경 가능;
-● 봇 모드, 좌우 대전 모드에서 한 단계 되돌리기 지원;
-● 방장이 /ai 버튼을 직접 눌러 지정한 AI를 방에 초대 가능;
-● 리플레이 구조 개선, 코어와 스크립트 없이 재생 가능;
-● 리플레이에서 채팅 기록 저장 지원;
-● 리플레이에서 선행 카드를 정식 카드로 자동 교체하여 계속 재생;
-● 새 리플레이는 다른 원본 클라이언트(자체 구버전 ygopro 포함)에서도 재생 가능;
-● 지속 적용 중인 효과(자숙 등 맹세 포함) 표시 추가;
-● 조작 가능한 카드 모서리에 숨쉬는 점 애니메이션 추가(발동은 녹색, 그 외는 파란색);
-● 카드 상세에서 발동 가능/발동 완료 효과 문단 표시;
-● 필드 몬스터의 공수 표시를 표시 형식에 따라 확대;
-● 확인 팝업에 관련 카드 이미지와 체인 가능 카드 이미지 표시;
-● 일반 소환/세트/펜듈럼 발동 전 확인 팝업을 켜고 끌 수 있음;
-● 패의 펜듈럼 스케일 발동 버튼을 따로 표시할지 켜고 끌 수 있음;
-● 묘지/제외/엑스트라 보기는 조작해도 자동으로 닫히지 않음;
-● 듀얼 기록에서 채팅 기록과 시스템 메시지 확인 지원;
-● 묘지/제외/엑스트라의 카드 변동 상황 실시간 업데이트;
-● 덱 편집에서 길게 눌러 일괄 선택 및 드래그로 카드 추가/삭제 지원;
-● 관전 시 원터치로 현재 시점으로 이동 가능;
-● '예/아니오' 버튼을 좌우로 교체 가능;
-● 듀얼 중 모든 창 최소화 지원;
-● 듀얼 중 채팅 비활성화 시 키워드 카드 검색 동시 활성화;
-● 카드 상세에 관련 카드 보기 기능 추가;
-● 덱 편집에서 카드 일괄 선택, 드래그, 삭제 지원 및 실행 취소/다시 실행 지원;
-● 3판 사이 사이드 덱 교체를 다중 선택 후 일괄 드래그로 교체 지원;
-2. 카드 검색, 덱 편집 검색 결과에 다음 신규 기능 추가:
-● 카드 발매 시점 타임라인으로 검색 결과 필터링;
-● 검색 결과를 격자 보기 모드로 전환;
-● 여러 정렬 규칙 전환(시간, 레벨, 공격력, 수비력, 이름);
-● 검색 결과에서 카드를 길게 눌러 덱으로 드래그;
-● 카드 선택 후 드래그하거나 휴지통 아이콘을 눌러 삭제;
-3. 듀얼 시작 시 끊김과 카드 이미지 로딩 속도 최적화;
-4. '내 설정' 레이아웃을 격자 형식으로 변경;
-5. 기종 디버그 그룹 입구 복구;
-6. 이형 카드 id로 기원제식 포인트를 지정할 때 원화 카드 포인트가 잘못되는 문제 수정;
-7. 일부 상황에서 키워드 기록 목록이 잘못 홈 화면에 머무는 문제 수정;
-8. 기원제식 모드를 켠 후 '이전/다음'으로 관련 카드나 하이라이트 키워드 검색 결과로 되돌아갈 때 스위치가 자동으로 금제 일반 모드로 전환되는 문제 수정;
+1. 초수 미리보기와 다시 뽑기;
+2. 후공 드로우와 지정 패 봇;
+3. 서버 목록에 초대 코드 대전;
+4. P2P 초대 코드 직접 연결;
+5. 호스트 P2P와 코드 복사;
+6. 다국어 카드 검색 지원;
+7. 카드 상세에 6개 언어 탭;
+8. 대전 중 즐겨찾기 버튼 추가;
+9. 전환 시 서랍이 접히지 않음;
+10. 새 게임 UI 덱 편집 변경:
+● 결과를 우측 서랍으로;
+● 덱 영역 밖 드래그 삭제;
+● 슬라이드로 경로 다중 선택;
+● 묶음을 밖으로 끌어 일괄 삭제;
+● 회전 시 검색·저장명 유지;
+11. 외부 ydk 열기 전 미저장 확인;
+12. 필드 브라우즈와 이동 연출 개선;
+13. 지속 효과 패널 격자 전환;
+14. 강제 체인을 간단한 확인으로;
+15. 셀프 대전 상대 정보 숨김;
+16. 萌卡 관전 목록 수동·자동 갱신;
+17. 리플레이 일괄 공유·삭제;
+18. 萌卡 로그인 시 채팅 자동 접속;
+19. /ai 봇 매칭과 대사 개선;
+20. 萌卡 채팅 재접속 안정성 향상;
+21. 비arm64 기기에 새 UI 강제 적용;
+22. 이미지 선택과 자르기 개선;
+23. 선호 언어 전환 빠르게·재시작 없음;
+24. P2 덱 선택 기록 저장 안 함;
+
+## 수정
+1. 금제리스트 저장과 덮어쓰기;
+2. 최신 추종과 수동 고정 구분;
+3. 어드밴스 완료 버튼 누락;
+4. 대기 화면 닉네임 오류와 멈춤;
+5. 호스트 이전 시 준비 해제;
+6. 연타로 인한 중복 응답 방지;
+7. 필드 배경 스위치 꺼짐 오류;
+8. 세트 마함과 specFX 표시;
+9. 덱 복귀 연출 시작점 수정;
+10. 真印寂血 선언 멈춤 수정;
+11. 관전 채팅 중복과 회전 복원;
+12. 리플레이는 남은 덱만 표시;
+13. 고해상도 이미지 pics 통합;
+14. 확장 변경 후 카드 이미지 갱신;
+15. 폰트 등 오삭제 수정;
+16. 백업 손실과 복원 오류 수정;
+17. 온라인 동기화와 삭제 잔여;
+18. 서버 빈 목록 충돌 등 수정.
     </script>
 </section>
 
@@ -469,54 +505,63 @@
     -->
     <script type="text/plain" class="log-source">
 ## Actualización
-1. Se actualizó el núcleo de ygopro;
-2. Lista de cartas prohibidas/limitadas TCG 2026.10;
-3. Nuevos mazos de bots: Ashtra y Mago Oscuro
+1. Lista OCG 2027.1;
+2. Nuevos bots Amazoness;
+3. Actualización incremental;
+4. Importar parche ymp;
+5. Datos leídos del APK;
+6. Sin botón restablecer;
 
 ## Cambios
-1. Se añadió el modo de juego con interfaz nativa, que se puede activar en Mi configuración;
-(Nuevas funciones añadidas por el modo de juego con interfaz nativa)
-● Se añadió soporte de pantalla vertical para pantallas de alta frecuencia de actualización (más de 60 FPS);
-● El modo bot admite partidas de 3 y 22 duelos; se pueden modificar los LP iniciales, la mano inicial y el número de robos;
-● El modo bot permite modificar los LP iniciales, la mano inicial y el número de robos;
-● Se añadieron favoritos y fijar arriba a la lista de bots;
-● Se añadió el modo de ambos lados con partidas de 3 y 22 duelos; se pueden modificar los LP iniciales, la mano inicial y el número de robos;
-● El modo bot y el modo de ambos lados admiten deshacer el paso anterior;
-● El anfitrión puede pulsar el botón /ai y llamar a un AI concreto para que se una a la sala;
-● Se mejoró el sistema de repeticiones: se pueden reproducir sin el núcleo ni los scripts;
-● Las repeticiones permiten guardar el historial de chat;
-● Las repeticiones sustituyen automáticamente las cartas preliminares por las cartas oficiales y continúan la reproducción;
-● Las nuevas repeticiones se pueden reproducir en otros clientes originales (incluida la versión antigua del propio ygopro);
-● Se añadió el aviso de efectos en aplicación continua (incluidas las restricciones propias y otros compromisos);
-● Se añadió una animación de punto respirante en la esquina de las cartas accionables (verde para activación, azul para el resto);
-● Los detalles de la carta marcan los párrafos de efectos activables y activados;
-● El ATK/DEF de los monstruos en el campo se amplía según la posición de batalla;
-● Los diálogos de confirmación muestran la imagen de la carta relacionada y las cartas encadenables;
-● Se puede activar o desactivar el aviso de confirmación antes de Invocar, Colocar y activar Péndulo;
-● Se puede activar o desactivar el botón independiente de activación de la Escala de Péndulo en la mano;
-● Ver el Cementerio, el Destierro y el Deck Extra ya no se cierra automáticamente al realizar acciones;
-● El registro del duelo permite ver el historial de chat y los mensajes del sistema;
-● Actualización en tiempo real de los cambios de cartas en el Cementerio, el Destierro y el Deck Extra;
-● La edición del Deck admite selección múltiple con pulsación larga y arrastrar para añadir o quitar cartas;
-● Al observar, se puede saltar al estado actual con un toque;
-● Los botones «Sí/No» se pueden intercambiar de izquierda a derecha;
-● Todas las ventanas dentro del duelo se pueden minimizar;
-● Desactivar el chat durante el duelo activa también la búsqueda de cartas por palabra clave;
-● Los detalles de la carta añaden la vista de cartas relacionadas;
-● La edición del Deck admite selección por lotes, arrastrar y eliminar cartas, con deshacer y rehacer;
-● El cambio de Side Deck entre partidas admite selección múltiple y arrastre por lotes;
-2. La búsqueda de cartas y los resultados de búsqueda de la edición del Deck añaden las siguientes funciones:
-● Filtrar los resultados por la línea de tiempo de lanzamiento de las cartas;
-● Cambiar los resultados de búsqueda a vista de cuadrícula;
-● Cambiar entre varios criterios de ordenación (fecha, nivel, ATK, DEF, nombre);
-● Mantener pulsada una carta de los resultados y arrastrarla al Deck;
-● Tras seleccionar cartas, arrastrarlas o pulsar el icono de papelera para eliminarlas;
-3. Se optimizó el lag al inicio del duelo y la velocidad de carga de las imágenes de cartas;
-4. El diseño de Mi configuración cambió a formato de cuadrícula;
-5. Se restauró la entrada del grupo de depuración de dispositivos;
-6. Se corrigió el problema por el que usar el id de una carta con ilustración alternativa para fijar puntos de GENESYS provocaba puntos incorrectos en la carta con ilustración original;
-7. Se corrigió el problema por el que, en algunos casos, la lista de historial de palabras clave se quedaba erróneamente en la página de inicio;
-8. Se corrigió el problema por el que, tras activar el modo GENESYS, al usar «Anterior/Siguiente» para volver a cartas relacionadas o resultados de búsqueda de palabras clave resaltadas, el interruptor volvía automáticamente al modo normal de lista de prohibidas;
+1. Previa y repetir mano;
+2. Robar 1 o mano elegida;
+3. Código de invitación P2P;
+4. Enlace directo P2P;
+5. P2P en sala y copiar código;
+6. Búsqueda multilingüe;
+7. Seis idiomas en detalles;
+8. Favorito dentro del duelo;
+9. Favorito sin cerrar panel;
+10. Editor con Nueva UI:
+● Panel derecho de resultados;
+● Arrastra fuera para borrar;
+● Desliza para multiselección;
+● Arrastra grupo fuera y borra;
+● Girar conserva búsqueda;
+11. Confirmar ydk sin guardar;
+12. Mejor vista y animaciones;
+13. Efectos en cuadrícula;
+14. Cadena forzada simple;
+15. Ocultar info en auto-duelo;
+16. Vista manual/auto espectador;
+17. Replays: compartir y borrar;
+18. Auto entrar al chat 萌卡;
+19. Mejor /ai y diálogos bot;
+20. Chat 萌卡 reconecta mejor;
+21. Nueva UI forzada no arm64;
+22. Mejor selector y recorte;
+23. Cambio de idioma sin reinicio;
+24. Elección P2 no guardada;
+
+## Correcciones
+1. Guardado de banlist;
+2. Reciente o fija personalizada;
+3. Botón fin de tributo;
+4. Nick y bloqueo en sala;
+5. Traspaso limpia listo;
+6. Toques dobles en elegir;
+7. Interruptor fondo campo;
+8. Cartas boca abajo y FX;
+9. Inicio animación al mazo;
+10. Bloqueo al declarar escenario;
+11. Chat espectador y giro;
+12. Mazo restante en replay;
+13. Imágenes en carpeta pics;
+14. Imágenes tras expansión;
+15. Borrado de fuentes local;
+16. Pérdida de copias de mazo;
+17. Sincronización en la nube;
+18. Fallo lista servidores.
     </script>
 </section>
 
@@ -550,54 +595,63 @@
     -->
     <script type="text/plain" class="log-source">
 ## Atualização
-1. Núcleo do ygopro atualizado;
-2. Lista de cartas proibidas/limitadas TCG 2026.10;
-3. Novos decks de bots: Ashtra e Mago Negro
+1. Banlist OCG 2027.1;
+2. Novos bots Amazoness;
+3. Atualização incremental;
+4. Importar pacote ymp;
+5. Dados lidos direto do APK;
+6. Sem botão redefinir recursos;
 
 ## Alterações
-1. Adicionado o modo de jogo com interface nativa, que pode ser ativado em Minhas configurações;
-(Novos recursos adicionados pelo modo de jogo com interface nativa)
-● Adicionado suporte a exibição em retrato para telas de alta taxa de atualização (acima de 60 FPS);
-● O modo bot oferece partidas de 3 e 22 duelos; é possível alterar os LP iniciais, a mão inicial e o número de compras;
-● O modo bot permite alterar os LP iniciais, a mão inicial e o número de compras;
-● Adicionados favoritos e fixar no topo à lista de bots;
-● Adicionado o modo dos dois lados com partidas de 3 e 22 duelos; é possível alterar os LP iniciais, a mão inicial e o número de compras;
-● O modo bot e o modo dos dois lados permitem desfazer o passo anterior;
-● O anfitrião pode tocar no botão /ai e chamar um AI específico para entrar na sala;
-● Sistema de replay melhorado: os replays podem ser reproduzidos sem o núcleo e os scripts;
-● Os replays permitem salvar o histórico de chat;
-● Os replays substituem automaticamente as cartas preliminares pelas cartas oficiais e continuam a reprodução;
-● Os novos replays ainda podem ser reproduzidos em outros clientes originais (incluindo a versão antiga do próprio ygopro);
-● Adicionado aviso de efeitos em aplicação contínua (incluindo restrições próprias e outros compromissos);
-● Adicionada animação de ponto respirante no canto das cartas acionáveis (verde para ativação, azul para as demais);
-● Os detalhes da carta marcam os parágrafos de efeitos ativáveis e ativados;
-● O ATK/DEF dos monstros no campo é ampliado conforme a posição de batalha;
-● As janelas de confirmação mostram a imagem da carta relacionada e das cartas encadeáveis;
-● É possível ativar/desativar a confirmação antes de Invocar, Baixar e ativar Pêndulo;
-● É possível ativar/desativar o botão separado de ativação da Escala de Pêndulo na mão;
-● Ver o Cemitério, o Banido e o Deck Extra não fecha mais automaticamente ao realizar ações;
-● O registro do duelo permite ver o histórico de chat e as mensagens do sistema;
-● Atualização em tempo real das mudanças de cartas no Cemitério, no Banido e no Deck Extra;
-● A edição de Deck oferece seleção múltipla com toque longo e arrastar para adicionar ou remover cartas;
-● Ao assistir, é possível ir ao estado atual com um toque;
-● Os botões «Sim/Não» podem ser trocados de lado;
-● Todas as janelas dentro do duelo podem ser minimizadas;
-● Desativar o chat durante o duelo também ativa a busca de cartas por palavra-chave;
-● Os detalhes da carta ganharam a visualização de cartas relacionadas;
-● A edição de Deck oferece seleção em lote, arrastar e excluir cartas, com desfazer e refazer;
-● A troca de Side Deck entre partidas oferece seleção múltipla e arrastar em lote;
-2. A busca de cartas e os resultados da edição de Deck ganharam os seguintes recursos:
-● Filtrar os resultados pela linha do tempo de lançamento das cartas;
-● Alternar os resultados da busca para o modo de grade;
-● Alternar entre várias regras de ordenação (data, nível, ATK, DEF, nome);
-● Manter pressionada uma carta dos resultados e arrastá-la para o Deck;
-● Após selecionar cartas, arrastá-las ou tocar no ícone de lixeira para excluí-las;
-3. Otimizado o travamento no início do duelo e a velocidade de carregamento das imagens das cartas;
-4. O layout de Minhas configurações mudou para o formato de grade;
-5. Restaurada a entrada do grupo de depuração de dispositivos;
-6. Corrigido o problema em que usar o id de uma carta com arte alternativa para definir pontos de GENESYS causava pontos incorretos na carta com arte original;
-7. Corrigido o problema em que, em alguns casos, a lista de histórico de palavras-chave permanecia indevidamente na página inicial;
-8. Corrigido o problema em que, após ativar o modo GENESYS, usar «Anterior/Próximo» para voltar a cartas relacionadas ou resultados de busca de palavras-chave destacadas fazia o interruptor voltar automaticamente ao modo normal de lista de cartas proibidas;
+1. Prévia e redesenho de mão;
+2. Comprar 1 ou mão definida;
+3. Código de convite P2P;
+4. Link direto P2P;
+5. P2P na sala e copiar código;
+6. Busca multilíngue;
+7. Seis idiomas nos detalhes;
+8. Botão favorito no duelo;
+9. Favoritos sem fechar painel;
+10. Editor na Nova UI:
+● Gaveta direita de resultados;
+● Arrastar para fora exclui;
+● Deslizar para multisseleção;
+● Arrastar grupo exclui tudo;
+● Girar mantém busca e salvar;
+11. Confirmar ydk não salvo;
+12. Melhor navegação e animações;
+13. Efeitos em grade;
+14. Corrente forçada simples;
+15. Ocultar dados no auto-duelo;
+16. Espectador: manual/auto;
+17. Replays: compartilhar/excluir;
+18. Auto entrar no chat 萌卡;
+19. Melhor /ai e diálogos;
+20. Chat 萌卡 reconecta melhor;
+21. Nova UI forçada não arm64;
+22. Melhor seletor e recorte;
+23. Idioma rápido sem reinício;
+24. Escolha P2 não salva;
+
+## Correções
+1. Salvar banlist e sobrescrita;
+2. Recente ou fixa personalizada;
+3. Botão fim de tributo;
+4. Apelido e trava na espera;
+5. Passar sala limpa pronto;
+6. Toques duplos ao escolher;
+7. Interruptor fundo de campo;
+8. Baixadas e specFX visíveis;
+9. Início animação ao deck;
+10. Travar ao declarar cenário;
+11. Chat espectador e rotação;
+12. Deck restante no replay;
+13. Imagens na pasta pics;
+14. Imagem após mudar expansão;
+15. Limpeza apagou fontes;
+16. Perda de backup de deck;
+17. Sincronização online de deck;
+18. Falha com lista vazia.
     </script>
 </section>
 
