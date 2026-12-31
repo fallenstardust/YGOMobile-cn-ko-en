@@ -9,8 +9,11 @@ import android.util.Log;
 import androidx.core.content.ContextCompat;
 
 import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import cn.garymb.ygomobile.utils.BotUtil;
+import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.windbot.WindBotNative;
 import ocgcore.DataManager;
 import ocgcore.MultiLangData;
@@ -28,6 +31,12 @@ public final class WindBotService {
     private static boolean sInitialized = false;
     /** 上次成功 initAndroid 对应的资源指纹 */
     private static String sInitedFp = "";
+    /** 串行拉起线程：避免在广播主线程同步加载卡库，并保证多次拉起按序执行 */
+    private static final ExecutorService sLaunchExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "WindBot-Launch");
+        t.setDaemon(true);
+        return t;
+    });
 
     private WindBotService() {
     }
@@ -69,7 +78,9 @@ public final class WindBotService {
         }
         if (sInitialized) {
             try {
-                DataManager.get().ensureWindBotCardsPushed();
+                if (!DataManager.get().ensureWindBotCardsPushed()) {
+                    Log.e(TAG, "windbot card snapshot push failed, see logcat tag WindBot");
+                }
             } catch (Throwable e) {
                 Log.w(TAG, "push windbot cards failed: " + e.getMessage(), e);
             }
@@ -79,19 +90,41 @@ public final class WindBotService {
                 @Override
                 public void onReceive(Context ctx, Intent intent) {
                     if (ACTION_RUN_WINDBOT.equals(intent.getAction())) {
-                        String args = intent.getStringExtra(EXTRA_ARGS);
-                        synchronized (WindBotService.class) {
-                            if (!sInitialized) {
-                                Log.e(TAG, "WindBot not initialized, skip launching (see logcat tag WindBot)");
-                                return;
-                            }
-                            try {
-                                // 运行中换表安全（C# 侧原子替换字典引用），拉起前确保卡表为最新代次
-                                DataManager.get().ensureWindBotCardsPushed();
-                                WindBotNative.runAndroid(args);
-                            } catch (Throwable e) {
-                                Log.e(TAG, "WindBot.runAndroid error: " + e.getMessage(), e);
-                            }
+                        final String args = intent.getStringExtra(EXTRA_ARGS);
+                        final PendingResult pendingResult = goAsync();
+                        try {
+                            sLaunchExecutor.execute(() -> {
+                                try {
+                                    synchronized (WindBotService.class) {
+                                        if (!sInitialized) {
+                                            Log.e(TAG, "WindBot not initialized, skip launching (see logcat tag WindBot)");
+                                            return;
+                                        }
+                                        // 运行中换表安全（C# 侧原子替换字典引用），拉起前确保卡表为最新代次；推送失败不启动空表/旧表机器人
+                                        boolean pushed = false;
+                                        try {
+                                            pushed = DataManager.get().ensureWindBotCardsPushed();
+                                        } catch (Throwable e) {
+                                            Log.e(TAG, "ensure windbot cards failed: " + e.getMessage(), e);
+                                        }
+                                        if (!pushed) {
+                                            Log.e(TAG, "WindBot card snapshot not ready, skip launching");
+                                            YGOUtil.show("AI 卡表加载失败，请稍后重试");
+                                            return;
+                                        }
+                                        try {
+                                            WindBotNative.runAndroid(args);
+                                        } catch (Throwable e) {
+                                            Log.e(TAG, "WindBot.runAndroid error: " + e.getMessage(), e);
+                                        }
+                                    }
+                                } finally {
+                                    pendingResult.finish();
+                                }
+                            });
+                        } catch (Throwable e) {
+                            pendingResult.finish();
+                            Log.e(TAG, "schedule WindBot launch failed: " + e.getMessage(), e);
                         }
                     }
                 }
