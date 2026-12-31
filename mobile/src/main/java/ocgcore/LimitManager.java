@@ -163,7 +163,12 @@ public class LimitManager implements Closeable {
             // 不能当成“解析不到”让调用方退回最新禁卡表
             return getNaLimit(s, false);
         }
-        return TextUtils.isEmpty(lastLimitName) ? getTopLimit(s) : s.limitLists.get(lastLimitName);
+        // 未手动固定到某期旧表时始终跟随当前最新禁卡表；固定表已被移除时回退最新表
+        if (!AppsSettings.get().isLastLimitLocked(false)) {
+            return getTopLimit(s);
+        }
+        LimitList saved = TextUtils.isEmpty(lastLimitName) ? null : s.limitLists.get(lastLimitName);
+        return saved != null ? saved : getTopLimit(s);
     }
 
     public LimitList getLastGenesysLimit() {
@@ -179,7 +184,11 @@ public class LimitManager implements Closeable {
         if (AppsSettings.get().isBanListChosenNa(true) || isNaLimitName(lastLimitName)) {
             return getNaLimit(s, true);
         }
-        return TextUtils.isEmpty(lastLimitName) ? getGenesysTopLimit(s) : s.genesysLimitLists.get(lastLimitName);
+        if (!AppsSettings.get().isLastLimitLocked(true)) {
+            return getGenesysTopLimit(s);
+        }
+        LimitList saved = TextUtils.isEmpty(lastLimitName) ? null : s.genesysLimitLists.get(lastLimitName);
+        return saved != null ? saved : getGenesysTopLimit(s);
     }
 
     /**
@@ -271,8 +280,8 @@ public class LimitManager implements Closeable {
      * 页面实际应适用的禁卡表（单一口径）：
      * <ul>
      *     <li>用户选过 N/A（记账与表名两处任一命中）→ 无禁限空表，绝不退回别的表；</li>
-     *     <li>否则取该模式下最后使用的表；名字还没记下过、或那张表已被删时退回第一张（最新）表，
-     *         与“资源检查完成后回到本页补齐禁限标识”的既有行为一致。</li>
+     *     <li>未手动固定（跟随最新）时取当期第一张最新表；手动固定某期旧表/自定义表时取该表，
+     *         名字没记下或那张表已被删时退回第一张（最新）表。</li>
      * </ul>
      *
      * @param genesys 是否按 GeneSys 起源点数模式取

@@ -195,6 +195,8 @@ extern irr::io::path getSetting(ANDROID_APP app, const char* key);
 //save last limit name.
 extern void setLastLimit(ANDROID_APP app, const char* limitname);
 extern void setLastGenesysLimit(ANDROID_APP app, const char* limitname);
+//用户主动选表：统一写入表名、锁定标记与 N/A 记账
+extern void selectLimitList(ANDROID_APP app, const char* limitname, bool genesys, bool locked);
 
 //save last deck name.
 extern void setLastDeck(ANDROID_APP app, const char* deckname);

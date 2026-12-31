@@ -82,6 +82,7 @@ struct Config {
 	int chkIgnore1{ 0 };
 	int chkIgnore2{ 0 };
 	int use_lflist{ 1 };
+	int lflist_locked{ 0 };
 	int default_lflist{ 0 };
 	int default_rule{ DEFAULT_DUEL_RULE };
 	int hide_setname{ 0 };
@@ -103,6 +104,7 @@ struct Config {
 	int prefer_expansion_script{ 1 };
 	int enable_genesys_mode{ 0 };
     int use_genesys_lflist{ 0 };
+	int genesys_lflist_locked{ 0 };
 	int default_genesys_lflist{ 0 };
 	//sound
 	bool enable_sound{ true };

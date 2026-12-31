@@ -544,7 +544,9 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
     cbHostLFlist = irr::gui::CAndroidGUIComboBox::addAndroidComboBox(env, Resize(110, 25, 260, 65), wCreateHost);
 	for(unsigned int i = 0; i < deckManager._lfList.size(); ++i) {
         cbHostLFlist->addItem(deckManager._lfList[i].listName.c_str(), deckManager._lfList[i].hash);
-        if(!wcscmp(deckManager._lfList[i].listName.c_str(), gameConf.last_limit_list_name)) {//找到名称相同时找到对应的index值作为默认值
+        //未手动固定时跟随最新表（index 0），不按残留 lastlimit 表名命中旧表
+        if((gameConf.lflist_locked || !wcscmp(gameConf.last_limit_list_name, L"N/A"))
+                && !wcscmp(deckManager._lfList[i].listName.c_str(), gameConf.last_limit_list_name)) {
             gameConf.default_lflist = i;
         }
     }
@@ -554,7 +556,8 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
     cbHostGenesysLFlist = irr::gui::CAndroidGUIComboBox::addAndroidComboBox(env, Resize(110, 25, 260, 65), wCreateHost);
 	for(unsigned int i = 0; i < deckManager._genesys_lfList.size(); ++i) {
         cbHostGenesysLFlist->addItem(deckManager._genesys_lfList[i].listName.c_str(), deckManager._genesys_lfList[i].hash);
-        if(!wcscmp(deckManager._genesys_lfList[i].listName.c_str(), gameConf.last_genesys_limit_list_name)) {//找到名称相同时找到对应的index值作为默认值
+        if((gameConf.genesys_lflist_locked || !wcscmp(gameConf.last_genesys_limit_list_name, L"N/A"))
+                && !wcscmp(deckManager._genesys_lfList[i].listName.c_str(), gameConf.last_genesys_limit_list_name)) {
             gameConf.default_genesys_lflist = i;
         }
     }
@@ -810,7 +813,8 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
     cbLFlist->setMaxSelectionRows(6);
     for(unsigned int i = 0; i < deckManager._lfList.size(); ++i) {
         cbLFlist->addItem(deckManager._lfList[i].listName.c_str());
-        if(!wcscmp(deckManager._lfList[i].listName.c_str(), gameConf.last_limit_list_name)) {//找到名称相同时找到对应的index值作为默认值
+        if((gameConf.lflist_locked || !wcscmp(gameConf.last_limit_list_name, L"N/A"))
+                && !wcscmp(deckManager._lfList[i].listName.c_str(), gameConf.last_limit_list_name)) {
             gameConf.default_lflist = i;
         }
     }
@@ -826,7 +830,8 @@ bool Game::Initialize(ANDROID_APP app, irr::android::InitOptions *options) {
     cbGenesysLFlist->setMaxSelectionRows(6);
     for(unsigned int i = 0; i < deckManager._genesys_lfList.size(); ++i) {
         cbGenesysLFlist->addItem(deckManager._genesys_lfList[i].listName.c_str());
-        if(!wcscmp(deckManager._genesys_lfList[i].listName.c_str(), gameConf.last_genesys_limit_list_name)) {//找到名称相同时找到对应的index值作为默认值
+        if((gameConf.genesys_lflist_locked || !wcscmp(gameConf.last_genesys_limit_list_name, L"N/A"))
+                && !wcscmp(deckManager._genesys_lfList[i].listName.c_str(), gameConf.last_genesys_limit_list_name)) {
             gameConf.default_genesys_lflist = i;
         }
     }
@@ -2253,6 +2258,9 @@ void Game::LoadConfig() {
     BufferIO::DecodeUTF8(irr::android::getLastGenesysLimit(appMain).c_str(), wstr);
     BufferIO::CopyWStr(wstr, gameConf.last_genesys_limit_list_name, 64);
     ALOGW("cc game: lastLimit: %ls", wstr);
+    // 是否手动固定禁卡表（0 = 跟随最新表）
+    gameConf.lflist_locked = irr::android::getIntSetting(appMain, "lflist_locked", 0);
+    gameConf.genesys_lflist_locked = irr::android::getIntSetting(appMain, "genesys_lflist_locked", 0);
     // 获取 lastCategory 值并存储到 gameConf.lastcategory
     BufferIO::DecodeUTF8(irr::android::getLastCategory(appMain).c_str(), wstr);;
     BufferIO::CopyWStr(wstr, gameConf.lastcategory, 64);

@@ -73,6 +73,13 @@ import ocgcore.enums.LimitType;
  * 卡牌搜索面板——禁限卡表下拉、字段（archetype）标签与搜索历史导航集群（拆分自原 CardSearcher）。
  */
 public abstract class CardSearcherFilterHistory extends CardSearcherBase {
+    /** 初始化/刷新下拉时程序化选中的目标下标：-1 表示该次程序化选中已回调完毕，后续回调来自用户点选 */
+    protected int mLimitListProgrammaticPos = -1;
+    protected int mGenesysLimitListProgrammaticPos = -1;
+    /** 用户手指是否正按在下拉上：只有亲手触摸下拉后的真实选项变更才持久化为全局最后禁卡表 */
+    protected boolean mLimitListUserTouch = false;
+    protected boolean mGenesysLimitListUserTouch = false;
+
     protected void initLimitSpinners(Spinner spinner) {
         List<SimpleSpinnerItem> items = new ArrayList<>();
 
@@ -155,23 +162,32 @@ public abstract class CardSearcherFilterHistory extends CardSearcherBase {
         if (index >= 0) {
             spinner.setSelection(index);
         }
+        mLimitListProgrammaticPos = index >= 0 ? index : 0;
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                boolean programmatic = mLimitListProgrammaticPos != -1;
+                if (mLimitListProgrammaticPos != -1 && position == mLimitListProgrammaticPos) {
+                    mLimitListProgrammaticPos = -1;
+                }
                 long value = getSelect(spinner);
                 if (value <= 0) {
                     reset(spinner);
                 }
                 LimitList limit = mLimitManager.getLimit(getSelectText(spinner));
                 if (limit == null) {
-                    // 选中的不是某张具体的表（默认“选择禁卡表”占位项）：按当前生效口径取表，
-                    // 不能再塞一张无名空表——那会把设置里的表名写成解析不到的占位名，
-                    // 下次重进页面就退回“最新禁卡表”（用户反馈：选了N/A，退后台再回来又套上禁限）
+                    // 选中的不是某张具体的表（默认“选择禁卡表”占位项）：按当前生效口径取表
                     limit = mLimitManager.effectiveLimit(false);
                 }
                 if (limit != null) {
-                    // 先记账/写表名再通知界面：适配器套表时会按这份记录收口（选了N/A就强制无禁限），
-                    // 顺序反了会把刚选中的真实表又收口成空表
+                    // 只有用户亲手在下拉里选中具体表（含 N/A）才写全局 lastlimit 与锁定标记；
+                    // 初始化、下拉刷新、搜索历史回放及占位项一律不写盘，先写偏好再通知界面
+                    if (!programmatic) {
+                        if (mLimitListUserTouch && value > 0) {
+                            AppsSettings.get().setLastLimitByUser(limit.getName(), false);
+                        }
+                        mLimitListUserTouch = false;
+                    }
                     mICardSearcher.setLimitList(limit);
                     //同时通知整个界面都显示该禁卡表的禁限情况
                     mCallBack.setLimit(limit, "初始化 常规 禁卡表");
@@ -231,9 +247,14 @@ public abstract class CardSearcherFilterHistory extends CardSearcherBase {
         if (index >= 0) {
             spinner.setSelection(index);
         }
+        mGenesysLimitListProgrammaticPos = index >= 0 ? index : 0;
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                boolean programmatic = mGenesysLimitListProgrammaticPos != -1;
+                if (mGenesysLimitListProgrammaticPos != -1 && position == mGenesysLimitListProgrammaticPos) {
+                    mGenesysLimitListProgrammaticPos = -1;
+                }
                 long value = getSelect(spinner);
                 if (value <= 0) {
                     reset(spinner);
@@ -245,7 +266,12 @@ public abstract class CardSearcherFilterHistory extends CardSearcherBase {
                     genesyslimit = mLimitManager.effectiveLimit(true);
                 }
                 if (genesyslimit != null) {
-                    // 同上：先记表再通知，让适配器的 N/A 收口看到最新的记账
+                    if (!programmatic) {
+                        if (mGenesysLimitListUserTouch && value > 0) {
+                            AppsSettings.get().setLastLimitByUser(genesyslimit.getName(), true);
+                        }
+                        mGenesysLimitListUserTouch = false;
+                    }
                     mICardSearcher.setLimitList(genesyslimit);
                     //同时通知整个界面都显示该禁卡表的禁限情况
                     mCallBack.setLimit(genesyslimit, "初始化 genesys 禁卡表");

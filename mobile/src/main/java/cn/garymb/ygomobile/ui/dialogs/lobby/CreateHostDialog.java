@@ -30,6 +30,7 @@ import cn.garymb.ygomobile.utils.SafeToast;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
 import ocgcore.StringManager;
+import ocgcore.data.LimitList;
 
 /**
  * 局域网建主设置界面（layout_create_host_settings）：禁限卡表/规则/卡片允许/决斗模式等
@@ -377,8 +378,16 @@ public class CreateHostDialog {
         banlistAdapter.set(banlistItems);
         spinnerBanlist.setAdapter(banlistAdapter);
 
-        String lastLimit = isGenesysMode ?
-                AppsSettings.get().getLastGenesysLimit() : AppsSettings.get().getLastLimit();
+        // 建主面板只决定本房间用表、不回写全局；默认高亮跟随全局当前生效口径
+        //（手动固定旧表则高亮该旧表，跟随最新则高亮当期最新表，避免展示残留旧表名）
+        String lastLimit;
+        if (AppsSettings.get().isLastLimitLocked(isGenesysMode)) {
+            lastLimit = isGenesysMode ?
+                    AppsSettings.get().getLastGenesysLimit() : AppsSettings.get().getLastLimit();
+        } else {
+            LimitList effective = limitManager.effectiveLimit(isGenesysMode);
+            lastLimit = effective != null ? effective.getName() : null;
+        }
 
         int selectedIndex = 0;
         for (int i = 0; i < banlistItems.size(); i++) {

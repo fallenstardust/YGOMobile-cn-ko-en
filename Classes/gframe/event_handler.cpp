@@ -2086,17 +2086,27 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
                 // 获取保存的最后禁卡表名称
                 wchar_t lastLimitName[256];
                 BufferIO::CopyWideString(mainGame->gameConf.last_limit_list_name, lastLimitName);
-                // 在禁卡表列表中查找匹配的名称
-                int selectedIndex = -1;
-                for (unsigned int i = 0; i < mainGame->cbLFlist->getItemCount(); i++) {
-                    if (!wcscmp(lastLimitName, mainGame->cbLFlist->getItem(i))) {
-                        mainGame->gameConf.default_lflist = i;
-                        break;
+                // 手动固定（或存的是 N/A）时按名称匹配；跟随最新时回到最新表 index 0
+                mainGame->gameConf.default_lflist = 0;
+                if (mainGame->gameConf.lflist_locked || !wcscmp(lastLimitName, L"N/A")) {
+                    for (unsigned int i = 0; i < mainGame->cbLFlist->getItemCount(); i++) {
+                        if (!wcscmp(lastLimitName, mainGame->cbLFlist->getItem(i))) {
+                            mainGame->gameConf.default_lflist = i;
+                            break;
+                        }
                     }
                 }
                 // 重设2个禁卡表选择combobox的选中项,如果use_lflist的值代表未启用，则设置选项为N/A
                 mainGame->cbLFlist->setSelected(mainGame->gameConf.use_lflist ? mainGame->gameConf.default_lflist : mainGame->cbLFlist->getItemCount() - 1);
                 mainGame->cbHostLFlist->setSelected(mainGame->gameConf.use_lflist ? mainGame->gameConf.default_lflist : mainGame->cbHostLFlist->getItemCount() - 1);
+                // 开关状态立即落盘；重新开启禁限时同步解除 N/A 记账，避免 Java 侧仍按 N/A 处理
+                irr::android::saveIntSetting(mainGame->appMain, "use_lflist", mainGame->gameConf.use_lflist);
+                if (mainGame->gameConf.use_lflist && mainGame->cbLFlist->getSelected() >= 0) {
+                    int sel = mainGame->cbLFlist->getSelected();
+                    char linebuf[256];
+                    BufferIO::EncodeUTF8(mainGame->cbLFlist->getItem(sel), linebuf);
+                    irr::android::selectLimitList(mainGame->appMain, linebuf, false, mainGame->gameConf.lflist_locked != 0);
+                }
                 // 立刻启用被选择的禁卡表
 				mainGame->deckBuilder.filterList = &deckManager._lfList[mainGame->cbLFlist->getSelected()];
 				return true;
@@ -2108,17 +2118,27 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
                 // 获取保存的最后禁卡表名称
                 wchar_t lastLimitName[256];
                 BufferIO::CopyWideString(mainGame->gameConf.last_genesys_limit_list_name, lastLimitName);
-                // 在禁卡表列表中查找匹配的名称
-                int selectedIndex = -1;
-                for (unsigned int i = 0; i < mainGame->cbGenesysLFlist->getItemCount(); i++) {
-                    if (!wcscmp(lastLimitName, mainGame->cbGenesysLFlist->getItem(i))) {
-                        mainGame->gameConf.default_genesys_lflist = i;
-                        break;
+                // 手动固定（或存的是 N/A）时按名称匹配；跟随最新时回到最新表 index 0
+                mainGame->gameConf.default_genesys_lflist = 0;
+                if (mainGame->gameConf.genesys_lflist_locked || !wcscmp(lastLimitName, L"N/A")) {
+                    for (unsigned int i = 0; i < mainGame->cbGenesysLFlist->getItemCount(); i++) {
+                        if (!wcscmp(lastLimitName, mainGame->cbGenesysLFlist->getItem(i))) {
+                            mainGame->gameConf.default_genesys_lflist = i;
+                            break;
+                        }
                     }
                 }
                 // 重设2个禁卡表选择combobox的选中项,如果use_lflist的值代表未启用，则设置选项为N/A
                 mainGame->cbGenesysLFlist->setSelected(mainGame->gameConf.use_genesys_lflist ? mainGame->gameConf.default_genesys_lflist : mainGame->cbGenesysLFlist->getItemCount() - 1);
                 mainGame->cbHostGenesysLFlist->setSelected(mainGame->gameConf.use_genesys_lflist ? mainGame->gameConf.default_genesys_lflist : mainGame->cbHostGenesysLFlist->getItemCount() - 1);
+                // 开关状态立即落盘；重新开启禁限时同步解除 N/A 记账
+                irr::android::saveIntSetting(mainGame->appMain, "use_genesys_lflist", mainGame->gameConf.use_genesys_lflist);
+                if (mainGame->gameConf.use_genesys_lflist && mainGame->cbGenesysLFlist->getSelected() >= 0) {
+                    int sel = mainGame->cbGenesysLFlist->getSelected();
+                    char linebuf[256];
+                    BufferIO::EncodeUTF8(mainGame->cbGenesysLFlist->getItem(sel), linebuf);
+                    irr::android::selectLimitList(mainGame->appMain, linebuf, true, mainGame->gameConf.genesys_lflist_locked != 0);
+                }
                 // 立刻启用被选择的禁卡表
                 mainGame->deckBuilder.filterList = &deckManager._genesys_lfList[mainGame->cbGenesysLFlist->getSelected()];
                 return true;
@@ -2150,20 +2170,41 @@ bool ClientField::OnCommonEvent(const irr::SEvent& event) {
 		case irr::gui::EGET_COMBO_BOX_CHANGED: {
 			switch(id) {
 			case COMBOBOX_LFLIST: {
-				mainGame->gameConf.default_lflist = mainGame->cbLFlist->getSelected();
-				mainGame->cbHostLFlist->setSelected(mainGame->gameConf.default_lflist);
-                // 保存最后使用的禁卡表名称
-                BufferIO::CopyWideString(mainGame->cbLFlist->getItem(mainGame->gameConf.default_lflist), mainGame->gameConf.last_limit_list_name);
-				mainGame->deckBuilder.filterList = &deckManager._lfList[mainGame->gameConf.default_lflist];
+				int sel = mainGame->cbLFlist->getSelected();
+				if (sel < 0 || sel >= (int)mainGame->cbLFlist->getItemCount())
+					return true;
+				const wchar_t* item = mainGame->cbLFlist->getItem(sel);
+				if (!item)
+					return true;
+				mainGame->gameConf.default_lflist = sel;
+				mainGame->cbHostLFlist->setSelected(sel);
+                // 用户主动选表：最新表（index 0）保持跟随下期，选旧表才固定；N/A 不锁定
+                bool locked = (sel > 0 && wcscmp(item, L"N/A") != 0);
+                mainGame->gameConf.lflist_locked = locked ? 1 : 0;
+                BufferIO::CopyWideString(item, mainGame->gameConf.last_limit_list_name);
+                char linebuf[256];
+                BufferIO::EncodeUTF8(item, linebuf);
+                irr::android::selectLimitList(mainGame->appMain, linebuf, false, locked);
+				mainGame->deckBuilder.filterList = &deckManager._lfList[sel];
 				return true;
 				break;
 			}
             case COMBOBOX_GENESYS_LFLIST: {
-                mainGame->gameConf.default_genesys_lflist = mainGame->cbGenesysLFlist->getSelected();
-                mainGame->cbHostLFlist->setSelected(mainGame->gameConf.default_genesys_lflist);
-                // 保存最后使用的禁卡表名称
-                BufferIO::CopyWideString(mainGame->cbGenesysLFlist->getItem(mainGame->gameConf.default_genesys_lflist), mainGame->gameConf.last_genesys_limit_list_name);
-                mainGame->deckBuilder.filterList = &deckManager._genesys_lfList[mainGame->gameConf.default_genesys_lflist];
+                int sel = mainGame->cbGenesysLFlist->getSelected();
+                if (sel < 0 || sel >= (int)mainGame->cbGenesysLFlist->getItemCount())
+                    return true;
+                const wchar_t* item = mainGame->cbGenesysLFlist->getItem(sel);
+                if (!item)
+                    return true;
+                mainGame->gameConf.default_genesys_lflist = sel;
+                mainGame->cbHostLFlist->setSelected(sel);
+                bool locked = (sel > 0 && wcscmp(item, L"N/A") != 0);
+                mainGame->gameConf.genesys_lflist_locked = locked ? 1 : 0;
+                BufferIO::CopyWideString(item, mainGame->gameConf.last_genesys_limit_list_name);
+                char linebuf[256];
+                BufferIO::EncodeUTF8(item, linebuf);
+                irr::android::selectLimitList(mainGame->appMain, linebuf, true, locked);
+                mainGame->deckBuilder.filterList = &deckManager._genesys_lfList[sel];
                 return true;
                 break;
             }

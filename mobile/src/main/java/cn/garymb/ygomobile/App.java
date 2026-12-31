@@ -153,6 +153,11 @@ public class App extends GameApplication {
         AppsSettings.get().saveIntSettings(key, value);
     }
 
+    /** native（:game 进程）设置里用户主动切换禁卡表时的落盘入口：表名、锁定标记、N/A 记账一次写齐 */
+    public void selectLimitList(String limitName, boolean genesys, boolean locked) {
+        AppsSettings.get().setLastLimitByUser(limitName, genesys, locked);
+    }
+
     @Override
     public float getScreenWidth() {
         return AppsSettings.get().getScreenWidth();

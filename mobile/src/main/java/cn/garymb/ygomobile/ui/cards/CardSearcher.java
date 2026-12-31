@@ -290,7 +290,10 @@ public class CardSearcher extends CardSearcherExtraFilters implements View.OnCli
         limitListSpinner.setVisibility(genesys_Switch.isChecked() ? View.GONE : View.VISIBLE);
         limitListSpinner.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                mLimitListUserTouch = true;
                 refreshLimitListSpinnerItems(limitListSpinner);
+            } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
+                mLimitListUserTouch = false;
             }
             return false; // 返回false以允许正常的spinner行为继续
         });
@@ -299,7 +302,10 @@ public class CardSearcher extends CardSearcherExtraFilters implements View.OnCli
         genesys_limitListSpinner.setVisibility(genesys_Switch.isChecked() ? View.VISIBLE : View.GONE);
         genesys_limitListSpinner.setOnTouchListener((v, event) -> {
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                mGenesysLimitListUserTouch = true;
                 refreshGenesysLimitListSpinnerItems(genesys_limitListSpinner);
+            } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
+                mGenesysLimitListUserTouch = false;
             }
             return false; // 返回false以允许正常的spinner行为继续
         });

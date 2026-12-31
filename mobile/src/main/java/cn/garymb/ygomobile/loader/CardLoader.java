@@ -58,6 +58,11 @@ public class CardLoader implements ICardSearcher {
         mGenesys_LimitList = mLimitManager.effectiveLimit(true);
     }
 
+    /**
+     * 只更新当前内存中的展示/搜索用禁卡表，不写全局 lastlimit / 锁定标记 / 模式偏好。
+     * 页面初始化、onResume 补齐、按禁限搜卡或回放搜索历史都会走这里，不能让这些被动行为
+     * 固化用户默认禁卡表；真正由用户主动选表的入口直接调 AppsSettings.setLastLimitByUser 落盘。
+     */
     @Override
     public void setLimitList(LimitList limitList) {
         if (limitList == null) {
@@ -65,25 +70,18 @@ public class CardLoader implements ICardSearcher {
         }
         String name = limitList.getName();
         if (LimitManager.isNaLimitName(name)) {
-            // N/A 表没有积分上限，不能靠它猜模式（会把“genesys 模式选 N/A”误判成常规表并把模式切走）：
-            // 只把当前模式的表名记成 N/A，模式保持不变，各页面重进时按同一个口径解析回无禁限
+            // N/A 表没有积分上限，不能靠它猜模式：只按当前模式更新内存槽位
             if (AppsSettings.get().getGenesysMode() == 1) {
                 mGenesys_LimitList = limitList;
-                AppsSettings.get().setLastGenesysLimit(name);
             } else {
                 mLimitList = limitList;
-                AppsSettings.get().setLastLimit(name);
             }
             return;
         }
         if (limitList.getCreditLimits() != null) {
             mGenesys_LimitList = limitList;
-            AppsSettings.get().setLastGenesysLimit(name);
-            AppsSettings.get().setGenesysMode(1);
         } else {
             mLimitList = limitList;
-            AppsSettings.get().setLastLimit(name);
-            AppsSettings.get().setGenesysMode(0);
         }
     }
 

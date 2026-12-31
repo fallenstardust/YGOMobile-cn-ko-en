@@ -36,6 +36,7 @@ import cn.garymb.ygomobile.YGOProActivity;
 import ocgcore.DataManager;
 import ocgcore.LimitManager;
 import ocgcore.StringManager;
+import ocgcore.data.LimitList;
 
 public class SettingsDialog {
 
@@ -361,6 +362,11 @@ public class SettingsDialog {
             }
         }
         
+        // 程序化 setAdapter/setSelection 也会异步回调 onItemSelected：记录预期选中下标，
+        // 回调命中（或仍处于该次程序化选中未消费完）时不按“用户主动选表”写盘
+        final int[] banListProgrammaticPos = {0};
+        final boolean[] switchingBanListMode = {false};
+
         SimpleSpinnerAdapter banListAdapter = createBanListAdapter(currentBanListNames);
         spinnerBanList.setAdapter(banListAdapter);
 
@@ -368,67 +374,75 @@ public class SettingsDialog {
         boolean isBanListEnabled = chkBanList.isChecked();
         if (!isBanListEnabled) {
             int naIndex = currentBanListNames.indexOf("N/A");
-            if (naIndex >= 0) {
-                spinnerBanList.setSelection(naIndex);
-            } else {
-                spinnerBanList.setSelection(0);
-            }
+            int target = naIndex >= 0 ? naIndex : 0;
+            banListProgrammaticPos[0] = target;
+            spinnerBanList.setSelection(target);
         } else {
-            String lastLimit = isGenesysMode ? appsSettings.getLastGenesysLimit() : appsSettings.getLastLimit();
-            int lastLimitIndex = currentBanListNames.indexOf(lastLimit);
-            if (lastLimitIndex >= 0) {
-                spinnerBanList.setSelection(lastLimitIndex);
-            } else {
-                spinnerBanList.setSelection(0);
-            }
+            // 跟随最新时显示当前最新表名；手动固定时显示固定表名
+            LimitList effective = limitManager != null ? limitManager.effectiveLimit(isGenesysMode) : null;
+            String wantName = effective != null ? effective.getName() : null;
+            int wantIndex = currentBanListNames.indexOf(wantName);
+            banListProgrammaticPos[0] = wantIndex >= 0 ? wantIndex : 0;
+            spinnerBanList.setSelection(banListProgrammaticPos[0]);
         }
         setBanListSpinnerColor(spinnerBanList, isBanListEnabled);
 
         final List<String>[] banListData = new List[]{currentBanListNames};
         final boolean[] isCurrentlyGenesys = new boolean[]{isGenesysMode};
+        spinnerBanList.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                // 主线程 Looper 先进先出：此刻之前投递的程序化回调均已执行完，清掉残留标记即可
+                banListProgrammaticPos[0] = -1;
+            }
+            return false;
+        });
 
         chkGenesysMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            isCurrentlyGenesys[0] = isChecked;
-            appsSettings.setGenesysMode(isChecked ? 1 : 0);
-            
-            List<String> newBanListNames = new ArrayList<>();
-            if (limitManager != null) {
-                if (isChecked) {
-                    newBanListNames.addAll(limitManager.getGenesysLimitNames());
-                } else {
-                    newBanListNames.addAll(limitManager.getLimitNames());
-                }
-            }
-            
-            banListData[0] = newBanListNames;
-            SimpleSpinnerAdapter newAdapter = createBanListAdapter(newBanListNames);
-            spinnerBanList.setAdapter(newAdapter);
+            switchingBanListMode[0] = true;
+            try {
+                isCurrentlyGenesys[0] = isChecked;
+                appsSettings.setGenesysMode(isChecked ? 1 : 0);
 
-            //切换模式后按对应键重新读取禁卡表开关状态（对齐game.cpp两个独立开关）
-            boolean banEnabled = appsSettings.getIntSettings(
-                    isChecked ? "use_genesys_lflist" : "use_lflist", 1) == 1;
-            if (chkBanList.isChecked() != banEnabled) {
-                //状态不同时通过setChecked触发chkBanList监听器完成spinner联动
-                chkBanList.setChecked(banEnabled);
-            } else if (!banEnabled) {
-                int naIndex = newBanListNames.indexOf("N/A");
-                if (naIndex >= 0) {
-                    spinnerBanList.setSelection(naIndex);
-                } else {
-                    spinnerBanList.setSelection(0);
+                List<String> newBanListNames = new ArrayList<>();
+                if (limitManager != null) {
+                    if (isChecked) {
+                        newBanListNames.addAll(limitManager.getGenesysLimitNames());
+                    } else {
+                        newBanListNames.addAll(limitManager.getLimitNames());
+                    }
                 }
-                spinnerBanList.setEnabled(false);
-                setBanListSpinnerColor(spinnerBanList, false);
-            } else {
-                String savedLimit = isChecked ? appsSettings.getLastGenesysLimit() : appsSettings.getLastLimit();
-                int newIndex = newBanListNames.indexOf(savedLimit);
-                if (newIndex >= 0) {
+
+                banListData[0] = newBanListNames;
+                SimpleSpinnerAdapter newAdapter = createBanListAdapter(newBanListNames);
+                banListProgrammaticPos[0] = 0;
+                spinnerBanList.setAdapter(newAdapter);
+
+                //切换模式后按对应键重新读取禁卡表开关状态（对齐game.cpp两个独立开关）
+                boolean banEnabled = appsSettings.getIntSettings(
+                        isChecked ? "use_genesys_lflist" : "use_lflist", 1) == 1;
+                if (chkBanList.isChecked() != banEnabled) {
+                    //状态不同时通过setChecked触发chkBanList监听器完成spinner联动
+                    chkBanList.setChecked(banEnabled);
+                } else if (!banEnabled) {
+                    int naIndex = newBanListNames.indexOf("N/A");
+                    int target = naIndex >= 0 ? naIndex : 0;
+                    banListProgrammaticPos[0] = target;
+                    spinnerBanList.setSelection(target);
+                    spinnerBanList.setEnabled(false);
+                    setBanListSpinnerColor(spinnerBanList, false);
+                } else {
+                    LimitList effective = limitManager != null ? limitManager.effectiveLimit(isChecked) : null;
+                    int newIndex = effective != null ? newBanListNames.indexOf(effective.getName()) : -1;
+                    if (newIndex < 0) {
+                        newIndex = 0;
+                    }
+                    banListProgrammaticPos[0] = newIndex;
                     spinnerBanList.setSelection(newIndex);
-                } else {
-                    spinnerBanList.setSelection(0);
+                    spinnerBanList.setEnabled(true);
+                    setBanListSpinnerColor(spinnerBanList, true);
                 }
-                spinnerBanList.setEnabled(true);
-                setBanListSpinnerColor(spinnerBanList, true);
+            } finally {
+                switchingBanListMode[0] = false;
             }
             notifySettingsChanged();
         });
@@ -449,13 +463,15 @@ public class SettingsDialog {
                 appsSettings.setBanListChosenNa(isCurrentlyGenesys[0], true);
                 int naIndex = banListData[0].indexOf("N/A");
                 if (naIndex >= 0) {
+                    banListProgrammaticPos[0] = naIndex;
                     spinnerBanList.setSelection(naIndex);
                 }
             } else {
-                //重新启用时优先恢复保存的禁卡表，不存在则选第一个非N/A项
+                //重新启用：手动固定过的恢复固定表；未锁定的恢复当前最新表，不拿残留旧表名当默认
                 String savedLimit = isCurrentlyGenesys[0] ? appsSettings.getLastGenesysLimit() : appsSettings.getLastLimit();
                 int targetIndex = -1;
-                if (savedLimit != null && !"N/A".equals(savedLimit)) {
+                if (appsSettings.isLastLimitLocked(isCurrentlyGenesys[0])
+                        && savedLimit != null && !"N/A".equals(savedLimit)) {
                     targetIndex = banListData[0].indexOf(savedLimit);
                 }
                 if (targetIndex < 0) {
@@ -467,16 +483,15 @@ public class SettingsDialog {
                     }
                 }
                 if (targetIndex >= 0) {
+                    banListProgrammaticPos[0] = targetIndex;
                     spinnerBanList.setSelection(targetIndex);
-                    String selectedLimit = banListData[0].get(targetIndex);
-                    if (isCurrentlyGenesys[0]) {
-                        appsSettings.setLastGenesysLimit(selectedLimit);
-                    } else {
-                        appsSettings.setLastLimit(selectedLimit);
+                    if (!switchingBanListMode[0]) {
+                        appsSettings.setLastLimitByUser(banListData[0].get(targetIndex), isCurrentlyGenesys[0]);
                     }
                 } else {
                     int naIndex = banListData[0].indexOf("N/A");
                     if (naIndex >= 0) {
+                        banListProgrammaticPos[0] = naIndex;
                         spinnerBanList.setSelection(naIndex);
                     }
                 }
@@ -487,18 +502,18 @@ public class SettingsDialog {
         spinnerBanList.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!chkBanList.isChecked()) {
+                boolean programmatic = switchingBanListMode[0] || banListProgrammaticPos[0] != -1;
+                if (banListProgrammaticPos[0] != -1 && position == banListProgrammaticPos[0]) {
+                    banListProgrammaticPos[0] = -1;
+                }
+                if (programmatic || !chkBanList.isChecked()) {
                     return;
                 }
                 Object item = parent.getItemAtPosition(position);
                 String selectedLimit = (item instanceof SimpleSpinnerItem)
                         ? ((SimpleSpinnerItem) item).text : null;
                 if (selectedLimit != null && !selectedLimit.isEmpty()) {
-                    if (isCurrentlyGenesys[0]) {
-                        appsSettings.setLastGenesysLimit(selectedLimit);
-                    } else {
-                        appsSettings.setLastLimit(selectedLimit);
-                    }
+                    appsSettings.setLastLimitByUser(selectedLimit, isCurrentlyGenesys[0]);
                     notifySettingsChanged();
                 }
             }

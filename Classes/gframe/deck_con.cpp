@@ -175,35 +175,11 @@ void DeckBuilder::Terminate() {
         irr::android::setLastDeck(mainGame->appMain, linebuf);
         ALOGD("setLastDeck=%s", linebuf);
     }
-    setLastLimit();
     mainGame->SaveConfig();
 	if(mainGame->exit_on_return)
 		mainGame->OnGameClose();
 }
 
-void DeckBuilder::setLastLimit() {
-    char linebuf[256];
-    if (mainGame->gameConf.use_lflist) {
-        int lflistsel = mainGame->cbLFlist->getSelected();
-        if (lflistsel >= 0) {
-            BufferIO::CopyWideString(mainGame->cbLFlist->getItem(lflistsel), mainGame->gameConf.last_limit_list_name);
-            BufferIO::EncodeUTF8(mainGame->cbLFlist->getItem(lflistsel), linebuf);
-            irr::android::setLastLimit(mainGame->appMain, linebuf);
-            ALOGD("cc: game: setLastLimit=%s", linebuf);
-        }
-    }
-    if (mainGame->gameConf.use_genesys_lflist) {
-        int lflistsel = mainGame->cbGenesysLFlist->getSelected();
-        if (lflistsel >= 0) {
-            BufferIO::CopyWideString(mainGame->cbGenesysLFlist->getItem(lflistsel),
-                                     mainGame->gameConf.last_genesys_limit_list_name);
-            BufferIO::EncodeUTF8(mainGame->cbGenesysLFlist->getItem(lflistsel), linebuf);
-            irr::android::setLastGenesysLimit(mainGame->appMain, linebuf);
-            ALOGD("cc: game: setLastGenesysLimit=%s", linebuf);
-        }
-    }
-
-}
 bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 #ifdef _IRR_ANDROID_PLATFORM_
 	irr::SEvent transferEvent;
@@ -353,8 +329,6 @@ bool DeckBuilder::OnEvent(const irr::SEvent& event) {
 			    mainGame->soundManager->PlaySoundEffect(SoundManager::SFX::BUTTON);
 			    mainGame->HideElement(mainGame->wSettings);
                 mainGame->imgSettings->setPressed(false);
-
-                setLastLimit();
 			    break;
 			}
 			case BUTTON_SHOW_LOG: {

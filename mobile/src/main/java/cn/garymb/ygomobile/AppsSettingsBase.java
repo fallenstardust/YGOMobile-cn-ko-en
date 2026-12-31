@@ -68,8 +68,10 @@ import cn.garymb.ygomobile.utils.IOUtils;
 import cn.garymb.ygomobile.utils.SharedStoragePaths;
 import cn.garymb.ygomobile.utils.YGOUtil;
 import cn.garymb.ygomobile.utils.glide.GlideCompat;
+import ocgcore.DataManager;
 import ocgcore.LimitManager;
 import ocgcore.MultiLangData;
+import ocgcore.data.LimitList;
 
 /**
  * Application settings singleton, base layer of the split inheritance
@@ -787,11 +789,50 @@ abstract class AppsSettingsBase {
                 mSharedPreferences.getString(Constants.PREF_LAST_GENESYS_LIMIT, Constants.PREF_DEF_LAST_GENESYS_LIMIT) : limitName;
     }
 
+    /** 该模式是否手动固定在了某期非最新禁卡表上（默认 0：跟随最新表；老版本存的 lastlimit 也按跟随最新处理） */
+    public boolean isLastLimitLocked(boolean genesys) {
+        String key = genesys ? Constants.PREF_GENESYS_LFLIST_LOCKED : Constants.PREF_LFLIST_LOCKED;
+        return mSharedPreferences.getInt(Constants.PREF_START + key, 0) == 1;
+    }
+
+    /**
+     * 用户主动选择禁卡表的统一持久化入口（供主进程 Java 界面调用）：
+     * 选 N/A 或当前最新表时不锁定（N/A 单独记账，最新表保持跟随下期）；
+     * 只有主动选历史旧表/自定义表（非当前 topLimit）才写入锁定标记。
+     */
+    public void setLastLimitByUser(String limitName, boolean genesys) {
+        boolean locked = false;
+        if (!LimitManager.isNaLimitName(limitName)) {
+            LimitManager lm = DataManager.get().getLimitManager();
+            LimitList top = genesys ? lm.getGenesysTopLimit() : lm.getTopLimit();
+            locked = top != null && !TextUtils.equals(top.getName(), limitName);
+        }
+        setLastLimitByUser(limitName, genesys, locked);
+    }
+
+    /**
+     * 主动选表落盘完整实现：locked 由调用方给定（C++ :game 进程未加载 Java LimitManager，
+     * 由原生侧按下拉选中项是否首位的最新表判定后传入），这里统一写表名、锁定标记与 N/A 记账。
+     */
+    public void setLastLimitByUser(String limitName, boolean genesys, boolean locked) {
+        if (limitName == null) {
+            return;
+        }
+        boolean lock = locked && !LimitManager.isNaLimitName(limitName);
+        if (genesys) {
+            setLastGenesysLimit(limitName);
+        } else {
+            setLastLimit(limitName);
+        }
+        String key = genesys ? Constants.PREF_GENESYS_LFLIST_LOCKED : Constants.PREF_LFLIST_LOCKED;
+        mSharedPreferences.putInt(Constants.PREF_START + key, lock ? 1 : 0);
+    }
+
     /**
      * 记下“用户把某模式的禁卡表选成了 N/A”（选了真实表则解除）。
      * <p>
-     * 不能只看 lastlimit 表名：那张表名是跟 C++ 共用的，决斗内卡组编辑器关窗（deck_con.cpp
-     * {@code setLastLimit}）与资源更新回写都会把它写成当下下拉里那张真实表；一旦回写，
+     * 不能只看 lastlimit 表名：那张表名是跟 C++ 共用的，其它入口回写可能会把它写成当下
+     * 列表里那张真实表；一旦回写，
      * 卡组管理页在 onResume / 切卡组时按表名重新解析就会把禁限套回去（用户反馈：
      * 选了 N/A，退后台再回来限制角标又出现）。这份记录只由 Java 侧的选表动作修改，
      * 用户意图不会被对端回写冲掉。

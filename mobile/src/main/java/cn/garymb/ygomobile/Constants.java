@@ -21,6 +21,12 @@ public interface Constants {
      * 读写见 AppsSettings(Base) 的 isBanListChosenNa / setBanListChosenNa
      */
     String PREF_BANLIST_NA_CHOICE = "banlist_na_choice";
+    /**
+     * 用户是否手动把禁卡表固定到了非当前最新的一期表（带 PREF_START 前缀落盘，默认 0=跟随最新）：
+     * 1=手动固定 lastlimit 指定的旧表/自定义表；0=跟随当期最新禁卡表（N/A 由开关与 N/A 记账表达）。
+     */
+    String PREF_LFLIST_LOCKED = "lflist_locked";
+    String PREF_GENESYS_LFLIST_LOCKED = "genesys_lflist_locked";
     String PREF_LAST_DECK_PATH = "pref_last_deck_path";
     String PREF_LAST_YDK = "pref_last_ydk";
     String PREF_DEF_LAST_YDK = "new";
