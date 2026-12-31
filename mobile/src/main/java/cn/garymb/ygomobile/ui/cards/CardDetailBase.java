@@ -828,6 +828,9 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
 
     /** 带显式关键词快照的版本（后台线程计算相关卡用，不读共享字段 spanStringList，只读线程安全） */
     protected List<Card> relatedCards(Card cardInfo, List<String> highlightedTexts) {
+        if (cardInfo == null) {
+            return new ArrayList<>();
+        }
         SparseArray<Card> cards = cardManager.getAllCards();
         // 使用 HashSet 来保存匹配的卡片，避免重复并提高查找效率
         Set<Card> matchingCards = new HashSet<>();
@@ -837,12 +840,14 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
         for (long setCode : cardInfo.getSetCode()) {
             if (setCode != 0) cardInfoSetCodes.add(setCode);
         }
+        // 缺文本卡名为空时不按名字匹配，避免 contains("") 命中全部卡片
+        boolean hasCardName = !TextUtils.isEmpty(cardInfo.Name);
         for (int i = 0; i < cards.size(); i++) {
             Card card = cards.valueAt(i);
             // 空值检查
             if (card.Name == null || card.Desc == null) continue;
             // 检查卡片名或描述是否包含给定卡片的名字
-            if (!card.Name.equals(cardInfo.Name)) {
+            if (hasCardName && !card.Name.equals(cardInfo.Name)) {
                 if (card.Name.contains(cardInfo.Name) || card.Desc.contains(cardInfo.Name)) {
                     matchingCards.add(card);
                 }
@@ -855,6 +860,7 @@ abstract class CardDetailBase extends BaseAdapterPlus.BaseViewHolder {
                 }
             }
             for (String keyword : highlightedTexts) {
+                if (TextUtils.isEmpty(keyword)) continue;
                 boolean nameMatch = card.Name != null && card.Name.equals(keyword);
                 boolean descMatch = card.Desc != null && (card.Desc.contains("「" + keyword + "」") || card.Desc.contains("\"" + keyword + "\""));
 

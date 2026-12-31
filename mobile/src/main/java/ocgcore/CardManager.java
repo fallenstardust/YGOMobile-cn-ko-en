@@ -435,8 +435,11 @@ public class CardManager {
                     cardData.Attack = reader.getInt(8);
                     cardData.Defense = reader.getInt(9);
                     cardData.Category = reader.getLong(10);
-                    cardData.Name = reader.getString(11);
-                    cardData.Desc = reader.getString(12);
+                    // LEFT JOIN 在扩展库缺 texts 记录时列为 NULL：统一兜底空串，避免 UI 空指针
+                    String name = reader.getString(11);
+                    String desc = reader.getString(12);
+                    cardData.Name = name != null ? name : "";
+                    cardData.Desc = desc != null ? desc : "";
                     if (hasStrs) {
                         String[] strs = new String[16];
                         boolean any = false;

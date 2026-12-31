@@ -92,10 +92,11 @@ public class CardDetailRandom {
         name.setText(cardInfo.Name);
         type.setText(CardUtils.getAllTypeString(cardInfo, mStringManager).replace("/", "|"));
         attrView.setText(mStringManager.getAttributeString(cardInfo.Attribute));
-        if (cardInfo.Desc.length() >= 100) desc.setTextSize(10);
-        if (cardInfo.Desc.length() >= 160) desc.setTextSize(8);
-        if (cardInfo.Desc.length() >= 220) desc.setTextSize(6);
-        desc.setText(cardInfo.Desc);
+        String descText = cardInfo.Desc != null ? cardInfo.Desc : "";
+        if (descText.length() >= 100) desc.setTextSize(10);
+        if (descText.length() >= 160) desc.setTextSize(8);
+        if (descText.length() >= 220) desc.setTextSize(6);
+        desc.setText(descText);
         if (cardInfo.isType(CardType.Monster)) {
             atkdefView.setVisibility(View.VISIBLE);
             race.setVisibility(View.VISIBLE);
