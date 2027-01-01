@@ -59,6 +59,8 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
     private static final String EXTRA_PATCH_URL = "patch_url";
     private static final String EXTRA_PATCH_SHA256 = "patch_sha256";
     private static final String EXTRA_PATCH_SIZE = "patch_size";
+    /** 全部候选补丁列表的 JSON：本机可能同 versionName 有多个不同 sha256 的基线，下载线程逐个精确比对 */
+    private static final String EXTRA_CANDIDATES_JSON = "incremental_candidates_json";
     /** 点通知打开首页时带上，首页据此显示更新对话框 */
     public static final String EXTRA_OPEN_SELF_UPDATE = "open_self_update";
 
@@ -92,7 +94,8 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
                     .putExtra(EXTRA_FROM_SHA256, incremental.fromSha256)
                     .putExtra(EXTRA_PATCH_URL, incremental.patchUrl)
                     .putExtra(EXTRA_PATCH_SHA256, incremental.patchSha256)
-                    .putExtra(EXTRA_PATCH_SIZE, incremental.patchSize);
+                    .putExtra(EXTRA_PATCH_SIZE, incremental.patchSize)
+                    .putExtra(EXTRA_CANDIDATES_JSON, incremental.candidatesJson());
         }
         ContextCompat.startForegroundService(context, intent);
     }
@@ -225,12 +228,15 @@ public class AppSelfUpdateService extends Service implements AppSelfUpdate.Liste
         running = this;
         String v = intent.getStringExtra(EXTRA_VERSION);
         String from = intent.getStringExtra(EXTRA_FROM);
-        AppSelfUpdate.Incremental incremental = TextUtils.isEmpty(from) ? null
-                : new AppSelfUpdate.Incremental(from,
-                intent.getStringExtra(EXTRA_FROM_SHA256),
-                intent.getStringExtra(EXTRA_PATCH_URL),
-                intent.getStringExtra(EXTRA_PATCH_SHA256),
-                intent.getLongExtra(EXTRA_PATCH_SIZE, -1));
+        AppSelfUpdate.Incremental incremental = AppSelfUpdate.Incremental
+                .fromCandidatesJson(intent.getStringExtra(EXTRA_CANDIDATES_JSON));
+        if (incremental == null && !TextUtils.isEmpty(from)) {
+            incremental = new AppSelfUpdate.Incremental(from,
+                    intent.getStringExtra(EXTRA_FROM_SHA256),
+                    intent.getStringExtra(EXTRA_PATCH_URL),
+                    intent.getStringExtra(EXTRA_PATCH_SHA256),
+                    intent.getLongExtra(EXTRA_PATCH_SIZE, -1));
+        }
         if (AppSelfUpdate.start(this, v, intent.getStringExtra(EXTRA_URL), intent.getStringExtra(EXTRA_SHA256),
                 incremental, intent.getBooleanExtra(EXTRA_ALLOW_METERED, false), this)) {
             //新任务：从"正在连接"开始；任务已在跑时进度通知照旧

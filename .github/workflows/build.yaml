@@ -150,7 +150,7 @@ jobs:
     - name: Sign apk
       run: |
         mkdir build
-        apksigner sign --ks ./ygomobile.jks --ks-key-alias ${{ secrets.KEY_ALIAS }} --key-pass pass:${{ secrets.KEYSTORE_PASSWORD }} --ks-pass pass:${{ secrets.KEYSTORE_PASSWORD }} --out ./build/YGOMobile.apk ./mobile/build/outputs/apk/cn/release/*.Apk
+        apksigner sign --ks ./ygomobile.jks --ks-key-alias ${{ secrets.KEY_ALIAS }} --key-pass pass:${{ secrets.KEYSTORE_PASSWORD }} --ks-pass pass:${{ secrets.KEYSTORE_PASSWORD }} --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out ./build/YGOMobile.apk ./mobile/build/outputs/apk/cn/release/*.apk
 
     - name: Upload
       uses: actions/upload-artifact@v4
@@ -203,5 +203,5 @@ jobs:
           access_key: ${{ secrets.S3_ACCESS_KEY }}
           secret_key: ${{ secrets.S3_SECRET_KEY }}
           bucket: ${{ secrets.S3_BUCKET }}
-          file_name: files/YGOMobile_${{ github.ref_name }}.Apk
+          file_name: files/YGOMobile_${{ github.ref_name }}.apk
           file_path: ./build/YGOMobile.apk/YGOMobile.apk

@@ -47,6 +47,8 @@ public final class ApkPatch {
     private static final int MEMBER_RAW = 1;
     private static final int BUFFER_SIZE = 64 * 1024;
     private static final int MAX_MEMBERS = 1_000_000;
+    /** 补丁头长度（字节）：魔数 8 + 格式版本 4 + 旧新大小 8+8 + 两个 sha256 32+32，固定不变 */
+    public static final int HEADER_LENGTH = 8 + 4 + 8 + 8 + 32 + 32;
 
     /** 补丁头：旧包/新包的大小与 sha256 */
     public static final class Header {
@@ -288,6 +290,18 @@ public final class ApkPatch {
             return length;
         }
         throw new IOException("zip 成员级差分里有不认识的成员指令：" + mode);
+    }
+
+    /**
+     * 从流的开头读补丁头：客户端下整块补丁前先按 {@code Range: bytes=0-91} 只取 {@link #HEADER_LENGTH} 字节
+     * 比对 {@link Header#oldSize} 与 {@link Header#oldSha256}，对不上就不再下几十 MB 的补丁。
+     * 流里不足 {@link #HEADER_LENGTH} 字节时抛 {@link EOFException}。
+     */
+    public static Header readHeader(InputStream patch) throws IOException {
+        DataInputStream in = patch instanceof DataInputStream
+                ? (DataInputStream) patch
+                : new DataInputStream(patch instanceof BufferedInputStream ? patch : new BufferedInputStream(patch));
+        return readHeader(in);
     }
 
     /**

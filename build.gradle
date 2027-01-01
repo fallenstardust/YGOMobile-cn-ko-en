@@ -50,18 +50,22 @@ task clean(type: Delete) {
 
 // 生成 APK 增量补丁（.ymp）。新旧包目录在 local.properties 里配置（本机文件，不提交，换电脑各自配）：
 //   incremental.newApkDir=...  新编译/发布包所在目录，默认 mobile/cn/release
-//   incremental.oldApkDir=...  上一版发布包所在目录，默认项目根 previous
-// 注意：给线上用户用的 ymp 必须用 CI 最终对外签名的发布包做旧包与新包，本机 debug/本地签名的包用户装不了。
-// 手动生成：./gradlew makeIncrementalPatch（失败会直接报错）。
-// 目录里各放一个 APK，或用 -PnewApk / -PoldApk 指定；新包有多个时参考 output-metadata.json 与修改时间并打印提示。
-// 构建 assembleCnRelease 完成后会自动尝试生成 YGOMobile_<旧版本>_to_<新版本>.ymp 到 incremental.newApkDir，
-// 自动任务失败（如旧包目录没放/放了多个 APK、新旧 versionCode 未递增）只警告，不会让已打好的 release 构建失败。
-// 客户端按补丁 from 与当前 versionName 比对，一致才走增量；新包 versionCode 必须大于旧包。
-// 如果旧版 APP 只支持补丁格式版本 1，在 local.properties 里加：
-//   incremental.formatVersion=1
-// 也可用 -PfmtVersion=1 临时覆盖；默认 2（zip 成员级差分，补丁更小，仅新版 APP 支持）。
-// 其余可选参数：patchUrl（补丁下载地址，不写进 ver_code.json 则增量不可用）、downloadUrl（新完整包下载地址）、
-// from、fromSha256、out、json
+//   incremental.oldApkDir=...  历史发布包/基线目录，默认项目根 previous（也可指 D:\cn\previous）
+// 注意：给线上用户用的 ymp 必须用目标用户实际安装的正式签名发布包做旧包，新包也须同一签名。
+// 构建 assembleCnRelease 完成后会自动扫描 previous 里所有 .apk（可放多个），为每个可用基线各生成一份 .ymp 到 incremental.newApkDir：
+//   - 按旧包 sha256 去重（同一个包只出一份）；versionCode 不递增、包名或签名证书不符的基线打印原因并跳过，不影响其他基线与 release 构建。
+//   - 文件名：同 versionName 只有一个 sha256 时叫 YGOMobile_<旧版本>_to_<新版本>.ymp（老客户端也能按 ymp_link 文件名命中）；
+//     同 versionName 有多个不同 sha256 时自动带 sha256 前 12 位后缀（YGOMobile_<旧版本>_<sha12>_to_<新版本>.ymp），不会互相覆盖。
+//   - 同时写出 <新版本>_incrementals.json（含 incrementals / incremental / ymp_link 三种字段）与每份补丁的 .ymp.json。
+// 客户端选包：新版客户端先按 from_sha256 比对本机 base.apk 的 sha256，再用 Range 只取 92 字节补丁头复核 oldSha256/oldSize，
+// 一致才下整份补丁；本机 sha256 不在任何基线里时直接下完整包，绝不出现“补丁下完才发现合不上”。
+// 手动生成：./gradlew makeIncrementalPatch；也可用 -PoldApk=单个旧包路径 / -PnewApk=新包路径 / -PoldApkDir=目录 临时指定。
+// 其余 local.properties 可调项（均可被同名 -P 参数覆盖）：
+//   incremental.maxBases=16           每次最多给多少个基线出补丁
+//   incremental.patchUrlBase=https://apk.ygom.top/   补丁上传后的公开前缀（须与 rclone.bat 上传位置一致）
+//   incremental.legacyBases=...       逗号分隔的旧版本名：这些基线强制用格式 1（兼容只支持格式 1 的老 APP）
+//   incremental.formatVersion=1       全局默认格式版本（默认 2）
+//   incremental.downloadUrl=...       新完整包下载地址（写进 JSON 的 download_link）
 def patchRootDir = rootDir
 def incrementalClasspathPath = rootProject.file(
         'mobile/build/intermediates/javac/cnRelease/compileCnReleaseJavaWithJavac/classes').absolutePath
@@ -69,6 +73,11 @@ def incrementalCfg = IncrementalPatchArgs.loadConfig(rootDir, [
         'fmtVersion'  : providers.gradleProperty('fmtVersion').orNull,
         'newApk'      : providers.gradleProperty('newApk').orNull,
         'oldApk'      : providers.gradleProperty('oldApk').orNull,
+        'newApkDir'   : providers.gradleProperty('newApkDir').orNull,
+        'oldApkDir'   : providers.gradleProperty('oldApkDir').orNull,
+        'maxBases'    : providers.gradleProperty('maxBases').orNull,
+        'patchUrlBase': providers.gradleProperty('patchUrlBase').orNull,
+        'legacyBases' : providers.gradleProperty('legacyBases').orNull,
         'patchUrl'    : providers.gradleProperty('patchUrl').orNull,
         'downloadUrl' : providers.gradleProperty('downloadUrl').orNull,
         'from'        : providers.gradleProperty('from').orNull,
@@ -142,11 +151,17 @@ class IncrementalPatchArgs {
         def newApkDirProp = localProps.getProperty('incremental.newApkDir', '').trim()
         def oldApkDirProp = localProps.getProperty('incremental.oldApkDir', '').trim()
         def fmtVersionProp = localProps.getProperty('incremental.formatVersion', '').trim()
+        def maxBasesProp = localProps.getProperty('incremental.maxBases', '16').trim()
+        def urlBaseProp = localProps.getProperty('incremental.patchUrlBase', 'https://apk.ygom.top/').trim()
+        def legacyBasesProp = localProps.getProperty('incremental.legacyBases', '').trim()
         def cfg = [
-                newApkDir : absFile(rootDir, newApkDirProp ? newApkDirProp : 'mobile/cn/release'),
-                oldApkDir : absFile(rootDir, oldApkDirProp ? oldApkDirProp : 'previous'),
-                bundleDir : absFile(rootDir, 'mobile/build/outputs/apk/cn/release'),
-                fmtVersion: overrides.fmtVersion ?: fmtVersionProp
+                newApkDir  : absFile(rootDir, overrides.newApkDir ?: (newApkDirProp ? newApkDirProp : 'mobile/cn/release')),
+                oldApkDir  : absFile(rootDir, overrides.oldApkDir ?: (oldApkDirProp ? oldApkDirProp : 'previous')),
+                bundleDir  : absFile(rootDir, 'mobile/build/outputs/apk/cn/release'),
+                fmtVersion : overrides.fmtVersion ?: fmtVersionProp,
+                maxBases   : overrides.maxBases ?: maxBasesProp,
+                urlBase    : overrides.patchUrlBase ?: urlBaseProp,
+                legacyBases: overrides.legacyBases ?: legacyBasesProp
         ]
         ['newApk', 'oldApk', 'patchUrl', 'downloadUrl', 'from', 'fromSha256', 'out', 'json'].each { k ->
             cfg[k] = overrides[k]
@@ -213,29 +228,52 @@ class IncrementalPatchArgs {
         }
         println "使用新包：${newFile.absolutePath}"
 
+        // newApkDir 既是补丁输出目录又是 rclone.bat 的整包来源（如 D:\cn\release）：
+        // 当本次选中的新包来自 AGP 构建目录而非 newApkDir 时，把它同步过去，保证整包与补丁 newSha256/JSON sha256 一致，
+        // 避免 rclone.bat 误把目录里上次遗留的旧整包和新补丁一起上传
+        try {
+            if (cfg.newApk == null && newFile.parentFile.canonicalFile != cfg.newApkDir.canonicalFile
+                    && cfg.bundleDir.canonicalFile != cfg.newApkDir.canonicalFile) {
+                File targetApk = new File(cfg.newApkDir, newFile.name)
+                java.nio.file.Files.copy(newFile.toPath(), targetApk.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                File meta = new File(newFile.parentFile, 'output-metadata.json')
+                if (meta.isFile()) {
+                    java.nio.file.Files.copy(meta.toPath(), new File(cfg.newApkDir, 'output-metadata.json').toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
+                println "已把本次新包同步到发布目录：${targetApk.absolutePath}"
+            }
+        } catch (Exception e) {
+            return failOrSkip("同步新包到输出目录 ${cfg.newApkDir} 失败（避免新旧整包不一致）：${e.message}")
+        }
+
         File oldFile = cfg.oldApk ? absFile(rootDir, cfg.oldApk) : null
-        if (oldFile != null) {
+        boolean singleOld = oldFile != null
+        def toolArgs
+        if (singleOld) {
             if (!oldFile.isFile()) return failOrSkip("-PoldApk 指定的文件不存在：${cfg.oldApk}")
+            println "使用指定旧包：${oldFile.absolutePath}"
+            toolArgs = ['--old', oldFile.absolutePath, '--new', newFile.absolutePath, '--out-dir', cfg.newApkDir.absolutePath]
+            if (cfg.out) toolArgs += ['--out', absFile(rootDir, cfg.out).absolutePath]
+            if (cfg.from) toolArgs += ['--from', cfg.from.toString()]
+            if (cfg.fromSha256) toolArgs += ['--from-sha256', cfg.fromSha256.toString()]
+            if (cfg.patchUrl) toolArgs += ['--patch-url', cfg.patchUrl.toString()]
         } else {
             def olds = cfg.oldApkDir.isDirectory() ? (cfg.oldApkDir.listFiles()?.findAll { it.isFile() && it.name.toLowerCase().endsWith('.apk') } ?: []) : []
             if (!olds) {
-                return failOrSkip("没有 -PoldApk，且旧包目录 ${cfg.oldApkDir} 里没有 APK：把上一版发布包放进去，或在 local.properties 配置 incremental.oldApkDir")
+                return failOrSkip("没有 -PoldApk，且基线目录 ${cfg.oldApkDir} 里没有 APK：把历史发布包放进去（可放多个），或在 local.properties 配置 incremental.oldApkDir")
             }
-            if (olds.size() > 1) {
-                return failOrSkip("${cfg.oldApkDir} 里有多个 APK，请用 -PoldApk=路径 指定：${olds*.name}")
-            }
-            oldFile = olds[0]
+            println "基线目录 ${cfg.oldApkDir.absolutePath}：发现 ${olds.size()} 个 APK，将按 sha256 去重与校验后逐个生成 .ymp"
+            toolArgs = ['--bases-dir', cfg.oldApkDir.absolutePath, '--new', newFile.absolutePath, '--out-dir', cfg.newApkDir.absolutePath]
+            if (cfg.maxBases) toolArgs += ['--max-bases', cfg.maxBases.toString()]
+            if (cfg.legacyBases) toolArgs += ['--legacy-bases', cfg.legacyBases.toString()]
+            if (cfg.out) println "提示：多基线模式每个基线自动命名输出到 newApkDir，忽略 -Pout"
         }
-        println "使用旧包：${oldFile.absolutePath}"
-
-        def toolArgs = ['--old', oldFile.absolutePath, '--new', newFile.absolutePath, '--out-dir', cfg.newApkDir.absolutePath]
         if (cfg.fmtVersion) toolArgs += ['--format-version', cfg.fmtVersion.toString()]
-        if (cfg.out) toolArgs += ['--out', absFile(rootDir, cfg.out).absolutePath]
+        if (cfg.urlBase) toolArgs += ['--url-base', cfg.urlBase.toString()]
         if (cfg.json) toolArgs += ['--json', absFile(rootDir, cfg.json).absolutePath]
-        if (cfg.patchUrl) toolArgs += ['--patch-url', cfg.patchUrl.toString()]
         if (cfg.downloadUrl) toolArgs += ['--download-url', cfg.downloadUrl.toString()]
-        if (cfg.from) toolArgs += ['--from', cfg.from.toString()]
-        if (cfg.fromSha256) toolArgs += ['--from-sha256', cfg.fromSha256.toString()]
         return toolArgs
     }
 }

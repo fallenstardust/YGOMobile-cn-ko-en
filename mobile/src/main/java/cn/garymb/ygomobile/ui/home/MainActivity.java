@@ -173,6 +173,9 @@ public class MainActivity extends HomeActivity implements BottomNavigationBar.On
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (AppSelfUpdateDialog.handlePickResult(this, requestCode, resultCode, data)) {
+            return;
+        }
         if (requestCode == Constants.REQUEST_SETTINGS_CODE) {
             // 从系统“所有文件访问”页回来：公共目录的可访问性可能变了，作废进程内的探针缓存；
             // 不自动重发上次的外部 uri（会重复导入卡组/重复起播录像），让玩家再点一次

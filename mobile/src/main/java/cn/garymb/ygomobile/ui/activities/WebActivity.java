@@ -15,6 +15,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.URLUtil;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -145,12 +146,21 @@ public class WebActivity extends BaseActivity implements View.OnClickListener, O
         mWebViewPlus.setDownloadListener(new DownloadListener() {
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
-                String fileName = "";
+                //响应头可能没有 Content-Disposition（如对象存储直链）：安全解析，取不到时回退 URL 末段文件名
+                String fileName = URLUtil.guessFileName(url, contentDisposition, mimetype);
+                if (TextUtils.isEmpty(fileName)) {
+                    String cleanUrl = url;
+                    int queryIdx = cleanUrl.indexOf('?');
+                    if (queryIdx >= 0) {
+                        cleanUrl = cleanUrl.substring(0, queryIdx);
+                    }
+                    int slashIdx = cleanUrl.lastIndexOf('/');
+                    fileName = slashIdx >= 0 ? cleanUrl.substring(slashIdx + 1) : cleanUrl;
+                }
                 try {
-                    //从contentDisposition获取文件名并转换urlcode为UTF-8
-                    fileName = URLDecoder.decode(contentDisposition.substring(contentDisposition.lastIndexOf("''") + 2), "UTF-8");
-                } catch (UnsupportedEncodingException e) {
-                    throw new RuntimeException(e);
+                    fileName = URLDecoder.decode(fileName, "UTF-8");
+                } catch (Exception e) {
+                    //解码失败时保留原文件名
                 }
                 String destFileDir = "";
                 //增量升级包：下到应用自己的缓存里，下完直接合成新安装包，不落到资源目录
@@ -215,6 +225,9 @@ public class WebActivity extends BaseActivity implements View.OnClickListener, O
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        if (AppSelfUpdateDialog.handlePickResult(this, requestCode, resultCode, data)) {
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == FILE_CHOOSER_REQUEST) {
             if (resultCode == RESULT_OK) {

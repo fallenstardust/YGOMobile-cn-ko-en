@@ -1,6 +1,7 @@
 package cn.garymb.ygomobile.ui.home;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -44,6 +45,8 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
     private static final String TAG = AppSelfUpdate.TAG;
     /** 进度条刻度：千分之一（通知栏的进度条同一刻度） */
     static final int PROGRESS_MAX = 1000;
+    /** 权限被拒后引导玩家从系统选择器重选 .ymp 的请求码（避开 REQUEST_SETTINGS_CODE 与 WebActivity.FILE_CHOOSER_REQUEST） */
+    private static final int REQUEST_PICK_IMPORT_YMP = 0x59F1;
 
     private final Context context;
     private final DialogPlus dialog;
@@ -288,6 +291,14 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
                 }
                 showImportFailed(activity, activity.getString(R.string.patch_import_failed, reason));
             }
+
+            @Override
+            public void onPermissionDenied() {
+                if (!dismissImportProgress(progress, activity)) {
+                    return;
+                }
+                showImportPermissionDenied(activity);
+            }
         });
     }
 
@@ -332,6 +343,59 @@ public final class AppSelfUpdateDialog implements AppSelfUpdate.Listener {
         dialog.setLeftButtonText(R.string.OK);
         dialog.setLeftButtonListener((dlg, i) -> dlg.dismiss());
         dialog.show();
+    }
+
+    /** 外部应用发来的 content:// 没带临时读权限时：给一句人话说明并一键拉起系统文件选择器重选 */
+    private static void showImportPermissionDenied(Activity activity) {
+        DialogPlus dialog = new DialogPlus(activity);
+        dialog.setTitle(R.string.tip);
+        dialog.setMessage(R.string.patch_import_no_permission);
+        dialog.setLeftButtonText(R.string.patch_import_reselect);
+        dialog.setLeftButtonListener((dlg, i) -> {
+            dlg.dismiss();
+            openPatchFilePicker(activity);
+        });
+        dialog.setRightButtonText(R.string.Cancel);
+        dialog.setRightButtonListener((dlg, i) -> dlg.dismiss());
+        dialog.show();
+    }
+
+    private static void openPatchFilePicker(Activity activity) {
+        try {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setType("*/*");
+            pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivityForResult(pick, REQUEST_PICK_IMPORT_YMP);
+        } catch (ActivityNotFoundException e) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("*/*");
+                activity.startActivityForResult(fallback, REQUEST_PICK_IMPORT_YMP);
+            } catch (ActivityNotFoundException e2) {
+                showImportFailed(activity, activity.getString(R.string.patch_import_no_permission));
+            }
+        }
+    }
+
+    /** 由承载页面的 onActivityResult 转发；处理返回 true 表示请求码属于重选 .ymp */
+    public static boolean handlePickResult(Activity activity, int requestCode, int resultCode, Intent data) {
+        if (requestCode != REQUEST_PICK_IMPORT_YMP) {
+            return false;
+        }
+        if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+            Uri picked = data.getData();
+            if ((data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
+                try {
+                    activity.getContentResolver().takePersistableUriPermission(picked, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception e) {
+                    LogUtil.w(TAG, "未能持久化文件读取授权，直接使用本次临时授权：" + e.getMessage());
+                }
+            }
+            importPatch(activity, picked);
+        }
+        return true;
     }
 
     // ---------------------------------------------------------------- 开关与授权
