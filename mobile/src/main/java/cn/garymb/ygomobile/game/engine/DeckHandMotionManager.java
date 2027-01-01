@@ -74,9 +74,10 @@ public class DeckHandMotionManager {
             DuelLogDialog.addLog("*[" + DataManager.get().getName(code) + "]", code);
         }
         // L2464-2481：第二段逐张翻开揭示动画（滑出堆叠→旋转到面朝相机亮出卡面→停留→转回盖回）。
-        // 对方卡组：揭示结束后遗忘临时公开的卡码，卡组查看列表不得持续亮出这些卡（见 forgetRevealedDeckCode）
+        // 对齐 duelclient.cpp：MoveCard 只把 3D 姿态转回卡背（场上卡面由朝向 m22/front 决定），
+        // pcard->code 保留在 ClientCard 上不清除，供后续 ShowSelectCard（选卡/查看列表）按 code 亮卡面
         if (count > 0 && !engine.replaySkip) {
-            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count, p == 1 && !engine.replayMode);
+            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count);
         }
         postFieldChanged();
     }
@@ -105,9 +106,9 @@ public class DeckHandMotionManager {
             DuelLogDialog.addLog("*[" + DataManager.get().getName(code) + "]", code);
         }
         // L2502-2518：额外顶卡翻开揭示，与卡组顶同一套逐张动画（shift 随席位）；
-        // 对方额外卡组同样在揭示结束后遗忘临时卡码（查看列表不得持续公开）
+        // 同 C++ 只把卡片转回卡背、保留 ClientCard.code（表侧额外卡与后续选卡窗按码显示卡面）
         if (count > 0 && !engine.replaySkip) {
-            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count, p == 1 && !engine.replayMode);
+            scheduleTopReveal(revealed, (p == 1) ? 0.15f : -0.15f, count);
         }
         postFieldChanged();
     }
@@ -118,15 +119,18 @@ public class DeckHandMotionManager {
      * 停留 holdFrames 帧后 5 帧转回原位盖回卡背，再清除揭示态；count>5 时停留缩短（同 C++
      * count>5?12:45）。整段以 {@code animHoldUntilMs} 持统一动画闸门，令后续消息串行等待揭示播完。
      * 回放快进（instantPlace）下 revealTopCardOut/moveCardAnimated 自动同步落位、不排程不持闸。
-     * @param forgetAfter 揭示结束是否遗忘临时公开的卡码（对方卡组/额外，非回放）
+     * <p>C++ 揭示收尾只调 MoveCard(pcard, 5) 转回卡背、从不清 pcard->code：3D 场上是否画卡面由
+     * 卡片朝向（drawing.cpp m22 / FieldCardRenderer front）决定，仍显示卡背；而 ShowSelectCard
+     * 等列表弹窗按 pcard->code 是否非零显示卡图，故本端同样保留已写入的 code，仅收 top_reveal。
+     * 后续若卡组洗切（MSG_SHUFFLE_DECK）或收到服务端遮蔽刷新（QUERY_CODE 携 0），仍由对应入口
+     * 正常洗码/置零；勾选「不自动显示对方卡片信息」的纯单人模式也由 updateQuery 按服务端遮蔽块遗忘。
      */
-    private void scheduleTopReveal(ClientCard[] revealed, float shift, int count, boolean forgetAfter) {
+    private void scheduleTopReveal(ClientCard[] revealed, float shift, int count) {
         if (engine.field.instantPlace) {
             // 快进重排：只同步落位（卡码已写回），不排程翻开动画、不持闸
             for (ClientCard c : revealed) {
                 if (c == null) continue;
                 engine.field.revealTopCardOut(c, 0f, 1);
-                if (forgetAfter) forgetRevealedDeckCode(c);
             }
             return;
         }
@@ -150,32 +154,11 @@ public class DeckHandMotionManager {
             });
             engine.postDelayedOnSession(base + (holdFrames + 6) * 17L, () -> {
                 c.top_reveal = false;
-                // 揭示只是临时亮出：翻回卡背盖回原位后即遗忘对方卡码
-                if (forgetAfter) forgetRevealedDeckCode(c);
                 if (engine.listener != null) engine.listener.onFieldChanged();
             });
             lastEndMs = base + (holdFrames + 6) * 17L;
         }
         engine.animHoldUntilMs = System.currentTimeMillis() + lastEndMs + 50L;
-    }
-
-    /**
-     * 顶卡揭示结束后遗忘临时公开的卡码（用户规格，对齐 C++ 的查看行为）：确认效果只是短暂
-     * 亮出卡面，不是持续公开——不清掉的话，随后点击对方卡组的「查看」列表会按卡码亮出这些卡的
-     * 卡图，等于告诉我方它们回到卡组后的位置，违反规则。必须连同 chain_code 一起清：只走
-     * setCode(0) 会把旧码备份进 chain_code，{@code displayCode()} 与列表回退仍能读到真实身份。
-     * 卡组翻转态（天变地异）下本就正面朝上的顶卡、表侧额外卡不清（身份在桌面持续公开）；
-     * 我方卡组不清（本方牌组内容本就已知）；回放全量视角由调用方排除。
-     */
-    private void forgetRevealedDeckCode(ClientCard c) {
-        if (c == null) return;
-        c.top_reveal = false;
-        if (c.location == CardLocation.Deck.value()
-                && engine.field.deckReversed != c.is_reversed) return; // 翻转卡组中正面朝上
-        if (c.location == CardLocation.Extra.value() && c.isFaceUp()) return;
-        c.code = 0;
-        c.chain_code = 0;
-        c.publicKnown = false;
     }
 
     /**
@@ -241,7 +224,6 @@ public class DeckHandMotionManager {
         // 先让双方看见翻开的卡面再弹选择窗）。多卡时走确认面板，不在此动画
         ClientCard pileSingle = null;
         float pileSingleShift = -0.15f;
-        boolean pileSingleForget = false;
         for (int i = 0; i < count && data.remaining() >= 7; i++) {
             int code = data.getInt() & 0x7fffffff;
             int ctrl = data.get() & 0xFF;
@@ -272,26 +254,20 @@ public class DeckHandMotionManager {
                     // 收集后统一播「原地翻开确认→停留→盖回」动画（对齐 C++ L2571-2608）
                     fieldConfirm.add(pcard);
                 }
-                // 卡组/额外（l & 0x41）的确认属临时公开（C++ L2549-2566）：
-                // 单卡（count==1）登记翻开动画，动画收尾时遗忘对方卡码；
-                // 多卡走确认面板（面板条目自带通讯卡码，不依赖卡对象身份），此处立即遗忘——
-                // 否则事后点击卡组/额外的查看列表会按卡码持续亮出这些卡，暴露其回到卡组后的位置
-                if ((loc & 0x41) != 0) {
-                    if (count == 1) {
-                        pileSingle = pcard;
-                        // C++ L2550-2552：shift 恒 -0.15，唯我方额外卡组（c==0 && l==0x40）取 +0.15
-                        pileSingleShift = (lp == 0 && (loc & 0x7f) == 0x40) ? 0.15f : -0.15f;
-                        pileSingleForget = lp == 1 && !engine.replayMode;
-                    } else if (lp == 1 && !engine.replayMode) {
-                        forgetRevealedDeckCode(pcard);
-                    }
+                // 卡组/额外（l & 0x41）确认（C++ L2549-2566）：pcard->code 上面已写入并保留
+                // （与 C++ 一致不在确认后清码，后续选卡窗 ShowSelectCard 据此显示卡面），
+                // 单卡（count==1）另登记翻开→停留 45 帧→盖回的揭示动画
+                if ((loc & 0x41) != 0 && count == 1) {
+                    pileSingle = pcard;
+                    // C++ L2550-2552：shift 恒 -0.15，唯我方额外卡组（c==0 && l==0x40）取 +0.15
+                    pileSingleShift = (lp == 0 && (loc & 0x7f) == 0x40) ? 0.15f : -0.15f;
                 }
             }
         }
         // 卡组/额外单卡确认：滑出翻开→停留 45 帧→盖回（同 C++ L2549-2561 逐帧时序）。
         // 排程同时置统一动画闸门，后续「回到卡组最上面/最下面」的选项窗将等揭示播完才对话
         if (pileSingle != null && !engine.replaySkip) {
-            scheduleTopReveal(new ClientCard[]{pileSingle}, pileSingleShift, 1, pileSingleForget);
+            scheduleTopReveal(new ClientCard[]{pileSingle}, pileSingleShift, 1);
         }
         // 场上里侧确认动画：整批同时翻开、持闸停留、同时盖回（C++ 对 field_confirm 即整批同起同落）
         if (!fieldConfirm.isEmpty()) {

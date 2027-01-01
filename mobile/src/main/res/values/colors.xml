@@ -130,6 +130,7 @@
     <color name="card_name_trap_pink">#FFB6C1</color>
     <color name="card_list_selected_bg">#6011113D</color>
     <color name="card_list_opponent_gray">#5A5A5A</color>
+    <color name="card_list_override_text">#000099</color>
     <color name="deck_list_divider">#3A5A6B</color>
     <color name="duel_log_card_text">#FFD27F</color>
     <!-- 卡组饼图 12 系列色（DeckPieChartView） -->

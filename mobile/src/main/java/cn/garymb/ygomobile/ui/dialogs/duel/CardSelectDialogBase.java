@@ -65,6 +65,7 @@ abstract class CardSelectDialogBase {
     protected static final int COLOR_DEFAULT = YGOUtil.c(R.color.colorMain);   // CARD_LIST_DEFAULT_BACKGROUND_COLOR
     protected static final int COLOR_SELECTED = YGOUtil.c(R.color.card_list_selected_bg);  // CARD_LIST_SELECTED_BACKGROUND_COLOR
     protected static final int COLOR_OPPONENT = YGOUtil.c(R.color.card_list_opponent_gray);  // CARD_LIST_OPPONENT_BACKGROUND_COLOR
+    protected static final int COLOR_OVERRIDE_TEXT = YGOUtil.c(R.color.card_list_override_text);  // CARD_LIST_OVERRIDE_TEXT_COLOR
 
     // 卡图宽高比 177:254：ImageView 高度 = 宽度 × CARD_ASPECT
     protected static final float CARD_ASPECT = 254f / 177f;
@@ -246,6 +247,8 @@ abstract class CardSelectDialogBase {
     protected float baseTitlePx;
     protected float basePosPx;
     protected float baseOkPx;
+    /** 卡位标签默认字色（build 时从 XML 捕获）：SetCardListLabel 的 enableOverrideColor(false) 分支回写此色 */
+    protected int basePosTextColor = Color.WHITE;
 
     protected OnCardSelectListener listener;
     protected OnDismissListener dismissListener;

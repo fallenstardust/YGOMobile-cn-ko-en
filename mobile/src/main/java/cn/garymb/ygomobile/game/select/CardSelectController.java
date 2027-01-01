@@ -262,20 +262,32 @@ class CardSelectController {
     }
 
     /**
-     * 解析用于显示的卡片有效代码（对齐 client_field.cpp ShowSelectCard L465-475：以 pcard->code 决定卡图/卡背）：
-     * 通讯带真实码时直接使用（对齐 duelclient.cpp `if(code != 0) pcard->SetCode(code)`）；
-     * 通讯码掩码后为 0（联机核心对"对方已知 id 的卡"隐藏信息）时，回退场上 ClientCard 的已知码，
-     * 从而显示卡图而非卡背；场上也无码（真正未知的盖卡）时返回 0，仍按卡背显示。
+     * 解析用于显示的卡片有效代码（逐行对齐 duelclient.cpp MSG_SELECT_CARD L1995-2009 与
+     * client_field.cpp ShowSelectCard L469-477：卡图/卡背只看场地 ClientCard 的 code，不看 position）：
+     * ①先按 (LocalPlayer(ctrl), loc, seq, subSeq) 在场地模型定位候选 ClientCard（超量素材取宿主
+     *   overlayed[subSeq]，其余取该区域 sequence 处卡，与 C++ GetCard 同构）；
+     * ②通讯 code 非零（掩码 0x7fffffff 后）时，像 C++ `if(code != 0 && pcard->code != code)
+     *   pcard->SetCode(code)` 一样写回该卡对象并返回该码；
+     * ③通讯 code 为 0 时返回场地 ClientCard 现有的 code，为 null 才回退 0。
+     * <p>通讯协议背景：ocgcore（playerop.cpp select_card）原本写入真实 code，但服务端（single_duel.cpp
+     * L728 / DuelAnalyzerBase.maskCodesForOpponent）对 {@code c != selecting_player} 的候选一律把
+     * code 改写为 0——所以选择「对方卡组/额外卡组」的卡时 rawCode 恒为 0，弹窗必须回退到场地模型
+     * ClientCard 上已知的 code（表侧额外卡、公开揭示写入的码、先前公开携带的码），C++ 正是靠这个
+     * code 在 ShowSelectCard 里亮出表侧卡图，仅 code==0（本端确实未知的暗卡）才显示卡背。
+     * 注意不可回退 chain_code（C++ 仅 select_continuous 才用 chain_code，普通选卡拿它猜暗卡会泄露遮蔽信息）。
      */
     private int resolveCardCode(int msgCode, int ctrl, int loc, int seq, int subSeq) {
-        if ((msgCode & 0x7fffffff) != 0) return msgCode;
+        int code = msgCode & 0x7fffffff;
         GameEngine eng = util.engine();
         GameField f = (eng != null) ? eng.getField() : null;
-        if (f != null) {
-            ClientCard pcard = f.getCard(eng.localPlayer(ctrl), loc, seq, subSeq);
-            if (pcard != null) return pcard.code;
+        ClientCard pcard = (f != null && eng != null)
+                ? f.getCard(eng.localPlayer(ctrl & 1), loc, seq, subSeq)
+                : null;
+        if (code != 0) {
+            if (pcard != null && pcard.code != code) pcard.setCode(code);
+            return code;
         }
-        return msgCode;
+        return pcard != null ? pcard.code : 0;
     }
 
     public void showCardSelectDialog(ByteBuffer data) {

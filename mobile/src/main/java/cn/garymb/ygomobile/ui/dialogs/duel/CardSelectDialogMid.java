@@ -82,6 +82,7 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
         slotViews[4] = root.findViewById(R.id.slot_card_4);
         tvPositions[4] = root.findViewById(R.id.tv_card_pos_4);
         ivCards[4] = root.findViewById(R.id.iv_card_4);
+        if (tvPositions[0] != null) basePosTextColor = tvPositions[0].getPaint().getColor();
 
         tvTitle.setText(buildTitleText());
         // cardtip 宿主：标签落在对话框内容层内部（见 CardStatusTipHelper.createTipHost），
@@ -567,9 +568,26 @@ abstract class CardSelectDialogMid extends CardSelectDialogBase {
             int proto = displayToProto(displayIdx);
             tvPositions[slot].setText(proto >= 0 && sortList[proto] != 0
                     ? String.valueOf(sortList[proto]) : "");
+            tvPositions[slot].setTextColor(basePosTextColor);
             tvPositions[slot].setBackgroundColor(COLOR_DEFAULT);
         } else {
             tvPositions[slot].setText(labelText(item));
+            // client_field.cpp SetCardListLabel L429-431：DECK/EXTRA/REMOVED 中 position 带 POS_FACEDOWN
+            // 的卡标签字色覆盖为 CARD_LIST_OVERRIDE_TEXT_COLOR——卡图与字色分开表达：卡图按 code
+            // 显示表侧卡图（本端已知卡码），字色表示该卡在堆里仍是里侧姿态；MSG_SELECT_CARD/UNSELECT
+            // 的 subSeq 字节在协议里就是 current.position（card.cpp get_select_info_location /
+            // get_info_location 的第 4 字节），SUM/SORT 未携该字节时回退场地实时卡的 position。
+            int locBase = item.location & 0x7f;
+            boolean overrideText = false;
+            if ((item.location & 0x80) == 0 && (locBase & 0x61) != 0) {
+                int pos = item.subSeq;
+                if (pos == 0) {
+                    ClientCard live = liveCardAtSlot(slot);
+                    if (live != null) pos = live.position;
+                }
+                overrideText = (pos & GameField.POS_FACEDOWN) != 0;
+            }
+            tvPositions[slot].setTextColor(overrideText ? COLOR_OVERRIDE_TEXT : basePosTextColor);
             if (isSelected) {
                 tvPositions[slot].setBackgroundColor(COLOR_SELECTED);
             } else if (localPlayer >= 0 && item.controler != localPlayer) {
