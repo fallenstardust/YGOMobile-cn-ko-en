@@ -125,24 +125,39 @@ public class GameFieldView extends GameFieldViewBase {
         cameraDirty = true;
     }
 
+    /** 卡顿超出单帧上限后待补回的时间债务（秒，封顶 0.2s，GL 线程私有） */
+    private float dtDebtSec;
+
     @Override
     public void onDrawFrame(GL10 gl) {
         // 冻结兜底：即便渲染请求被错误调度（CONTINUOUSLY 切换竞态），也不推进动画、不清屏重绘，
         // 让双缓冲上一帧（步骤 N）继续显示；须在更新 lastFrameNs/animationSpeed 之前早退。
-        // 同时清空 lastFrameNs：解冻后的首帧按 1/60s 重新计时，不把冻结时长算成一帧大步长。
+        // 同时清空 lastFrameNs 与时间债务：解冻后的首帧按 1/60s 重新计时，不把冻结时长算成一帧大步长。
         if (renderHold) {
             lastFrameNs = 0;
+            dtDebtSec = 0f;
             return;
         }
         long now = System.nanoTime();
-        float dt = lastFrameNs == 0 ? 1f / 60f : (now - lastFrameNs) / 1e9f;
+        float rawDt = lastFrameNs == 0 ? 1f / 60f : (now - lastFrameNs) / 1e9f;
         lastFrameNs = now;
-        // 帧间隔上限：时间驱动动画以 dt*60 为步长，若暂停/切后台恢复或单帧卡顿产生
-        // 100ms 间隔，旧上限 0.1s 会让动画一次推进 6 帧（画面瞬跳）。长间隔按一帧正常
-        // 时长重启计时，短卡顿最多补 3 帧，保证观感连续。
-        if (dt > 0.1f) dt = 1f / 60f;
-        else if (dt > 0.05f) dt = 0.05f;
-        if (dt <= 0f) dt = 1f / 60f;
+        // 帧间隔上限：时间驱动动画以 dt*60 为步长。单帧最多推进 0.1s（6 帧，与上个版本一致）
+        // 防瞬跳；超出部分记入时间债务池（封顶 0.2s）随后每帧额外补最多 0.033s 平滑追回，
+        // 使动画总进度始终对齐真实墙钟。旧实现 dt>0.05s 截成 0.05s、>0.1s 重置为 1/60s：
+        // 15fps 设备只剩 0.75 倍速，解码/上传引起的 >100ms 卡顿更是整段丢时间，aniFrame
+        // 迟迟不归零把统一动画闸门一并拖慢，表现为标准速度下「动画慢、消息一段段卡」。
+        float dt;
+        if (rawDt > 0.5f || rawDt <= 0f) {
+            // 切后台/长挂起恢复或异常时间戳：清旧账，按正常一帧重启计时
+            dt = 1f / 60f;
+            dtDebtSec = 0f;
+        } else {
+            dt = Math.min(rawDt, 0.1f);
+            dtDebtSec = Math.min(0.2f, dtDebtSec + (rawDt - dt));
+            float repay = Math.min(dtDebtSec, 0.033f);
+            dt += repay;
+            dtDebtSec -= repay;
+        }
         animTimeMs = System.currentTimeMillis();
 
         // 帧率统计窗口，每累计满 1 秒把整窗口平均帧率回调到主线程

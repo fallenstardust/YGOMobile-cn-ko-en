@@ -454,8 +454,10 @@ public class GameField {
     public static final float PILE_W = 0.8f * X_SCALE;
     public static final float PILE_H = 1.2f;
 
-    // 动画速度倍率：1 为原速，2 即 2 倍速
+    // 每帧动画步长（GL 线程每帧写 dt*60*speedMultiplier）：updateOneCardAnimation 直接以它扣减 aniFrame
     public float animationSpeed = 1f;
+    /** 纯动画倍率（1=标准原速、2=2 倍加速）：供非 GL 帧驱动的状态机（如主线程 LP 动画）按倍率换算 */
+    public volatile float speedMultiplier = 1f;
     /**
      * 卡片动画状态锁：GL 线程逐帧推进动画（updateCardAnimation）与主线程启动/重定向动画
      * （moveCardAnimated/moveCardFromHand/moveCardEnterHand/洗牌/揭示/落定等）互斥。

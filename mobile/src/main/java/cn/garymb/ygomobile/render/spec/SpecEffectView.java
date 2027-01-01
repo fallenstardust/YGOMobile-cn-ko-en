@@ -33,8 +33,8 @@ class SpecEffectView extends View {
     private static final float V_SPACE_W = 640f;
     private static final float CARD_VW = 200f;
     private static final float CARD_VH = 287f;
-    /** 卡图未解码就绪的异步等待帧数：超过后同步摸一次底（命中缓存或当场解码，确实无图才结束） */
-    private static final float CARD_SYNC_WAIT_FRAMES = 24f;
+    /** 卡图未解码就绪的异步等待帧数上限：期间只等后台异步解码，超时放弃本段视觉（绝不阻塞主线程同步解码） */
+    private static final float CARD_SYNC_WAIT_FRAMES = 30f;
 
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -49,8 +49,8 @@ class SpecEffectView extends View {
     private String subText = null;
     private float dif = 0f;      // showcarddif
     private float p = 0f;        // showcardp
-    private float holdFrames = 0f;
-    private float holdCount = 0f;
+    private float visualCapFrames = 0f;  // 大图在屏总帧数上限（>0 到帧即收并定格至到点，0=按各 case 自然结束）
+    private float visualFrames = 0f;     // 卡图就绪后累计播放的视觉帧数
     private float cardWaitFrames = 0f;   // 卡图迟迟未解码完成的累计帧数（兜底防止动画/闸门永久卡住）
     float speed = 1f;
     boolean running = false;
@@ -103,14 +103,15 @@ class SpecEffectView extends View {
         textCenterY = vOriginY + s * 330f;
     }
 
-    /** 启动一个特效（对齐 duelclient.cpp 各分支的初值设置） */
-    void startCard(int type, int code, int param, float holdFrames,
+    /** 启动（或覆盖当前）画布特效（对齐 duelclient.cpp 直接改写单一 showcard/showcarddif/showcardp 状态） */
+    void startCard(int type, int code, int param, float visualCapFrames,
                    String text, String subText, float difInit) {
         this.effectType = type;
         this.cardCode = code;
         this.param = param;
-        this.holdFrames = holdFrames;
-        this.holdCount = 0f;
+        this.visualCapFrames = visualCapFrames;
+        this.visualFrames = 0f;
+        this.cardWaitFrames = 0f;
         this.text = text;
         this.subText = subText;
         this.dif = difInit;
@@ -125,7 +126,9 @@ class SpecEffectView extends View {
         effectType = SpecEffectOverlay.EFFECT_NONE;
         dif = 0f;
         p = 0f;
-        holdCount = 0f;
+        visualCapFrames = 0f;
+        visualFrames = 0f;
+        cardWaitFrames = 0f;
         invalidate();
     }
 
@@ -148,7 +151,8 @@ class SpecEffectView extends View {
         effectType = SpecEffectOverlay.EFFECT_NONE;
         dif = 0f;
         p = 0f;
-        holdCount = 0f;
+        visualCapFrames = 0f;
+        visualFrames = 0f;
         cardWaitFrames = 0f;
         invalidate();
         if (finishListener != null) finishListener.onFinish();
@@ -178,25 +182,20 @@ class SpecEffectView extends View {
     /** 按帧推进动画状态（对齐 DrawSpec 每帧对 showcarddif/showcardp 的递增） */
     private void step(float fr) {
         if (effectType == SpecEffectOverlay.EFFECT_NONE) return;
-        // 卡片大图未解码完成前不推进（对齐 C++ if(showimg==NULL) return）；
-        // 初段等后台异步解码（getCardBitmap 首次 miss 会把解码投给解码线程），约 24 帧仍未就绪
-        // 则同步摸一次底：解码已完成即命中缓存、未完成则当场解码；确实无图源（sync 返回 null）
-        // 才结束本段（对齐 C++ showimg==NULL 不推进）。旧实现 40 帧直接 finish 会把冷缓存/
-        // 解码偏慢时的整段大图特效静默跳过（用户反馈的特效不显示）
+        // 卡片大图未解码完成前只等后台异步解码（getCardBitmap 首次 miss 已把解码投给解码线程），
+        // 期间不推进视觉帧；超过 CARD_SYNC_WAIT_FRAMES 仍未就绪直接放弃本段视觉，绝不调
+        // getCardBitmapSync 在主线程同步查找/解码大图——主线程一旦卡住既掉 GL 帧又拖慢整条消息派发。
+        // 消息闸门由 SpecEffectOverlay 的 gateHoldUntilNs 独立按墙钟计时，不受本段等待影响。
         if (needsCard(effectType)) {
             if (card() == null) {
                 cardWaitFrames += fr;
                 if (cardWaitFrames < CARD_SYNC_WAIT_FRAMES) return;
-                Bitmap sync = cardCode > 0 ? TextureLoader.get().getCardBitmapSync(cardCode) : null;
-                if (sync == null) {
-                    finish();
-                    return;
-                }
-                cardWaitFrames = 0f;
-            } else {
-                cardWaitFrames = 0f;
+                finish();
+                return;
             }
+            cardWaitFrames = 0f;
         }
+        visualFrames += fr;
         boolean done = false;
         switch (effectType) {
             case SpecEffectOverlay.EFFECT_ACTIVATE:
@@ -241,13 +240,12 @@ class SpecEffectView extends View {
                 if (p >= dif + 10) done = true;
                 break;
         }
-        if (done) {
-            if (holdFrames > 0) {
-                holdCount += fr;
-                if (holdCount >= holdFrames) finish();
-            } else {
-                finish();
-            }
+        // visualCapFrames>0 时控制大图在屏总帧数（放大段结束后保持终态定格到该帧数，如 C++ 在
+        // WaitFrameSignal(30) 后才 showcard=0 的无效/计数/特召大图）；visualCapFrames==0 时按各 case 自然结束
+        if (visualCapFrames > 0f) {
+            if (visualFrames >= visualCapFrames) finish();
+        } else if (done) {
+            finish();
         }
     }
 

@@ -678,8 +678,10 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
         activity.runOnUiThread(() -> {
             if (summonType == GameEngine.SUMMON_SPECIAL) {
                 specEffect().showSpecialSummon(code); // case 5：特殊召唤，放大 + 淡入
+            } else if (summonType == GameEngine.SUMMON_FLIP) {
+                specEffect().showFlipSummon(code);    // case 7：反转召唤，先场地翻面 11 帧再大图 30 帧 + 净场 11 帧
             } else {
-                specEffect().showSummon(code);        // case 7：通常/反转召唤，翻面进入
+                specEffect().showSummon(code);        // case 7：通常召唤，大图 30 帧 + 净场 11 帧
             }
         });
     }
@@ -695,8 +697,8 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
      * case 6：回合计数（MSG_CARD_HINT CHINT_TURN，对齐 duelclient.cpp L4116-4130）。
      * 渲染器早就存在但一直没人接得上：旧 onCardHint 只处理 CHINT_DESC_*，导致终焉倒计时、
      * 光之护封剑、波动加农炮一类卡的计数完全没有表现。数字格序 = 回合数-1
-     *（number.png 为 1~20 的 5×4 图集，drawing.cpp L1399 直接以 showcardp 取格）；入队即由
-     * 统一动画闸门持闸，16 帧放大 + 14 帧定格 = 30 帧，与 C++ WaitFrameSignal(30) 同长。
+     *（number.png 为 1~20 的 5×4 图集，drawing.cpp L1399 直接以 showcardp 取格）；开播即由
+     * 覆盖层精确持 30 帧消息闸，大图 16 帧放大 + 定格至第 30 帧同步收回，与 C++ WaitFrameSignal(30) 同长。
      * <p>code/count 的早退只是防御兼重复：无卡面（遮蔽/里侧卡）与计数非正的情形已由
      * {@code DuelEventHandler.showTurnCounterAnimation} 改走定时屏障——C++ 不查 code，
      * 无图也照等 30 帧（drawing.cpp showimg==NULL 即 return），本端相应地不丢这段时间。
@@ -743,11 +745,10 @@ class EngineCallbackDelegate implements GameEngine.EngineListener {
 
     @Override
     public void onDuelRpsResult(int myHand, int oppHand) {
-        // MSG_HAND_RES(133)：走居中特效层的 drawspec case 100 渲染器（与 C++ drawing.cpp L1422-1433
-        // 同一入口，渲染器早已存在只是仍没人接得上）。不另起一套 RPSDialog 动画：汇入串行特效队列后
-        // isBusy() 置真，统一动画闸门据此暂缓后续消息，天然复现 duelclient.cpp L3996 的
-        // WaitFrameSignal(60)；且回放渲染冻结期的 setSuppressed(true) 会直接拒新入队，与 C++ 的
-        // isReplaySkiping 早退同一效果。手势取本方视角的 1/2/3（与 RPSDialog.HAND_* 同值）。
+        // MSG_HAND_RES(133)：走居中特效层的 drawspec case 100 渲染器（与 C++ drawing.cpp L1423-1433
+        // 同一入口）。不另起一套 RPSDialog 动画：开播即由覆盖层持 60 帧消息闸，复现 C++ WaitFrameSignal(60)
+        // 的消息等待，而手势视觉在屏 60 帧播完；回放渲染冻结期的 setSuppressed(true) 会直接拒新请求，
+        // 与 C++ 的 isReplaySkiping 早退同一效果。手势取本方视角的 1/2/3（与 RPSDialog.HAND_* 同值）。
         activity.runOnUiThread(() -> specEffect().showRpsResult(myHand, oppHand));
     }
 

@@ -22,6 +22,8 @@ import cn.garymb.ygomobile.utils.YGOUtil;
 abstract class GameFieldMotionBase {
 
     protected final GameField field;
+    private float lpTickAcc;
+    private long lpLastTickNs;
 
 
     /**
@@ -44,6 +46,8 @@ abstract class GameFieldMotionBase {
             field.dInfo.lp[player] = finalLp;
             field.lpPending = false;
             field.lpcstring = "";
+            lpTickAcc = 0f;
+            lpLastTickNs = 0L;
             return;
         }
         field.lpplayer = player;
@@ -61,6 +65,8 @@ abstract class GameFieldMotionBase {
             field.lpframe = 10;
         }
         field.lpPending = true;
+        lpTickAcc = 0f;
+        lpLastTickNs = System.nanoTime();
     }
 
     // 限时/卡数/攻击力对比色：原 0xFFRRGGBB 硬编码集中到 colors.xml（R.color.*），
@@ -74,9 +80,35 @@ abstract class GameFieldMotionBase {
     protected static final int COUNT_BEHIND = YGOUtil.c(R.color.alert_red_orange);
     protected static final int COUNT_EQUAL = TIME_WHITE;
 
-    /** 每帧调用（等价 DrawMisc L974-979 的推进） */
+    /**
+     * LP 状态机心跳（由主线程 16ms ticker 调用，等价 DrawMisc L974-979 的推进）：
+     * 按距上次心跳的真实流逝时间与动画倍率累积帧数，而非每次心跳固定走 1 帧——
+     * 旧写法在主线程繁忙导致 postDelayed(16ms) 实际间隔 25~40ms 时，30+10 帧的扣血动画
+     * 会被拖成 1~1.5 秒，lpPending 迟迟不清把统一动画闸门一并拖慢；加速模式下也不缩短。
+     * 改为时间驱动后标准 1x 严格按 40 帧（约 667ms）墙钟完成，偶发心跳延迟在下一拍补回。
+     */
     public void updateLpAnimation() {
-        if (!field.lpPending) return;
+        if (!field.lpPending) {
+            lpTickAcc = 0f;
+            lpLastTickNs = 0L;
+            return;
+        }
+        long now = System.nanoTime();
+        float dtSec = lpLastTickNs == 0L ? (1f / 60f) : (now - lpLastTickNs) / 1e9f;
+        lpLastTickNs = now;
+        if (dtSec < 0f) dtSec = 0f;
+        if (dtSec > 0.1f) dtSec = 0.1f;
+        lpTickAcc += dtSec * 60f * Math.max(0.25f, field.speedMultiplier);
+        if (lpTickAcc > 16f) lpTickAcc = 16f;
+        int guard = 0;
+        while (field.lpPending && lpTickAcc >= 1f && guard++ < 16) {
+            lpTickAcc -= 1f;
+            stepLpOneFrame();
+        }
+    }
+
+    /** LP 状态机单帧推进（浮字 30 帧 → 扣减 10 帧） */
+    private void stepLpOneFrame() {
         if (field.lpDelay > 0) {
             field.lpDelay--;
             if (field.lpDelay == 0) field.lpframe = 10;

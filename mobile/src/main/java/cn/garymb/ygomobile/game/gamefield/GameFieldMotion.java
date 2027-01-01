@@ -391,7 +391,8 @@ public class GameFieldMotion extends GameFieldMotionBase {
     }
 
     public void setAnimationSpeed(float speed) {
-        field.animationSpeed = Math.max(0.25f, speed);
+        // 倍率写 speedMultiplier：field.animationSpeed 是本帧步长，由 GL 线程每帧按 dt*60*倍率覆写
+        field.speedMultiplier = Math.max(0.25f, speed);
     }
 
     /**

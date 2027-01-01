@@ -261,6 +261,7 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
 
     public void setField(GameField field) {
         this.field = field;
+        if (field != null) field.speedMultiplier = animSpeedMultiplier;
         requestRender();
     }
 
@@ -435,6 +436,8 @@ abstract class GameFieldViewBase extends GLSurfaceView implements GLSurfaceView.
      */
     public void setAnimationSpeed(float multiplier) {
         animSpeedMultiplier = Math.max(0.25f, multiplier);
+        GameField f = field;
+        if (f != null) f.speedMultiplier = animSpeedMultiplier;
     }
 
     /**

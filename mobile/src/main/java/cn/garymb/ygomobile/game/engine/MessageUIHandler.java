@@ -205,30 +205,22 @@ public class MessageUIHandler {
     }
 
     /**
-     * HINT_EFFECT(5)/HINT_CARD(10)：与 C++ 同口径（duelclient.cpp L1473-1478 / L1522-1527）触发
-     * showcard=1 的卡片大图揭幕动画（SpecEffectOverlay.showActivate），并持 30 帧定时屏障对齐
-     * WaitFrameSignal(30)；回放快进重排期间丢弃。
+     * HINT_EFFECT(5)/HINT_CARD(10)：与 C++ 同口径（duelclient.cpp L1526-1531 / L1575-1580）触发
+     * showcard=1 的卡片大图揭幕动画（SpecEffectOverlay.showActivate），持 30 帧消息闸对齐
+     * WaitFrameSignal(30)；回放快进重排期间丢弃。派发链在主线程同步执行，直接回调使覆盖层
+     * 当拍建立持闸，drainPendingMsgs 随后立即关闸（不再 mainHandler.post 二次投递、不再叠固定 17ms 屏障）。
      */
     private void showCardHint(int code) {
         if (code <= 0 || engine.replaySkip) return;
-        final int cardCode = code;
-        engine.mainHandler.post(() -> {
-            if (engine.listener != null) engine.listener.onCardHintAnimation(cardCode);
-        });
-        engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
-                System.currentTimeMillis() + 30L * 17L);
+        if (engine.listener != null) engine.listener.onCardHintAnimation(code);
     }
 
-    /** MSG_HINT 居中消息文本动画（duelclient.cpp L1463-1521：SetStaticText+PopupElement+WaitFrameSignal(40)）：网络线程调用，经 UI 层 SpecEffectOverlay 于右侧中央以 12sp 小字展示，并设约 40 帧动画屏障使 isAnyAnimationBusy 在持有期内恒真以串行插入后续消息。 */
+    /** MSG_HINT 居中消息文本动画（duelclient.cpp L1517-1523 等：SetStaticText+PopupElement(wACMessage)+WaitFrameSignal(40)）：
+     *  主线程派发链同步回调 SpecEffectOverlay 于右侧中央展示 12sp 小字，并由覆盖层按倍率精确持 40 帧消息闸。 */
     void showActionMessage(String text) {
         if (text == null || text.isEmpty()) return;
         if (engine.replaySkip) return; // 回放快进：丢弃居中消息文本，不占用动画屏障
-        final String acText = text;
-        engine.mainHandler.post(() -> {
-            if (engine.listener != null) engine.listener.onActionMessage(acText);
-        });
-        engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
-                System.currentTimeMillis() + 40L * 17L);
+        if (engine.listener != null) engine.listener.onActionMessage(text);
     }
 
     /**
@@ -283,9 +275,8 @@ public class MessageUIHandler {
         // duelclient.cpp MSG_START L1621-1626：开局「Duel Start」阶段文字（case 101 showcardcode=11、
         // showcarddif=30=40 帧，WaitFrameSignal(40)）；回放快进重排期间丢弃，正常回放/观战照常显示
         if (!engine.replaySkip) {
+            // 同步回调立即开播 Duel Start 文字并持 40 帧消息闸（闸门由覆盖层按倍率精确计时，不再叠 animHoldUntilMs）
             if (engine.listener != null) engine.listener.onDuelStartAnimation();
-            engine.animHoldUntilMs = Math.max(engine.animHoldUntilMs,
-                    System.currentTimeMillis() + 40L * 17L);
         }
         engine.field.clear();
         engine.inDuel = true;

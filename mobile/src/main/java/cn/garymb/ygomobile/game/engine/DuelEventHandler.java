@@ -393,8 +393,8 @@ public class DuelEventHandler extends DuelEventHandlerBase {
      * 核心 {@code card::count_turn}（card.cpp L2225-2231）发本消息；value==0 计数已尽→不播；
      * 回放快进重算（{@code instantPlace}）与 C++ {@code isReplaySkiping} 同构只落数据；
      * 在场卡加 {@code is_highlighting} 青框，到 WaitFrameSignal(30) 时长收回（高亮不参与闸门
-     * 判定，必须自带收尾，与 {@link #counterAction} 同一处置）；居中大图动画交给覆盖层
-     * 串行列，isBusy() 期间统一动画闸门自然暂缓后续消息（16 帧放大 + 14 帧定格 = 30 帧）。
+     * 判定，必须自带收尾，与 {@link #counterAction} 同一处置）；居中大图在屏满 30 帧后同步收回，
+     * 消息闸由覆盖层精确持 30 帧（不再排队串行连播）。
      */
     private void showTurnCounterAnimation(ClientCard pcard, int value) {
         if (pcard == null || value == 0 || engine.field.instantPlace) return;
@@ -410,9 +410,8 @@ public class DuelEventHandler extends DuelEventHandlerBase {
             engine.animHoldUntilMs = System.currentTimeMillis() + TURN_COUNTER_FRAMES * 17L;
             return;
         }
-        engine.mainHandler.post(() -> {
-            if (engine.listener != null) engine.listener.onTurnCounterAnimation(code, value);
-        });
+        // 主线程同步回调：当拍建立 30 帧持闸，drainPendingMsgs 立即关闸，不经 mainHandler.post 二次投递
+        if (engine.listener != null) engine.listener.onTurnCounterAnimation(code, value);
     }
 
     /**

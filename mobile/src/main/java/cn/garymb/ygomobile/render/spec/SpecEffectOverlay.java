@@ -3,6 +3,8 @@ package cn.garymb.ygomobile.render.spec;
 import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -19,6 +21,7 @@ import android.widget.TextView;
 import java.util.ArrayDeque;
 
 import cn.garymb.ygomobile.lite.R;
+import cn.garymb.ygomobile.render.field.TextureLoader;
 import cn.garymb.ygomobile.utils.ImePopupAdjuster;
 import ocgcore.DataManager;
 import ocgcore.StringManager;
@@ -91,7 +94,8 @@ public class SpecEffectOverlay {
     /** 居中动作消息文本区域容器（对齐 layout_game_right 窗口矩形），内部 TextView 随文字自适应居中 */
     private FrameLayout actionTextHost;
     private TextView actionText;
-    /** 动作消息文本是否在屏（展开/停留/收起全程）：占用串行队列与动画屏障 */
+    /** 动作消息文本是否在屏（展开/停留/收起全程）：仅作窗口收放依据；消息闸门由 gateHoldUntilNs 独立控制，
+     *  与画布大图并行显示（对齐 C++ wACMessage 独立窗口与 DrawSpec showcard 互不阻塞） */
     private boolean actionTextActive;
     private Runnable actionTextCloser;
     /** layout_game_right 窗口坐标区域（画布特效与动作消息文本的共同基准） */
@@ -114,9 +118,24 @@ public class SpecEffectOverlay {
     public static final int BAND_OPP_CHAT = 2;
     public static final int BAND_DANMAKU = 3;
     public static final int BAND_HINT = 4;
-    private float speed = 1f;
-    /** 特效请求队列：保证动画串行播放——上一段完全结束后再播下一段 */
+    private volatile float speed = 1f;
+    /** 待开播画布请求（最多暂存 1 条最新请求，仅在布局未就绪时短暂停留重试；不做多段串行连播） */
     private final ArrayDeque<EffectRequest> queue = new ArrayDeque<>();
+    /** 消息闸门定时与 UI 投递句柄（主线程 Looper） */
+    private final Handler gateHandler = new Handler(Looper.getMainLooper());
+    /** 消息闸门持闸截止时刻（System.nanoTime 基准）：只按 C++ WaitFrameSignal 帧数折算，不绑定视觉播完 */
+    private volatile long gateHoldUntilNs;
+    /** 胜负结算文字专用：除 WaitFrameSignal(120) 外，同时等视觉文字播完再判空闲（保护回放结束屏障） */
+    private volatile boolean holdGateUntilVisualDone;
+    /** 画布延迟开播代次：每次新画布请求/清场自增，过期延迟任务自动作废，防反召延迟大图乱序覆盖新特效 */
+    private volatile long canvasSeq;
+    private long actionTextAnimDurMs = 100L;
+    private final Runnable gateReleaseTask = new Runnable() {
+        @Override
+        public void run() {
+            onGateHoldTimeout();
+        }
+    };
     /**
      * 重排/快进抑制标志（回放「上一步」渲染冻结屏障的特效侧组成）：置位期间
      * {@link #enqueue} 一律丢弃，任何派发线程/时序遗漏都无法绕过本层入队大图与文字；
@@ -149,73 +168,83 @@ public class SpecEffectOverlay {
     }
 
     /**
-     * 特效层是否仍在播放：队列有待播动画，或当前视图正在逐帧绘制（running）。
-     * 供 GameEngine 统一动画屏障即时查询（idle 回调是排空瞬间的快路径，本方法是任意时刻的状态查询）。
+     * 特效消息闸门是否仍在持有：只按 C++ WaitFrameSignal 的帧数时长判断（gateHoldUntilNs），
+     * 不绑定画布大图的视觉收尾或串行队列——对齐 C++ 消息线程只被 WaitFrameSignal 阻塞、
+     * showcard 视觉状态可被下一条消息直接覆盖的模型（胜负结算文字除外，见 holdGateUntilVisualDone）。
      */
     public boolean isBusy() {
-        return !queue.isEmpty() || actionTextActive || (view != null && view.running);
+        if (suppressed) return false;
+        if (System.nanoTime() < gateHoldUntilNs) return true;
+        return holdGateUntilVisualDone && view != null && view.running;
     }
 
     // ==================== 对外触发的各 case 动画 ====================
 
-    /** case 1→2：发动效果，布局中央卡片大图 + tMask 遮罩光带自左向右揭开（MSG_CHAINING / HINT_EFFECT） */
+    /** case 1→2：发动效果（MSG_CHAINING / HINT_EFFECT）：大图自然播完 case1+2（约 34 帧），消息闸对齐 WaitFrameSignal(30) */
     public void showActivate(int code) {
-        enqueue(new EffectRequest(EFFECT_ACTIVATE, code, 0, 0, null, null, 0));
+        submitCanvas(new EffectRequest(EFFECT_ACTIVATE, code, 0, 30f, 0f, 0f, null, null, 0f), false);
     }
 
-    /** case 3：效果无效，卡片大图中央出现缩小的无效图标（MSG_CHAIN_NEGATED / MSG_CHAIN_DISABLED） */
+    /** case 3：效果无效（MSG_CHAIN_NEGATED / MSG_CHAIN_DISABLED）：大图在屏满 30 帧后收，消息闸 WaitFrameSignal(30) */
     public void showNegated(int code) {
-        enqueue(new EffectRequest(EFFECT_NEGATED, code, 0, 20, null, null, 0));
+        submitCanvas(new EffectRequest(EFFECT_NEGATED, code, 0, 30f, 30f, 0f, null, null, 0f), false);
     }
 
-    /** case 4：卡片大图淡入 */
+    /** case 4：卡片大图淡入：在屏满 30 帧后收，消息闸 30 帧 */
     public void showFadeIn(int code) {
-        enqueue(new EffectRequest(EFFECT_FADEIN, code, 0, 20, null, null, 0));
+        submitCanvas(new EffectRequest(EFFECT_FADEIN, code, 0, 30f, 30f, 0f, null, null, 0f), false);
     }
 
-    /** case 5：特殊召唤，卡片大图自中心放大并淡入（MSG_SPSUMMONING）。
-     *  C++ showcarddif 初值为 1（第 7 参才是 difInit；此前误把 1 传入 param 槽导致 dif 初值为 0） */
+    /** case 5：特殊召唤（MSG_SPSUMMONING，C++ showcarddif=1）：大图在屏 30 帧（放大定格）后收，净场 11 帧共 41 帧放行。
+     *  difInit=1 对齐 C++ 初值（此前误把 1 传入 param 槽导致 dif 初值为 0） */
     public void showSpecialSummon(int code) {
-        enqueue(new EffectRequest(EFFECT_SPSUMMON, code, 0, 20, null, null, 1));
+        submitCanvas(new EffectRequest(EFFECT_SPSUMMON, code, 0, 41f, 30f, 0f, null, null, 1f), false);
     }
 
     /**
      * case 6：回合计数，卡片大图 + 中央缩小的数字图标（MSG_CARD_HINT 的 CHINT_TURN，
-     * 对齐 duelclient.cpp L4123-4127：showcardcode = 卡码、showcardp = 回合数-1）。
-     * <p>holdFrames=14：数字自 0 放大到定格占 16 帧（drawing.cpp L1400 每帧 +4 直到 64），
-     * 16+14 才凑成 C++ {@code WaitFrameSignal(30)} 的 30 帧。旧值 20 把定格段算在 hold 之外，
-     * 总时长变成 36 帧：比桌面版多约 100ms，且比青框的 30 帧收回晚熄，居中大图与青框收不到一起。
+     * 对齐 duelclient.cpp L4171-4184：showcardcode = 卡码、showcardp = 回合数-1，
+     * WaitFrameSignal(30) 后同时收回青框与 showcard=0）。
+     * <p>visualCapFrames=30：数字放大占 16 帧（drawing.cpp 每帧 +4 至 64）后定格至第 30 帧收图，
+     * 消息闸同为 30 帧，大图与青框同步收回（旧值 holdFrames=20 串行叠加成 36 帧，比桌面版多约 100ms）。
      *
      * @param code  计数卡卡码
      * @param cell  number.png 格序（= 剩余回合数 - 1，图集 1~20）
      */
     public void showCounter(int code, int cell) {
-        enqueue(new EffectRequest(EFFECT_COUNTER, code, cell, 14, null, null, 0));
+        submitCanvas(new EffectRequest(EFFECT_COUNTER, code, cell, 30f, 30f, 0f, null, null, 0f), false);
     }
 
-    /** case 7：普通/反转召唤，卡片大图翻面进入（MSG_SUMMONING / MSG_FLIPSUMMONING） */
+    /** case 7：通常召唤（MSG_SUMMONING）：大图立即翻面进入并在屏 30 帧后收，净场 11 帧共 41 帧放行 */
     public void showSummon(int code) {
-        enqueue(new EffectRequest(EFFECT_SUMMON, code, 0, 0, null, null, 0));
+        submitCanvas(new EffectRequest(EFFECT_SUMMON, code, 0, 41f, 30f, 0f, null, null, 0f), false);
     }
 
-    /** case 100：猜拳结果，双手势图自上下向中央靠拢（hand 取 1/2/3 = 剪刀/石头/布） */
+    /** case 7：反转召唤（MSG_FLIPSUMMONING，C++ 先 MoveCard(10)+WaitFrameSignal(11) 让场上卡翻面，
+     *  再 showcard=7 等 30 帧、清图再等 11 帧，共 52 帧）：先等 11 帧场地翻面再弹大图，总闸 52 帧 */
+    public void showFlipSummon(int code) {
+        submitCanvas(new EffectRequest(EFFECT_SUMMON, code, 0, 52f, 30f, 11f, null, null, 0f), false);
+    }
+
+    /** case 100：猜拳结果（STOC_HAND_RESULT / MSG_HAND_RES，C++ showcarddif=50 + WaitFrameSignal(60)）：双手势自上下向中央靠拢 */
     public void showRpsResult(int myHand, int oppHand) {
-        // 对齐 duelclient.cpp L529：showcardcode = (res1-1) + ((res2-1)<<16)
+        // 对齐 duelclient.cpp L570：showcardcode = (res1-1) + ((res2-1)<<16)
         int packed = (clamp(myHand - 1, 0, 2)) | ((clamp(oppHand - 1, 0, 2)) << 16);
-        enqueue(new EffectRequest(EFFECT_RPS, 0, packed, 0, null, null, 50));
+        submitCanvas(new EffectRequest(EFFECT_RPS, 0, packed, 60f, 60f, 0f, null, null, 50f), false);
     }
 
-    /** case 101：按 showcardcode 显示阶段/胜负文字（淡入→停留→淡出） */
+    /** case 101：按 showcardcode 显示阶段/回合文字（showcarddif=30 + WaitFrameSignal(40)，视觉与消息闸同为 40 帧） */
     public void showText(int textCode) {
-        showText(textCode, null, textCode == TEXT_YOU_WIN || textCode == TEXT_YOU_LOSE ? 110 : 30);
+        showText(textCode, null, 30, 40f, false);
     }
 
     /**
-     * case 101：MSG_WIN 胜负文字，停留 110 帧对齐 C++。
-     * 胜利说明对齐 duelclient.cpp L1596-1602：reason<0x10 → "[败者名] 原因"，否则仅"原因"。
+     * case 101：MSG_WIN 胜负文字，C++ showcarddif=110、WaitFrameSignal(120)（含平局，视觉 120 帧自然播完）。
+     * 胜利说明对齐 duelclient.cpp L1654-1657：reason<0x10 → "[败者名] 原因"，否则仅"原因"。
+     * 同时保持视觉播完再判空闲，确保回放 finishSession 的结束屏障等到胜负文字完整展示。
      */
     public void showWinText(int textCode, int reason, String vicName) {
-        showText(textCode, buildVictoryString(reason, vicName), 110);
+        showText(textCode, buildVictoryString(reason, vicName), 110, 120f, true);
     }
 
     /** 组装胜利说明文本（对齐 duelclient.cpp MSG_WIN 的 vic_buf 构造），无对应文本时返回 null（不显示底框） */
@@ -231,28 +260,32 @@ public class SpecEffectOverlay {
         return vic;
     }
 
-    /** case 101：自定义文字（如需本地化阶段名，可由调用方传入 StringManager 结果） */
+    /** case 101：自定义展示文字（纯展示不占消息闸门，视觉自然播完） */
     public void showCustomText(String text) {
-        enqueue(new EffectRequest(EFFECT_TEXT, 0, 0, 0, text, null, 30));
+        submitCanvas(new EffectRequest(EFFECT_TEXT, 0, 0, 0f, 0f, 0f, text, null, 30f), false);
     }
 
     /**
      * 居中动作消息文本（MSG_HINT 宣言类，对齐 duelclient.cpp wACMessage 弹出）：
-     * 12sp 小字 TextView + ygopro_base_background 底框，popup_open 展开 → 停留 → popup_close 收起，
-     * 总时长 holdFrames=40 帧（17ms/帧，对齐 WaitFrameSignal(40)，按动画倍率速除），汇入串行特效队列。
+     * 12sp 小字 TextView + ygopro_base_background 底框，popup_open 展开 → 停留 → popup_close 收起。
+     * 对齐 C++：wACMessage 是独立 GUI 窗口，与 DrawSpec 的画布大图并行显示、互不排队；
+     * 消息线程只做 WaitFrameSignal(40)，故这里立即独立开播并精确持 40 帧消息闸（按倍率缩放）。
      */
     public void showActionMessage(String text) {
-        if (text == null || text.isEmpty()) return;
-        // EffectRequest 参数顺序为 (type, code, param, holdFrames, text, subText, difInit)：动作文本
-        // 以 holdFrames 计总时长（playActionText：total = holdFrames*17/speed）。旧调用把 40 错放进
-        // difInit、holdFrames 传 0 → total=1ms、animDur=0，文本刚出现就被 popup_close 收起、几乎看不见；
-        // 对齐注释与 C++ WaitFrameSignal(40) 应为 holdFrames=40、difInit=0
-        enqueue(new EffectRequest(EFFECT_ACTION_TEXT, 0, 0, 40, text, null, 0));
+        if (text == null || text.isEmpty() || suppressed) return;
+        holdGateForFrames(40f);
+        runOnUi(() -> {
+            if (suppressed) return;
+            obtainView();
+            updateRegion();
+            playActionText(text);
+        });
     }
 
-    private void showText(int textCode, String subText, int holdLen) {
+    private void showText(int textCode, String subText, int holdLen, float blockFrames, boolean untilVisualDone) {
         String text = (textCode >= 0 && textCode < TEXT_TABLE.length) ? TEXT_TABLE[textCode] : "";
-        enqueue(new EffectRequest(EFFECT_TEXT, textCode, 0, 0, text, subText, holdLen));
+        submitCanvas(new EffectRequest(EFFECT_TEXT, textCode, 0, blockFrames, 0f, 0f, text, subText, holdLen),
+                untilVisualDone);
     }
 
     /**
@@ -263,7 +296,8 @@ public class SpecEffectOverlay {
     public void setSuppressed(boolean value) {
         suppressed = value;
         if (value) {
-            queue.clear();
+            clearGateHold();
+            cancelPendingCanvas();
             cancelActionText();
             if (view != null) view.stop();
             dismissWindowIfIdle();
@@ -271,12 +305,13 @@ public class SpecEffectOverlay {
     }
 
     /**
-     * 立即结束并清空当前特效与待播队列。不无条件 dismiss——弹幕/聊天行仍在屏时保留
+     * 立即结束并清空当前特效、待播请求与消息持闸。不无条件 dismiss——弹幕/聊天行仍在屏时保留
      * PopupWindow（弹幕与特效共用同一窗口），仅在全空闲时收口关闭；聊天行由
      * clearChatRowLayers/对局结束流程清理。
      */
     public void hide() {
-        queue.clear();
+        clearGateHold();
+        cancelPendingCanvas();
         cancelActionText();
         if (view != null) view.stop();
         dismissWindowIfIdle();
@@ -284,7 +319,8 @@ public class SpecEffectOverlay {
 
     /** 对局结束 / Activity 销毁时调用，无条件释放 PopupWindow 防止窗口泄漏 */
     public void release() {
-        queue.clear();
+        clearGateHold();
+        cancelPendingCanvas();
         cancelActionText();
         if (view != null) view.stop();
         dismissWindow();
@@ -300,26 +336,99 @@ public class SpecEffectOverlay {
         actionText = null;
     }
 
-    // ==================== 队列驱动：动画串行播放 ====================
+    // ==================== 画布驱动：覆盖式开播 + 独立消息闸门 ====================
 
-    /** 入队一个特效请求：当前空闲则立即播放，否则排队等待前一段动画结束后再播；抑制期一律丢弃 */
-    private void enqueue(EffectRequest req) {
+    /**
+     * 提交画布特效：先同步建立消息闸门持闸（即使调用方在非主线程也能当拍生效），再回主线程覆盖式开播。
+     * 对齐 C++ 单一 showcard 状态机：新特效直接覆盖当前画布大图状态，不把多段大图串成一条长队依次播完。
+     */
+    private void submitCanvas(EffectRequest req, boolean untilVisualDone) {
         if (suppressed) return;
-        queue.offer(req);
-        obtainView();     // 确保 PopupWindow/View 就绪并显示
-        pumpQueue();
+        holdGateForFrames(req.blockFrames);
+        runOnUi(() -> {
+            if (suppressed) return;
+            cancelPendingCanvas();          // 清旧待播并推进代次（内部 canvasSeq++），随后取当前最新代次
+            final long seq = canvasSeq;
+            if (untilVisualDone) holdGateUntilVisualDone = true;
+            obtainView();
+            // 提前触发后台异步解码（仅卡片大图类，EFFECT_TEXT 的 code 槽是文字编号而非卡码不可预热）：
+            // 冷卡图尽量在开播前就绪，减少大图空等帧
+            if (req.code > 0 && req.type >= EFFECT_ACTIVATE && req.type <= EFFECT_SUMMON) {
+                TextureLoader.get().getCardBitmap(req.code);
+            }
+            if (req.delayFrames > 0f) {
+                float sp = Math.max(0.25f, speed);
+                long delayMs = Math.max(1L, Math.round(req.delayFrames * (1000.0 / 60.0) / sp));
+                gateHandler.postDelayed(() -> {
+                    if (suppressed || seq != canvasSeq) return;
+                    queue.offer(req);
+                    pumpQueue();
+                }, delayMs);
+            } else {
+                queue.offer(req);
+                pumpQueue();
+            }
+        });
+    }
+
+    private void cancelPendingCanvas() {
+        canvasSeq++;
+        queue.clear();
+    }
+
+    /** 同步持闸 frames 帧（墙钟 = frames/60/speed 秒，多次触发取最晚到期时刻），并精确排程到期放行快路径 */
+    private void holdGateForFrames(float frames) {
+        if (frames <= 0f || suppressed) return;
+        float sp = Math.max(0.25f, speed);
+        long holdNs = (long) (frames * (1_000_000_000.0 / 60.0) / sp);
+        long now = System.nanoTime();
+        long delayMs;
+        synchronized (this) {
+            long until = now + holdNs;
+            if (until > gateHoldUntilNs) gateHoldUntilNs = until;
+            delayMs = Math.max(1L, (gateHoldUntilNs - now + 999_999L) / 1_000_000L);
+            gateHandler.removeCallbacks(gateReleaseTask);
+            gateHandler.postDelayed(gateReleaseTask, delayMs);
+        }
+    }
+
+    private void onGateHoldTimeout() {
+        long now = System.nanoTime();
+        long until = gateHoldUntilNs;
+        if (now < until) {
+            // 提前唤醒（跨线程改期竞态）：按剩余时间重排到准确到期点
+            gateHandler.postDelayed(gateReleaseTask,
+                    Math.max(1L, (until - now + 999_999L) / 1_000_000L));
+            return;
+        }
+        // 通知引擎复核全部动画源（卡片移动/LP/本层持闸）后立即重开闸门，省去 8ms 轮询尾延迟
+        if (idleListener != null) idleListener.onIdle();
+    }
+
+    private void clearGateHold() {
+        synchronized (this) {
+            gateHoldUntilNs = 0L;
+            holdGateUntilVisualDone = false;
+            gateHandler.removeCallbacks(gateReleaseTask);
+        }
+    }
+
+    private void runOnUi(Runnable r) {
+        if (Looper.myLooper() == Looper.getMainLooper()) r.run();
+        else gateHandler.post(r);
     }
 
     /** 布局未就绪时泵队列的逐帧重试计数上限（约 2 秒，防界面不可见/销毁时无限延后） */
     private static final int MAX_PUMP_RETRIES = 120;
     private int pumpRetries;
 
-    /** 仅在无动画播放时取出队首请求开播；队列已空则通知引擎并关闭覆盖层。由 onFinish 逐段驱动 */
+    /**
+     * 立即取出最新画布请求开播（不等当前 view.running 或动作文本播完，直接覆盖画布状态）；
+     * 队列已空则通知引擎复核空闲（引擎内部经 isAnyAnimationBusy 复核持闸是否已到期）并收放窗口。
+     */
     private void pumpQueue() {
-        if (view == null || view.running || actionTextActive) return;
-        if (queue.isEmpty()) {
-            // 先通知引擎队列已排空（引擎可能立即派发下一条消息并入队新动画），
-            // 再按当前弹幕/聊天是否仍在屏收放窗口：全空闲则关闭，仍有内容则收到内容底边（不再常驻整屏）
+        if (suppressed) return;
+        if (queue.isEmpty() || view == null) {
             if (idleListener != null) idleListener.onIdle();
             updateWindowFootprint();
             return;
@@ -327,17 +436,12 @@ public class SpecEffectOverlay {
         updateRegion();
         if (regionW <= 0 || regionH <= 0) {
             // layout_game_right 尚未布局完成：此时 startCard 会因区域为 0 在 onDraw 直接 return、
-            // 窗口也因 regionH<=0 被收口关闭（旧实现直接消费掉队首，本段特效被静默丢弃），
-            // 故先不消费队首，延后一帧再试
+            // 窗口也因 regionH<=0 被收口关闭，故先不消费队首，延后一帧再试
             if (schedulePumpRetry()) return;
         }
         pumpRetries = 0;
         EffectRequest req = queue.poll();
-        if (req.type == EFFECT_ACTION_TEXT) {
-            playActionText(req);
-            return;
-        }
-        view.startCard(req.type, req.code, req.param, req.holdFrames,
+        view.startCard(req.type, req.code, req.param, req.visualCapFrames,
                 req.text, req.subText, req.difInit);
         // 卡片/特效动画即将在 layout_game_right 区域绘制：先把窗口高度扩展到覆盖该区域下沿
         updateWindowFootprint();
@@ -430,7 +534,7 @@ public class SpecEffectOverlay {
         if (view == null) {
             view = new SpecEffectView(activity);
             view.speed = speed;
-            // 一段动画自然结束 → 驱动队列中的下一段（队列空则关闭覆盖层）
+            // 一段画布动画自然结束 → 通知引擎复核闸门空闲并收放覆盖层窗口
             view.setOnFinishListener(this::pumpQueue);
             // 根容器：画布视图（卡片/特效动画）+ 弹幕宿主 + 居中动作消息文本，三层叠加于同一 PopupWindow
             rootLayer = new FrameLayout(activity);
@@ -556,28 +660,29 @@ public class SpecEffectOverlay {
 
     // ==================== 居中动作消息文本（wACMessage / stACMessage） ====================
 
-    /** 播一段居中动作文本：展开（popup_open）→ 停留 → 收起（popup_close），总时长 40 帧/倍速 */
-    private void playActionText(EffectRequest req) {
-        if (actionText == null || actionTextHost == null || regionW <= 0) {
-            pumpQueue();
-            return;
-        }
+    /** 立即播一段居中动作文本：展开（popup_open）→ 停留 → 收起（popup_close），总时长 40 帧/倍速，
+     *  与画布大图并行互不干扰；新宣言直接替换旧宣言文本 */
+    private void playActionText(String text) {
+        if (actionText == null || actionTextHost == null) return;
+        if (regionW <= 0 || regionH <= 0) updateRegion();
+        cancelActionText();
         actionTextActive = true;
-        actionText.setText(req.text);
+        actionText.setText(text);
         FrameLayout.LayoutParams hostLp =
                 (FrameLayout.LayoutParams) actionTextHost.getLayoutParams();
         hostLp.leftMargin = regionLeft;
         hostLp.topMargin = regionTop;
-        hostLp.width = regionW;
-        hostLp.height = regionH;
+        hostLp.width = regionW > 0 ? regionW : ViewGroup.LayoutParams.MATCH_PARENT;
+        hostLp.height = regionH > 0 ? regionH : ViewGroup.LayoutParams.MATCH_PARENT;
         actionTextHost.setLayoutParams(hostLp);
         actionTextHost.setVisibility(View.VISIBLE);
         // 动作文本覆盖 layout_game_right 区域：确保窗口高度覆盖到该区域下沿（原点/坐标不变）
         updateWindowFootprint();
         float sp = Math.max(0.25f, speed);
-        long total = Math.max(1L, Math.round(req.holdFrames * 17L / sp)); // 40 帧 ≈ 680ms
-        long animDur = Math.min(Math.max(1L, Math.round(200L / sp)), total / 3);
+        long total = Math.max(120L, Math.round(40.0 * (1000.0 / 60.0) / sp)); // 40 帧（1x≈667ms）
+        long animDur = Math.max(30L, Math.round(total * 0.25f));
         long hold = Math.max(0L, total - animDur * 2);
+        actionTextAnimDurMs = animDur;
         Animation open = AnimationUtils.loadAnimation(activity, R.anim.popup_open);
         open.setDuration(animDur);
         actionText.startAnimation(open);
@@ -588,12 +693,11 @@ public class SpecEffectOverlay {
         actionTextHost.postDelayed(actionTextCloser, animDur + hold);
     }
 
-    /** 停留结束：播放收起动画（popup_close），动画播完即交还队列驱动下一段 */
+    /** 停留结束：播放收起动画（popup_close），展开/停留/收起三段总时长严格等于 total（不另加 200ms 拖尾） */
     private void startActionTextClose() {
         if (!actionTextActive) return;
-        float sp = Math.max(0.25f, speed);
         Animation close = AnimationUtils.loadAnimation(activity, R.anim.popup_close);
-        close.setDuration(Math.max(1L, Math.round(200L / sp)));
+        close.setDuration(actionTextAnimDurMs);
         close.setAnimationListener(new Animation.AnimationListener() {
             @Override public void onAnimationStart(Animation animation) { }
             @Override public void onAnimationRepeat(Animation animation) { }
@@ -607,10 +711,10 @@ public class SpecEffectOverlay {
         actionTextActive = false;
         if (actionText != null) actionText.clearAnimation();
         if (actionTextHost != null) actionTextHost.setVisibility(View.GONE);
-        pumpQueue();
+        updateWindowFootprint();
     }
 
-    /** 立即终止动作文本展示（清空队列/对局结束）：不驱动下一段，由调用方流程接管 */
+    /** 立即终止动作文本展示（清场/新宣言替换/对局结束）：不驱动队列，仅复位视觉状态 */
     private void cancelActionText() {
         if (actionTextCloser != null && actionTextHost != null) {
             actionTextHost.removeCallbacks(actionTextCloser);
